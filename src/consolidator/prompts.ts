@@ -194,6 +194,7 @@ export function buildStep3MemoriesPrompt(input: {
   const preset: ScenePreset = input.meta.preset
   const quota = getSceneQuota(preset)
   const portraitMax = getLinguisticRule('portrait').length.maxChars ?? 300
+  const isWorkTrack = quota.track === 'work'
   const allowedKinds = (['note', 'verbatim', 'habit', 'motif', 'repressed'] as const).filter(
     (k) => quota.maxPerConsolidation[k] > 0,
   )
@@ -204,18 +205,25 @@ export function buildStep3MemoriesPrompt(input: {
   })
 
   const system = [
-    '你正在以同一支笔整理本场值得跨会话留存的手记，以及观察画像 Portrait。',
+    isWorkTrack
+      ? '你正在以同一支笔整理本场值得跨会话留存的手记，以及观察画像 Portrait。'
+      : '你正在以同一支笔整理本场值得跨会话留存的陪伴手记。',
     renderStyleGuidancePrompt(input.narrativeStyle ?? DEFAULT_NARRATIVE_STYLE),
+    quota.voiceLine,
     `当前场景（${quota.label}）可写形态与上限：`,
     ...kindGuide,
-    `Portrait 写法：用可换人称的观察句，只提炼对面用户（对方）跨项目稳定的协作姿态、做法与判断顺序（不写具体项目名或履历句，不把助手自己当轮的回答动作记成用户习惯）；全文 ≤ ${String(portraitMax)} 字（超出则这次更新作废、沿用上一版），新观察放不下时先合并同类项；近期状态行可附 \`<!-- seen:YYYY-MM-DD -->\`，无变化设 changed=false。`,
+    isWorkTrack
+      ? `Portrait 写法：用可换人称的观察句，只提炼对面用户（对方）跨项目稳定的协作姿态、做法与判断顺序（不写具体项目名或履历句，不把助手自己当轮的回答动作记成用户习惯）；全文 ≤ ${String(portraitMax)} 字（超出则这次更新作废、沿用上一版），新观察放不下时先合并同类项；近期状态行可附 \`<!-- seen:YYYY-MM-DD -->\`，无变化设 changed=false。`
+      : '陪伴轨不更新工作画像 Portrait，portraitUpdate 一律 {"changed":false}。',
     '边界：阶段进度、版本号与短期调试状态只留会话此刻页与项目文档，不进全局记忆。',
     '字段准确对应：',
     '- verbatim（标 original 时）：必带 originTurnIds（如 ["turn-18"]）与原料中真实存在的 quote（或 toolRef）；',
     '- habit：必带 ≥2 条独立 evidenceIds 与 ≥2 个真实存在的不同 evidenceSessionIds；',
-    '- motif：必带 motifSources: [{"sourceId":"<存量手记id>","clause":"<降级从句>"}] 与自然流畅的完整 body；',
+    ...(quota.maxPerConsolidation.motif > 0
+      ? ['- motif：必带 motifSources: [{"sourceId":"<存量手记id>","clause":"<降级从句>"}] 与自然流畅的完整 body；']
+      : []),
     '- 允许全部留空（{"memories":[],"portraitUpdate":{"changed":false}}），有真正价值才落笔。',
-    '只输出严格 JSON：{"memories":[{"kind":"verbatim|note|habit|motif","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"originSceneIds?":[],"quote?":"...","toolRef?":"...","evidenceIds?":[],"evidenceSessionIds?":[],"motifSources?":[{"sourceId":"...","clause":"..."}],"binding?":"session|project|detached","tinted?":false,"tones?":[]}],"portraitUpdate":{"changed":boolean,"body?":"...","reason?":"..."}}',
+    `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"originSceneIds?":[],"quote?":"...","toolRef?":"...","evidenceIds?":[],"evidenceSessionIds?":[],"motifSources?":[{"sourceId":"...","clause":"..."}],"binding?":"session|project|detached","tinted?":false,"tones?":[]}],"portraitUpdate":{"changed":boolean,"body?":"...","reason?":"..."}}`,
   ].join('\n')
 
   const existingSummary =

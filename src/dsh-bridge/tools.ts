@@ -23,6 +23,7 @@ import {
 } from '../injector/index.js'
 import { detectSealedLeak } from '../linguistics/lint.js'
 import type { ScenePreset } from '../linguistics/types.js'
+import { visibleTracksForPreset } from '../paths.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import type { LiveTurnCandidate } from '../session-store/types.js'
 import { isCanonicalNsSessionId } from './host-session-map.js'
@@ -502,6 +503,7 @@ export function createNarrativeToolHandlers(deps: {
         deps.globalStore.recallMemories(trimmedQuery, {
           ...(args.include_cold === undefined ? {} : { includeCold: args.include_cold }),
           ...(ctx.projectSlug === undefined ? {} : { projectSlug: ctx.projectSlug }),
+          tracks: visibleTracksForPreset(ctx.preset),
         }),
         deps.claimsStore !== undefined
           ? deps.claimsStore.recallClaims(trimmedQuery, {

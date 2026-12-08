@@ -195,9 +195,10 @@ describe('M5 step-wise consolidator', () => {
     expect(report.claimsChecked).toBe(1)
     expect(report.claimsUpdated).toBe(1)
     expect(report.claimsSuperseded).toEqual([oldClaim.claim.id])
-    expect(report.memoriesCreated).toHaveLength(2) // 1 verified verbatim + 1 motif
+    expect(report.memoriesCreated).toHaveLength(1) // 1 verified verbatim; R2: motif is off on the work track
     expect(report.memoriesRejected.length).toBeGreaterThanOrEqual(2) // forged verbatim + dream blocked
-    expect(report.motifDigestedIds).toEqual([existingL1.memory!.id])
+    expect(report.motifDigestedIds).toEqual([])
+    expect(report.warnings.some((w) => w.includes('motif'))).toBe(true)
 
     // Verify all 3 LLM calls respected DSH reasoning throttle + Step 2 received human edit diff
     for (const req of recordedRequests) {
@@ -211,11 +212,11 @@ describe('M5 step-wise consolidator', () => {
 
     expect((await sessionStore.getSessionMeta(meta.id)).status).toBe('promoted')
 
-    // Archive cascade cools session-bound verbatim & keeps detached motif active
+    // Archive cascade cools session-bound verbatim & keeps the detached one active
     const cascade = await consolidator.archiveAndCascade(meta.id)
     expect(cascade.cooledMemories).toBe(1)
     const stillActive = await globalStore.listMemories()
-    expect(stillActive.some((m) => m.kind === 'motif')).toBe(true)
+    expect(stillActive.some((m) => m.id === existingL1.memory!.id)).toBe(true)
     expect(stillActive.some((m) => m.title === '第18轮原话澄清')).toBe(false)
   })
 
@@ -718,101 +719,50 @@ describe('M5 step-wise consolidator', () => {
     expect(saved.find((c) => c.attribute === 'backed_original_rule')?.lastVerifiedAt).toBeDefined()
   })
 
-  it('Phase 2.10: supports motif `sources` alias, filters expired Portrait lines before Step 3, injects affirmative style examples, and rolls back Horizon + digested memories on B4 crash', async () => {
+  it('Phase 2.10 (work track): filters expired Portrait lines before Step 3, injects affirmative style examples, and rolls back Horizon + new memories on B4 crash', async () => {
     const now = new Date('2026-12-08T06:00:00.000Z')
     await globalStore.writeNarrativeStyle({
       version: 3,
       userReferenceLabel: '你',
       writingFloor: { lines: ['用自然直白的第一人称把当下写清。'] },
       contrastExamples: [
-        {
-          aspect: '直说',
-          prefer: '改完测试后明显松了口气。',
-          avoid: '这是一次充满意义的深刻对话。',
-          why: '落回具体动作',
-        },
+        { aspect: '直说', prefer: '改完测试后明显松了口气。', avoid: '这是一次充满意义的深刻对话。', why: '落回具体动作' },
       ],
     })
-    await globalStore.writeHorizon({
-      standing: '底盘不变。',
-      season: '旧本季主线。',
-      actor: 'human',
-      now,
-    })
+    await globalStore.writeHorizon({ standing: '底盘不变。', season: '旧本季主线。', actor: 'human', now })
     await globalStore.writePortrait({
-      body: [
-        '做事偏好先定边界再写代码。',
-        '三个月前的一次临时加班疲劳 <!-- seen:2026-09-01 -->',
-        '近几天在精简记忆内核 <!-- seen:2026-12-07 -->',
-      ].join('\n'),
+      body: ['做事偏好先定边界再写代码。', '三个月前的一次临时加班疲劳 <!-- seen:2026-09-01 -->', '近几天在精简记忆内核 <!-- seen:2026-12-07 -->'].join('\n'),
       actor: 'human',
       now,
-    })
-    const oldMem = await globalStore.createMemory({
-      kind: 'verbatim',
-      title: '旧现场',
-      body: '上次她说“先看真实日志”。',
-      quote: '先看真实日志',
-      provenance: 'derived',
-      originSessionId: 'ns-20261201-old001',
-      binding: 'detached',
-      tinted: true,
-      tones: ['清醒'],
-      shortId: 'aa99',
     })
     const s = await sessionStore.createSession({
       title: 'Phase 2.10 综合验证',
       projectSlug: 'demo-project',
-      preset: 'companion',
+      preset: 'engineering',
       date: now,
       shortId: 'p210aa',
     })
-    await sessionStore.appendTurn(s.id, {
-      turnId: 'turn-1',
-      turn: 1,
-      userText: '今天把旧现场和新的边界串在一起看。',
-      assistantText: '好，我记下来。',
-    })
+    await sessionStore.appendTurn(s.id, { turnId: 'turn-1', turn: 1, userText: '把边界先定下来再写代码。', assistantText: '好，我记下来。' })
 
     const capturedPrompts: ConsolidationLlmRequest[] = []
     const mockLlm: ConsolidationLlmClient = {
       async completeText(req) {
         capturedPrompts.push(req)
-        if (req.step === 'claims') {
-          return { provider: 'm', model: 'm', text: '{"claimUpdates":[]}' }
-        }
+        if (req.step === 'claims') return { provider: 'm', model: 'm', text: '{"claimUpdates":[]}' }
         if (req.step === 'horizon') {
-          return {
-            provider: 'm',
-            model: 'm',
-            text: JSON.stringify({
-              decision: 'rewrite',
-              reason: '测试全要素回滚',
-              body: '我把旧现场和新边界织在了一起，若 B4 崩溃必须整体回滚。',
-            }),
-          }
+          return { provider: 'm', model: 'm', text: JSON.stringify({ decision: 'rewrite', reason: '测试全要素回滚', body: '我正在先定边界再写代码，若 B4 崩溃必须整体回滚。' }) }
         }
         return {
           provider: 'm',
           model: 'm',
           text: JSON.stringify({
-            memories: [
-              {
-                kind: 'motif',
-                title: '用 sources 别名消化',
-                body: '把之前先看真实日志那次和今天串起来，我越来越习惯先看证据再落笔。',
-                provenance: 'derived',
-                // Deliberately emit `sources` alias to verify Bug B1 double-safety!
-                sources: [{ sourceId: oldMem.memory!.id, clause: '上次说先看真实日志' }],
-              },
-            ],
+            memories: [{ kind: 'note', title: '边界先于代码', body: '这一场先把边界定下来，再动手写代码。', provenance: 'derived' }],
             portraitUpdate: { changed: true, body: '做事偏好先定边界再写代码，节奏稳健。' },
           }),
         }
       },
     }
 
-    // Force B4 writePortrait to fail AFTER B2 (Horizon) and B3 (motif digestion) already wrote!
     const origWritePortrait = globalStore.writePortrait.bind(globalStore)
     globalStore.writePortrait = async () => {
       throw new Error('simulated B4 Portrait write crash')
@@ -825,22 +775,92 @@ describe('M5 step-wise consolidator', () => {
       globalStore.writePortrait = origWritePortrait
     }
 
-    // Verify Step 3 received filtered Portrait (expired 2026-09-01 line stripped!) + affirmative contrast examples!
     const step3Req = capturedPrompts.find((r) => r.step === 'memories')!
     expect(step3Req.user).not.toContain('三个月前的一次临时加班疲劳')
     expect(step3Req.user).toContain('近几天在精简记忆内核')
     expect(step3Req.system).toContain('改完测试后明显松了口气')
+    expect(step3Req.system).toContain('不用比喻')
 
-    // Verify full atomic rollback: Horizon reverted to old season, oldMem reverted from digested -> active!
     expect((await globalStore.readHorizon())?.season).toBe('旧本季主线。')
-    const activeMems = await globalStore.listMemories({ includeDigested: false })
-    expect(activeMems.some((m) => m.id === oldMem.memory!.id)).toBe(true)
-    expect(activeMems.some((m) => m.title === '用 sources 别名消化')).toBe(false)
+    expect((await globalStore.listMemories()).some((m) => m.title === '边界先于代码')).toBe(false)
 
-    // Now run cleanly without B4 crash -> `sources` alias MUST digest oldMem!
-    const consOk = new Consolidator({ sessionStore, globalStore, claimsStore, llm: mockLlm })
-    const okRep = await consOk.consolidateSession(s.id, { now })
+    const okRep = await new Consolidator({ sessionStore, globalStore, claimsStore, llm: mockLlm }).consolidateSession(s.id, { now })
     expect(okRep.status).toBe('completed')
-    expect(okRep.motifDigestedIds).toEqual([oldMem.memory!.id])
+    const created = (await globalStore.listMemories()).find((m) => m.title === '边界先于代码')
+    expect(created?.track).toBe('work')
+    expect(created?.model).toBe('m/m')
+  })
+
+  it('R2 (companion track): only Step 3 runs; Horizon, Portrait and claims stay untouched; motif `sources` alias digests and rolls back on crash', async () => {
+    const now = new Date('2026-12-08T06:00:00.000Z')
+    await globalStore.writeHorizon({ standing: '底盘不变。', season: '工作上的本季主线。', actor: 'human', now })
+    await globalStore.writePortrait({ body: '做事偏好先定边界再写代码。', actor: 'human', now })
+    const oldMem = await globalStore.createMemory({
+      kind: 'verbatim',
+      title: '旧现场',
+      body: '上次她说“先看真实日志”。',
+      quote: '先看真实日志',
+      provenance: 'derived',
+      originSessionId: 'ns-20261201-old001',
+      binding: 'detached',
+      preset: 'companion',
+      tinted: true,
+      tones: ['清醒'],
+      shortId: 'aa99',
+    })
+    expect(oldMem.memory?.track).toBe('companion')
+    const s = await sessionStore.createSession({ title: '夜里聊天', projectSlug: 'demo-project', preset: 'companion', date: now, shortId: 'cmp01a' })
+    await sessionStore.appendTurn(s.id, { turnId: 'turn-1', turn: 1, userText: '今天有点累，想随便聊聊。', assistantText: '好，我在。' })
+
+    const steps: string[] = []
+    const mockLlm: ConsolidationLlmClient = {
+      async completeText(req) {
+        steps.push(req.step)
+        return {
+          provider: 'm',
+          model: 'm',
+          text: JSON.stringify({
+            memories: [
+              {
+                kind: 'motif',
+                title: '用 sources 别名消化',
+                body: '把之前先看真实日志那次和今天串起来，我越来越习惯先看她当下的样子再开口。',
+                provenance: 'derived',
+                sources: [{ sourceId: oldMem.memory!.id, clause: '上次说先看真实日志' }],
+              },
+            ],
+            portraitUpdate: { changed: true, body: '这一句不该写进工作画像。' },
+          }),
+        }
+      },
+    }
+
+    const origAdvance = sessionStore.advancePromotedThroughTurn.bind(sessionStore)
+    sessionStore.advancePromotedThroughTurn = async () => {
+      throw new Error('simulated cursor crash')
+    }
+    try {
+      const failed = await new Consolidator({ sessionStore, globalStore, claimsStore, llm: mockLlm }).consolidateSession(s.id, { now })
+      expect(failed.status).toBe('failed')
+    } finally {
+      sessionStore.advancePromotedThroughTurn = origAdvance
+    }
+    const afterCrash = await globalStore.listMemories({ includeDigested: false })
+    expect(afterCrash.some((m) => m.id === oldMem.memory!.id)).toBe(true)
+    expect(afterCrash.some((m) => m.title === '用 sources 别名消化')).toBe(false)
+
+    steps.length = 0
+    const ok = await new Consolidator({ sessionStore, globalStore, claimsStore, llm: mockLlm }).consolidateSession(s.id, { now })
+    expect(ok.status).toBe('completed')
+    expect(steps).toEqual(['memories'])
+    expect(ok.llmCallsCount).toBe(1)
+    expect(ok.horizonDecision).toBe('unchanged')
+    expect(ok.motifDigestedIds).toEqual([oldMem.memory!.id])
+    expect((await globalStore.readHorizon())?.season).toBe('工作上的本季主线。')
+    expect((await globalStore.readPortrait())?.body).toBe('做事偏好先定边界再写代码。')
+    expect(await claimsStore.listClaims()).toHaveLength(0)
+    const motif = (await globalStore.listMemories()).find((m) => m.title === '用 sources 别名消化')
+    expect(motif?.track).toBe('companion')
+    expect(motif?.filePath).toContain(join('Global', 'Companion'))
   })
 })

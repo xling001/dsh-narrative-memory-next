@@ -19,8 +19,8 @@ import {
 describe('1,200-token standing snapshot (session-first + pinned) & 900-token borrowing recall', () => {
   const samplePinned = [
     {
-      id: 'motif-1',
-      kind: 'motif' as const,
+      id: 'note-1',
+      kind: 'note' as const,
       title: '作者不可外包',
       body: '重写动作本身承载连续性，书记员只做护栏。',
     },

@@ -12,7 +12,7 @@ import {
   normalizeAttributeKey,
   TransientStatusClaimError,
 } from '../src/global-store/index.js'
-import { createVaultPaths } from '../src/paths.js'
+import { createVaultPaths, visibleTracksForPreset } from '../src/paths.js'
 
 describe('M3 global-store & bitemporal claims ledger', () => {
   let tempDir: string
@@ -618,5 +618,25 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     expect(retired?.status).toBe('superseded')
     expect(retired?.cold).toBe(true)
     expect(retired?.validTo).toBeTruthy()
+  })
+  it('R2: work sessions never see companion-track memories in recall or pinned anchors', async () => {
+    const work = await globalStore.createMemory({
+      kind: 'note', title: '雨天也要跑测试', body: '下雨那天也先把测试跑绿。', provenance: 'derived',
+      originSessionId: 'ns-20261209-work01', binding: 'detached', preset: 'engineering', pinned: true,
+    })
+    const comp = await globalStore.createMemory({
+      kind: 'verbatim', title: '她说下雨天想睡', body: '她说“下雨天只想睡觉”。', quote: '下雨天只想睡觉', provenance: 'derived',
+      originSessionId: 'ns-20261209-comp01', binding: 'detached', preset: 'companion', pinned: true,
+    })
+    expect(work.memory?.track).toBe('work')
+    expect(comp.memory?.track).toBe('companion')
+
+    const workRecall = await globalStore.recallMemories('下雨', { tracks: visibleTracksForPreset('engineering') })
+    expect(workRecall.map((n) => n.id)).toEqual([work.memory!.id])
+    const compRecall = await globalStore.recallMemories('下雨', { tracks: visibleTracksForPreset('companion') })
+    expect(compRecall.map((n) => n.id).sort()).toEqual([work.memory!.id, comp.memory!.id].sort())
+
+    const workPinned = await globalStore.listPinnedMemories(3, visibleTracksForPreset('legal'))
+    expect(workPinned.map((m) => m.id)).toEqual([work.memory!.id])
   })
 })

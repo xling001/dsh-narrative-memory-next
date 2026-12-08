@@ -531,9 +531,7 @@ export function lintNarrativeCandidate(input: FormalLintInput): FormalLintResult
   const rule = getLinguisticRule(effectiveTarget)
   const visibleLen = countVisibleChars(body)
   if (body.length > 0) {
-    const allowShorterHorizon =
-      effectiveTarget === 'horizon' && getSceneQuota(input.preset).allowCompactHorizon
-    if (rule.length.minChars !== undefined && visibleLen < rule.length.minChars && !allowShorterHorizon) {
+    if (rule.length.minChars !== undefined && visibleLen < rule.length.minChars) {
       softWarnings.push(
         makeSoftWarning(
           'LENGTH_OUT_OF_RANGE',

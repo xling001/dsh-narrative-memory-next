@@ -47,6 +47,11 @@ export function trackForPreset(preset: string | undefined): MemoryTrack {
   return preset === 'companion' ? 'companion' : 'work'
 }
 
+/** Tracks a session may read from: work sessions see work only; companion sessions see both. */
+export function visibleTracksForPreset(preset: string | undefined): readonly MemoryTrack[] {
+  return trackForPreset(preset) === 'companion' ? MEMORY_TRACKS : ['work']
+}
+
 const WINDOWS_RESERVED_NAMES = new Set([
   'CON',
   'PRN',

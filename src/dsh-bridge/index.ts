@@ -22,7 +22,12 @@ import { GlobalStore } from '../global-store/global-store.js'
 import { createStandingSnapshotManager } from '../injector/index.js'
 import type { PinnedAnchorInput, StandingSnapshotManager } from '../injector/index.js'
 import type { ScenePreset } from '../linguistics/types.js'
-import { createVaultPaths, resolveNarrativeVaultRoot } from '../paths.js'
+import {
+  createVaultPaths,
+  resolveNarrativeVaultRoot,
+  trackForPreset,
+  visibleTracksForPreset,
+} from '../paths.js'
 import type { VaultPaths } from '../paths.js'
 import { ProjectClimateStore } from '../session-store/climate-store.js'
 import {
@@ -309,7 +314,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
       isCanonicalNsSessionId(resolvedId)
         ? sessionStore.readPage(resolvedId).catch(() => null)
         : Promise.resolve(null),
-      globalStore.listPinnedMemories(3),
+      globalStore.listPinnedMemories(3, visibleTracksForPreset(input.preset)),
       globalStore.readNarrativeStyle(),
     ])
 
@@ -326,7 +331,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
       writingFloor: narrativeStyle.writingFloor,
       ...(pinned.length === 0 ? {} : { pinned }),
       ...(horizon?.body === undefined ? {} : { horizon: horizon.body }),
-      ...(portrait?.body === undefined ? {} : { portrait: portrait.body }),
+      // R2: the Portrait describes work posture and is injected on the work track only.
+      ...(portrait?.body === undefined || trackForPreset(input.preset) !== 'work'
+        ? {}
+        : { portrait: portrait.body }),
       ...(climate === null ? {} : { climate: climate.sections }),
       userReferenceLabel: effectiveUserLabel,
       ...(page === null ? {} : { sessionPage: page.sections }),

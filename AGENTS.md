@@ -37,6 +37,7 @@ Never mutate a live user vault outside explicitly configured test temp directori
 
 ## Verification & Hygiene
 
+- Two tracks (R2): `companion` preset → companion track (Step 3 only; never claims / Horizon / Portrait); every other preset → work track (no motif / dream / metaphor). Work sessions read only work-track memories.
 - Length limits live only in `src/linguistics/constitution.ts`; prompts read them from there. Over-limit Horizon / Portrait / climate rewrites are refused (previous version stays) — never truncate.
 - Memory frontmatter is slim: omit empty values, derive slug/date/shortId from `id`, write `origin` as `"[[ns-…-page]]"`, keep unknown keys on rewrite.
 - Always run `npm run check` (`typecheck` + `lint` + `vitest run`) and `npm run build` before finishing a phase.

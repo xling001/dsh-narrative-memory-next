@@ -236,9 +236,10 @@ describe('Golden Accident Corpus (Cases 01–04)', () => {
     expect(streakLint.softWarnings.map((w) => w.code)).toContain('HORIZON_NO_CHANGE_STREAK')
 
     const engQuota = getSceneQuota('engineering')
-    expect(engQuota.dreamEnabled).toBe(false)
+    expect(engQuota.track).toBe('work')
+    expect(engQuota.maxPerConsolidation.dream).toBe(0)
     expect(engQuota.maxPerConsolidation.verbatim).toBeLessThanOrEqual(1)
-    expect(engQuota.maxPerConsolidation.motif).toBeLessThanOrEqual(1)
+    expect(engQuota.maxPerConsolidation.motif).toBe(0)
 
     const dreamLint = lintNarrativeCandidate(fx.disallowedEngineeringDream)
     expect(dreamLint.passed).toBe(false)
@@ -286,9 +287,9 @@ describe('Golden Accident Corpus (Cases 01–04)', () => {
       recallByPreset.set(preset, recall)
     }
 
-    // Companion & writing retain dream in recall; engineering strips it deterministically
+    // R2: only the companion track keeps dream in recall; writing is a work-track preset
     expect(recallByPreset.get('companion')!.text).toContain('清晨回声')
-    expect(recallByPreset.get('writing')!.text).toContain('清晨回声')
+    expect(recallByPreset.get('writing')!.text).not.toContain('清晨回声')
     expect(recallByPreset.get('engineering')!.text).not.toContain('清晨回声')
     expect(recallByPreset.get('engineering')!.text).toContain('推理节流硬红线')
     expect(recallByPreset.get('engineering')!.filteredCount).toBe(1)

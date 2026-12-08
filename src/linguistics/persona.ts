@@ -3,7 +3,7 @@
  * scene-aware memory quotas, and DSH background reasoning throttle defaults.
  */
 
-import type { MemoryKind } from '../paths.js'
+import { type MemoryKind, type MemoryTrack, trackForPreset } from '../paths.js'
 import type {
   GlobalNarrativeStyle,
   ReasoningThrottlePolicy,
@@ -60,111 +60,22 @@ export const DEFAULT_NARRATIVE_STYLE: GlobalNarrativeStyle = {
 }
 
 /**
- * Scene-aware memory quotas (Principle 8 & Architecture Chapter 4.3).
- * Controls form quotas deterministically instead of vague "association strength".
+ * Track quotas (R2). Presets map onto two tracks via `trackForPreset`:
+ * `companion` → companion track; everything else (engineering, legal, writing,
+ * general, unknown) → work track.
  */
-export const SCENE_QUOTAS: Readonly<Record<ScenePreset, SceneQuota>> = {
-  engineering: {
-    preset: 'engineering',
-    label: '工程预设',
-    primaryKinds: ['note'],
-    maxPerConsolidation: {
-      note: 6,
-      verbatim: 1,
-      habit: 1,
-      motif: 1,
-      gap: 0,
-      repressed: 1,
-      dream: 0,
-    },
-    dreamEnabled: false,
-    allowCompactHorizon: true,
-    associationWeight: 'low',
-  },
-  legal: {
-    preset: 'legal',
-    label: '法务预设',
-    primaryKinds: ['note'],
-    maxPerConsolidation: {
-      note: 6,
-      verbatim: 1,
-      habit: 1,
-      motif: 0,
-      gap: 0,
-      repressed: 1,
-      dream: 0,
-    },
-    dreamEnabled: false,
-    allowCompactHorizon: true,
-    associationWeight: 'low',
+export const TRACK_QUOTAS: Readonly<Record<MemoryTrack, SceneQuota>> = {
+  work: {
+    track: 'work',
+    label: '工作轨',
+    maxPerConsolidation: { note: 6, verbatim: 1, habit: 1, motif: 0, gap: 0, repressed: 1, dream: 0 },
+    voiceLine: '工作轨：直说事实、判断和来路，不用比喻、意象和梦的写法。',
   },
   companion: {
-    preset: 'companion',
-    label: '陪伴预设',
-    primaryKinds: ['verbatim', 'habit', 'motif'],
-    maxPerConsolidation: {
-      verbatim: 3,
-      habit: 2,
-      motif: 2,
-      note: 2,
-      gap: 0,
-      repressed: 1,
-      dream: 1,
-    },
-    dreamEnabled: true,
-    allowCompactHorizon: false,
-    associationWeight: 'high',
-  },
-  writing: {
-    preset: 'writing',
-    label: '写作预设',
-    primaryKinds: ['verbatim', 'motif', 'habit'],
-    maxPerConsolidation: {
-      verbatim: 3,
-      motif: 2,
-      habit: 2,
-      note: 2,
-      gap: 0,
-      repressed: 1,
-      dream: 1,
-    },
-    dreamEnabled: true,
-    allowCompactHorizon: false,
-    associationWeight: 'high',
-  },
-  general: {
-    preset: 'general',
-    label: '通用预设',
-    primaryKinds: ['note', 'verbatim', 'habit'],
-    maxPerConsolidation: {
-      note: 3,
-      verbatim: 2,
-      habit: 1,
-      motif: 1,
-      gap: 0,
-      repressed: 1,
-      dream: 1,
-    },
-    dreamEnabled: true,
-    allowCompactHorizon: false,
-    associationWeight: 'medium',
-  },
-  unknown: {
-    preset: 'unknown',
-    label: '未识别预设（保守降级）',
-    primaryKinds: ['note', 'verbatim'],
-    maxPerConsolidation: {
-      note: 3,
-      verbatim: 1,
-      habit: 1,
-      motif: 1,
-      gap: 0,
-      repressed: 1,
-      dream: 0,
-    },
-    dreamEnabled: false,
-    allowCompactHorizon: true,
-    associationWeight: 'low',
+    track: 'companion',
+    label: '陪伴轨',
+    maxPerConsolidation: { verbatim: 3, habit: 2, motif: 2, note: 2, gap: 0, repressed: 1, dream: 1 },
+    voiceLine: '陪伴轨：留住人的体温与细微起伏；意象只在它本来就在对话里时才用。',
   },
 }
 
@@ -179,16 +90,14 @@ export const REASONING_THROTTLE_DEFAULTS: ReasoningThrottlePolicy = {
   minOutputTokens: 12_000,
 }
 
-/** Retrieve the scene quota for a preset (falling back to `general`). */
+/** Retrieve the track quota for a preset. */
 export function getSceneQuota(preset: ScenePreset = 'general'): SceneQuota {
-  return SCENE_QUOTAS[preset]
+  return TRACK_QUOTAS[trackForPreset(preset)]
 }
 
-/** Check whether a memory kind is permitted under the active scene preset. */
+/** Check whether a memory kind is permitted on the preset's track. */
 export function isKindAllowedForPreset(kind: MemoryKind, preset: ScenePreset): boolean {
-  const quota = getSceneQuota(preset)
-  if (kind === 'dream' && !quota.dreamEnabled) return false
-  return quota.maxPerConsolidation[kind] > 0
+  return getSceneQuota(preset).maxPerConsolidation[kind] > 0
 }
 
 /** Render the immutable Writing Floor Contract for standing prompt injection. */
@@ -232,9 +141,7 @@ export function renderConsolidationRulesPrompt(
   style: GlobalNarrativeStyle = DEFAULT_NARRATIVE_STYLE,
 ): string {
   const quota = getSceneQuota(preset)
-  const sceneLine = quota.allowCompactHorizon
-    ? `当前为${quota.label}：以干脆可核为主，verbatim ≤ ${String(quota.maxPerConsolidation.verbatim)}，motif ≤ ${String(quota.maxPerConsolidation.motif)}。`
-    : `当前为${quota.label}：留住人的体温与细微起伏，verbatim ≤ ${String(quota.maxPerConsolidation.verbatim)}，motif ≤ ${String(quota.maxPerConsolidation.motif)}。`
+  const sceneLine = `${quota.voiceLine}verbatim ≤ ${String(quota.maxPerConsolidation.verbatim)}，motif ≤ ${String(quota.maxPerConsolidation.motif)}。`
 
   return [
     renderStyleGuidancePrompt(style),

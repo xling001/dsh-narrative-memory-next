@@ -922,6 +922,7 @@ export class GlobalStore {
   async listMemories(filter?: {
     kind?: MemoryKind
     track?: MemoryTrack
+    tracks?: readonly MemoryTrack[]
     originSessionId?: string
     projectSlug?: string
     binding?: MemoryBinding
@@ -929,7 +930,7 @@ export class GlobalStore {
     includeDigested?: boolean
   }): Promise<GlobalMemoryRecord[]> {
     const tracksToScan: readonly MemoryTrack[] =
-      filter?.track !== undefined ? [filter.track] : MEMORY_TRACKS
+      filter?.track !== undefined ? [filter.track] : (filter?.tracks ?? MEMORY_TRACKS)
     const results: GlobalMemoryRecord[] = []
     const normalizedProject =
       filter?.projectSlug === undefined ? undefined : toSafeProjectSlug(filter.projectSlug)
@@ -964,8 +965,11 @@ export class GlobalStore {
   }
 
   /** List up to `limit` (default 3) active pinned atmosphere anchors (P1-1). */
-  async listPinnedMemories(limit = 3): Promise<GlobalMemoryRecord[]> {
-    const active = await this.listMemories({ includeCold: false, includeDigested: false })
+  async listPinnedMemories(
+    limit = 3,
+    tracks: readonly MemoryTrack[] = MEMORY_TRACKS,
+  ): Promise<GlobalMemoryRecord[]> {
+    const active = await this.listMemories({ includeCold: false, includeDigested: false, tracks })
     return active
       .filter((m) => m.pinned === true)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -1038,10 +1042,13 @@ export class GlobalStore {
       includeCold?: boolean
       projectSlug?: string
       limit?: number
+      /** R2: work sessions pass `['work']` so companion memories never surface there. */
+      tracks?: readonly MemoryTrack[]
     },
   ): Promise<LitGraphNodeInput[]> {
     const candidates = await this.listMemories({
       ...(options?.includeCold === undefined ? {} : { includeCold: options.includeCold }),
+      ...(options?.tracks === undefined ? {} : { tracks: options.tracks }),
     })
     const queryTrimmed = query.trim().toLowerCase()
     const rawParts = queryTrimmed

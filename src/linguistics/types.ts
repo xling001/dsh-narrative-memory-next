@@ -98,14 +98,13 @@ export interface WritingFloorContract {
   readonly lines: readonly string[]
 }
 
+/** Per-track memory quotas (R2): two tables, one per track, instead of one per preset. */
 export interface SceneQuota {
-  readonly preset: ScenePreset
+  readonly track: 'work' | 'companion'
   readonly label: string
-  readonly primaryKinds: readonly MemoryKind[]
   readonly maxPerConsolidation: Readonly<Record<MemoryKind, number>>
-  readonly dreamEnabled: boolean
-  readonly allowCompactHorizon: boolean
-  readonly associationWeight: 'low' | 'medium' | 'high'
+  /** One-line voice orientation for this track's consolidation prompts. */
+  readonly voiceLine: string
 }
 
 export interface ReasoningThrottlePolicy {

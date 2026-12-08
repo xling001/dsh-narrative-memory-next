@@ -62,7 +62,9 @@ describe('M1 linguistics — constitution, persona, quotas & formal lint', () =>
     expect(isKindAllowedForPreset('dream', 'engineering')).toBe(false)
     expect(isKindAllowedForPreset('dream', 'legal')).toBe(false)
     expect(isKindAllowedForPreset('dream', 'companion')).toBe(true)
-    expect(isKindAllowedForPreset('dream', 'writing')).toBe(true)
+    expect(isKindAllowedForPreset('dream', 'writing')).toBe(false)
+    expect(isKindAllowedForPreset('motif', 'engineering')).toBe(false)
+    expect(isKindAllowedForPreset('motif', 'companion')).toBe(true)
     expect(getSceneQuota('engineering').maxPerConsolidation.verbatim).toBeLessThanOrEqual(1)
     expect(getSceneQuota('engineering').maxPerConsolidation.motif).toBeLessThanOrEqual(1)
 
@@ -73,7 +75,7 @@ describe('M1 linguistics — constitution, persona, quotas & formal lint', () =>
     const engPrompt = renderConsolidationRulesPrompt('engineering')
     expect(engPrompt).toContain('【这支笔的写法与质感】')
     expect(engPrompt).toContain('参考对照')
-    expect(engPrompt).toContain('当前为工程预设')
+    expect(engPrompt).toContain('工作轨：直说事实')
     expect(engPrompt).toContain('先坦诚旧想法、再落新事实')
   })
 

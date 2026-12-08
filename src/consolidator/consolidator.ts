@@ -29,7 +29,7 @@ import {
   getSceneQuota,
   REASONING_THROTTLE_DEFAULTS,
 } from '../linguistics/persona.js'
-import { MEMORY_KINDS } from '../paths.js'
+import { MEMORY_KINDS, trackForPreset } from '../paths.js'
 import type { MemoryKind } from '../paths.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import {
@@ -310,6 +310,10 @@ export class Consolidator {
         12,
       )
 
+      // R2: companion sessions stay on the companion track — no claims, no Horizon,
+      // no Portrait (those are injected into work sessions); only Step 3 runs.
+      const isWorkTrack = trackForPreset(meta.preset) === 'work'
+
       const legalEntityPool = buildLegalEntityPool({
         projectSlug: meta.projectSlug,
         preset: meta.preset,
@@ -319,69 +323,76 @@ export class Consolidator {
       for (const ent of legalEntityPool) {
         existingAttributesByEntity[ent] = await this.claimsStore.listAttributesForEntity(ent, 30)
       }
-      const checklist = await this.claimsStore.buildVerificationChecklist({
-        entities: legalEntityPool,
-      })
+      const checklist = isWorkTrack
+        ? await this.claimsStore.buildVerificationChecklist({ entities: legalEntityPool })
+        : []
 
       // ── STAGE A: All 3 focused LLM calls (NO disk mutations yet — Three-Nos!) ──
-      const step1Prompt = buildStep1ClaimsPrompt({
-        meta,
-        turns,
-        scenes,
-        legalEntityPool,
-        existingAttributesByEntity,
-        checklist,
-      })
-      llmCallsCount += 1
-      const step1Raw = await this.llm.completeText(
-        {
-          step: 'claims',
-          system: step1Prompt.system,
-          user: step1Prompt.user,
-          maxOutputTokens: REASONING_THROTTLE_DEFAULTS.minOutputTokens,
-          reasoningEffort: REASONING_THROTTLE_DEFAULTS.reasoningEffort,
-          thinkingBudget: REASONING_THROTTLE_DEFAULTS.maxThinkingBudget,
-        },
-        signal,
-      )
-      const step1Parsed = extractJsonObject<Step1ClaimsOutput>(step1Raw.text)
-      if (!Array.isArray(step1Parsed.claimUpdates)) {
-        throw new Error('Step 1 claims output missing claimUpdates array')
+      let step1Parsed: Step1ClaimsOutput = { claimUpdates: [] }
+      if (isWorkTrack) {
+        const step1Prompt = buildStep1ClaimsPrompt({
+          meta,
+          turns,
+          scenes,
+          legalEntityPool,
+          existingAttributesByEntity,
+          checklist,
+        })
+        llmCallsCount += 1
+        const step1Raw = await this.llm.completeText(
+          {
+            step: 'claims',
+            system: step1Prompt.system,
+            user: step1Prompt.user,
+            maxOutputTokens: REASONING_THROTTLE_DEFAULTS.minOutputTokens,
+            reasoningEffort: REASONING_THROTTLE_DEFAULTS.reasoningEffort,
+            thinkingBudget: REASONING_THROTTLE_DEFAULTS.maxThinkingBudget,
+          },
+          signal,
+        )
+        step1Parsed = extractJsonObject<Step1ClaimsOutput>(step1Raw.text)
+        if (!Array.isArray(step1Parsed.claimUpdates)) {
+          throw new Error('Step 1 claims output missing claimUpdates array')
+        }
       }
 
-      const step2Prompt = buildStep2HorizonPrompt({
-        meta,
-        turns,
-        scenes,
-        currentHorizon,
-        latestHumanDiff,
-        step1Result: step1Parsed,
-        otherActiveProjectSessions,
-        sessionLocalTurnCount: allTurns.length,
-        narrativeStyle,
-      })
-      llmCallsCount += 1
-      const step2Raw = await this.llm.completeText(
-        {
-          step: 'horizon',
-          system: step2Prompt.system,
-          user: step2Prompt.user,
-          maxOutputTokens: REASONING_THROTTLE_DEFAULTS.minOutputTokens,
-          reasoningEffort: REASONING_THROTTLE_DEFAULTS.reasoningEffort,
-          thinkingBudget: REASONING_THROTTLE_DEFAULTS.maxThinkingBudget,
-        },
-        signal,
-      )
-      const step2Parsed = extractJsonObject<Step2HorizonOutput>(step2Raw.text)
-      if (step2Parsed.decision !== 'no_change' && step2Parsed.decision !== 'rewrite') {
-        throw new Error(`Step 2 Horizon output had invalid decision "${String(step2Parsed.decision)}"`)
+      let step2Parsed: Step2HorizonOutput | null = null
+      if (isWorkTrack) {
+        const step2Prompt = buildStep2HorizonPrompt({
+          meta,
+          turns,
+          scenes,
+          currentHorizon,
+          latestHumanDiff,
+          step1Result: step1Parsed,
+          otherActiveProjectSessions,
+          sessionLocalTurnCount: allTurns.length,
+          narrativeStyle,
+        })
+        llmCallsCount += 1
+        const step2Raw = await this.llm.completeText(
+          {
+            step: 'horizon',
+            system: step2Prompt.system,
+            user: step2Prompt.user,
+            maxOutputTokens: REASONING_THROTTLE_DEFAULTS.minOutputTokens,
+            reasoningEffort: REASONING_THROTTLE_DEFAULTS.reasoningEffort,
+            thinkingBudget: REASONING_THROTTLE_DEFAULTS.maxThinkingBudget,
+          },
+          signal,
+        )
+        const parsed2 = extractJsonObject<Step2HorizonOutput>(step2Raw.text)
+        if (parsed2.decision !== 'no_change' && parsed2.decision !== 'rewrite') {
+          throw new Error(`Step 2 Horizon output had invalid decision "${String(parsed2.decision)}"`)
+        }
+        step2Parsed = parsed2
       }
 
       const step3Prompt = buildStep3MemoriesPrompt({
         meta,
         turns,
         scenes,
-        currentPortrait,
+        currentPortrait: isWorkTrack ? currentPortrait : null,
         existingMemories: dynamicExistingMemories,
         narrativeStyle,
       })
@@ -418,7 +429,9 @@ export class Consolidator {
       // Pre-lint Horizon & Portrait in memory BEFORE mutating claims.json (P0-3 & P0-4)
       let horizonDecision: ConsolidationReport['horizonDecision'] = 'no_change'
       let validatedHorizonSeasonBody: string | undefined
-      if (step2Parsed.decision === 'no_change') {
+      if (step2Parsed === null) {
+        horizonDecision = 'unchanged'
+      } else if (step2Parsed.decision === 'no_change') {
         const nextStreak = (currentHorizon?.consecutiveNoChangeCount ?? 0) + 1
         const lintNoChange = lintNarrativeCandidate({
           target: 'horizon',
@@ -451,6 +464,7 @@ export class Consolidator {
 
       let validatedPortraitBody: string | undefined
       if (
+        isWorkTrack &&
         step3Parsed.portraitUpdate?.changed === true &&
         step3Parsed.portraitUpdate.body !== undefined
       ) {
@@ -613,7 +627,7 @@ export class Consolidator {
           await this.globalStore.writeHorizon({
             season: validatedHorizonSeasonBody,
             actor: 'model',
-            reason: step2Parsed.reason,
+            reason: step2Parsed?.reason ?? '',
             now,
             ...(options.sealedSnippets === undefined ? {} : { sealedSnippets: options.sealedSnippets }),
           })
@@ -741,7 +755,7 @@ export class Consolidator {
       this.consecutiveFailures = 0
 
       const overallStatus =
-        horizonDecision === 'no_change' &&
+        horizonDecision !== 'rewrite' &&
         memoriesCreated.length === 0 &&
         claimsUpdated === 0 &&
         !portraitUpdated
