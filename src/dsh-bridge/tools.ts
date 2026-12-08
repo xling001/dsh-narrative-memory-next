@@ -107,7 +107,7 @@ export const NARRATIVE_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'narrative_page_update',
     description:
-      '覆写本场工作页（出主线/决策写首版now，此后≥4轮；可附facts/open及chapter）；寒暄不调。',
+      '覆写本场工作页：now写此刻正在做的一件事（主线/分岔/搁置），不写回顾或工具记录；出主线/决策写首版，此后≥4轮；可附facts/open及chapter；寒暄不调。',
     parameters: {
       type: 'object',
       additionalProperties: false,

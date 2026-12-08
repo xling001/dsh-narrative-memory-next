@@ -665,4 +665,12 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     ).rejects.toThrow(/LENGTH_OVER_LIMIT/)
     expect((await globalStore.readUs())?.season).toBe('阿苓今天，提到想换本书看，语气是轻的。')
   })
+  it('R3.1: a memory without quote or tool receipt can never be original', async () => {
+    const res = await globalStore.createMemory({
+      kind: 'note', title: '无原话的判断', body: '这条没有任何可核对的原话。', provenance: 'original',
+      originSessionId: 'ns-20261209-abc123', binding: 'detached',
+    })
+    expect(res.accepted).toBe(true)
+    expect(res.memory?.provenance).toBe('derived')
+  })
 })

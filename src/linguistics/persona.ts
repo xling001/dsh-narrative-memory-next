@@ -68,7 +68,7 @@ export const TRACK_QUOTAS: Readonly<Record<MemoryTrack, SceneQuota>> = {
   work: {
     track: 'work',
     label: '工作轨',
-    maxPerConsolidation: { note: 6, verbatim: 1, habit: 1, motif: 0, gap: 0, repressed: 1, dream: 0 },
+    maxPerConsolidation: { note: 3, verbatim: 1, habit: 1, motif: 0, gap: 0, repressed: 1, dream: 0 },
     voiceLine: '工作轨：直说事实、判断和来路，不用比喻、意象和梦的写法。',
   },
   companion: {

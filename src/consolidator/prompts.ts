@@ -81,7 +81,7 @@ export function buildStep1ClaimsPrompt(input: {
     '1. entity 取自下方给定的合法实体池，attribute 优先沿用存量 snake_case 键名；',
     '2. 标为 provenance="original" 的判断，需附上非空 evidenceRef（原话摘录或工具回执）及对应 originTurnId；',
     '3. 瞬时报错、工具开关或某次运行状态（如 *_status / *_state / status）以及阶段进度、版本号与短期调试状态只留会话此刻页与项目文档，不进全局记忆；',
-    '4. 只有已经定下来的决定才进 claims；「可能」「倾向」「建议」「要不要」这类还在商量的提议不进来，它们留在会话此刻页的分岔或搁置里；',
+    '4. 能从产物文件里直接读到的东西（参数、取值、色号、像素、文件名、测试条数）不进全局记忆；全局只留换一场会话还用得上的：决定、转折、教训、她的偏好。只有已经定下来的决定才进 claims；「可能」「倾向」「建议」「要不要」这类还在商量的提议不进来，它们留在会话此刻页的分岔或搁置里；',
     '5. 若新证据推翻了旧判断，设 action="supersede"，用自然直白的话写清 correctionNote；',
     '6. 本场若无新判断或翻案，直接返回 {"claimUpdates":[]}。',
     '只输出严格 JSON：{"claimUpdates":[{entity,attribute,value,statement,provenance,originTurnId?,originSceneIds?,evidenceRef?,action?,correctionNote?,binding?}]}',
@@ -193,6 +193,8 @@ export function buildStep3MemoriesPrompt(input: {
   narrativeStyle?: GlobalNarrativeStyle
   /** R3: the 「我们」 page, shown on the companion track only. */
   currentUs?: UsDoc | null
+  /** R3.1: Step 1 results, so Step 3 does not write the same thing twice. */
+  step1Result?: Step1ClaimsOutput
 }): { system: string; user: string } {
   const preset: ScenePreset = input.meta.preset
   const quota = getSceneQuota(preset)
@@ -215,11 +217,14 @@ export function buildStep3MemoriesPrompt(input: {
       : '你正在以同一支笔整理本场值得跨会话留存的陪伴手记。',
     renderStyleGuidancePrompt(input.narrativeStyle ?? DEFAULT_NARRATIVE_STYLE),
     quota.voiceLine,
+    ...(isWorkTrack
+      ? ['能从产物文件里直接读到的东西（参数、取值、色号、像素、文件名、测试条数）不进全局记忆；全局只留换一场会话还用得上的：决定、转折、教训、她的偏好。已经记进判断账本（见下方【本场已记入判断账本】）的内容不再写成手记。']
+      : []),
     `当前场景（${quota.label}）可写形态与上限：`,
     ...kindGuide,
     isWorkTrack
       ? `Portrait 写法：用可换人称的观察句，只提炼对面用户（对方）跨项目稳定的协作姿态、做法与判断顺序（不写具体项目名或履历句，不把助手自己当轮的回答动作记成用户习惯）；全文 ≤ ${String(portraitMax)} 字（超出则这次更新作废、沿用上一版），新观察放不下时先合并同类项；近期状态行可附 \`<!-- seen:YYYY-MM-DD -->\`，无变化设 changed=false。`
-      : `陪伴轨不更新工作画像 Portrait，portraitUpdate 一律 {"changed":false}。「我们」的近况（usUpdate）：只在这一场让你对${label}有了新的、具体的观察时更新；用「${label}……，」起句，后面接具体的动作或情境，一到三句，≤ ${String(usMax)} 字（超出则这次作废）；只写近来，不写定论，不写项目，不下诊断式判断；底盘由人来写，你只写近况；没有新观察就 {"changed":false}。`,
+      : `陪伴轨不更新工作画像 Portrait，portraitUpdate 一律 {"changed":false}。「我们」的近况（usUpdate）：只在这一场让你对${label}有了新的、具体的观察时更新；用「${label}……，」起句，写${label}这个人最近的样子、在意什么、需要我怎样陪，一到三句，≤ ${String(usMax)} 字（超出则这次作废）；事情的经过已经在手记里，这里不复述；只写近来，不写定论，不评判${label}该怎么做，不写项目；底盘由人来写，你只写近况；没有新观察就 {"changed":false}。`,
     '边界：阶段进度、版本号与短期调试状态只留会话此刻页与项目文档，不进全局记忆。',
     '字段准确对应：',
     '- verbatim（标 original 时）：必带 originTurnIds（如 ["turn-18"]）与原料中真实存在的 quote（或 toolRef）；',
@@ -247,7 +252,11 @@ export function buildStep3MemoriesPrompt(input: {
     !isWorkTrack && input.currentUs != null
       ? `【我们 · 底盘（人写的，只读）】\n${input.currentUs.standing || '（暂无）'}\n\n【我们 · 上一版近况】\n${input.currentUs.season || '（暂无）'}`
       : ''
+  const claimedLines = (input.step1Result?.claimUpdates ?? []).map(
+    (u) => `- ${String(u.entity)}::${String(u.attribute)} = ${String(u.value)}`,
+  )
   const user = [
+    ...(isWorkTrack && claimedLines.length > 0 ? [`【本场已记入判断账本】\n${claimedLines.join('\n')}`] : []),
     isWorkTrack ? `【当前 Portrait】\n${input.currentPortrait?.body || '（暂无）'}` : usBlock,
     `【相关与近期存量活跃手记（供 motif 消化引用 sourceId 或 habit 跨会话佐证）】\n${existingSummary}`,
     renderSessionEvidenceBlock(input.meta, input.turns, input.scenes),

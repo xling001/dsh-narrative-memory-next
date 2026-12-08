@@ -399,6 +399,7 @@ export class Consolidator {
         existingMemories: dynamicExistingMemories,
         narrativeStyle,
         currentUs,
+        step1Result: step1Parsed,
       })
       llmCallsCount += 1
       const step3Raw = await this.llm.completeText(
@@ -565,22 +566,29 @@ export class Consolidator {
               ? ''
               : coerceClaimText(update.evidenceRef as unknown, 'claim.evidenceRef').text.trim()
           let claimProvenance = update.provenance
-          if (claimProvenance === 'original' && rawEvidenceRef.length === 0) {
-            claimProvenance = 'derived'
-            warnings.push(
-              `claim(${entity}::${attribute}) 声称 provenance="original" 但 evidenceRef 为空，已自动降级为 derived`,
-            )
-          } else if (
-            claimProvenance === 'original' &&
-            update.originTurnId !== undefined &&
-            originVerifier.verifyQuoteSpeaker !== undefined &&
-            originVerifier.verifyQuoteSpeaker(sessionId, update.originTurnId, rawEvidenceRef) === 'assistant' &&
-            originVerifier.verifyToolRef?.(sessionId, update.originTurnId, rawEvidenceRef) !== true
-          ) {
-            claimProvenance = 'derived'
-            warnings.push(
-              `claim(${entity}::${attribute}) 的 evidenceRef 仅命中助手自身发言，已自动降级为 derived`,
-            )
+          if (claimProvenance === 'original') {
+            // R3.1: `original` means "she said it, and it was checked" — the evidence must
+            // match a user utterance (or a tool receipt) in that turn. Anything else,
+            // including assistant self-reports and stitched or paraphrased quotes, is derived.
+            const turnId = update.originTurnId
+            const speaker =
+              turnId === undefined || rawEvidenceRef.length === 0 || originVerifier.verifyQuoteSpeaker === undefined
+                ? null
+                : originVerifier.verifyQuoteSpeaker(sessionId, turnId, rawEvidenceRef)
+            const toolMatched =
+              turnId !== undefined &&
+              rawEvidenceRef.length > 0 &&
+              originVerifier.verifyToolRef?.(sessionId, turnId, rawEvidenceRef) === true
+            if (speaker !== 'user' && !toolMatched) {
+              claimProvenance = 'derived'
+              warnings.push(
+                rawEvidenceRef.length === 0
+                  ? `claim(${entity}::${attribute}) 声称 provenance="original" 但 evidenceRef 为空，已降级为 derived`
+                  : speaker === 'assistant'
+                    ? `claim(${entity}::${attribute}) 的 evidenceRef 仅命中助手自身发言，已降级为 derived`
+                    : `claim(${entity}::${attribute}) 的 evidenceRef 未在该轮用户原话或工具回执中逐字命中，已降级为 derived`,
+              )
+            }
           }
 
           const resolution =
@@ -676,7 +684,11 @@ export class Consolidator {
           }
 
           const effectiveMotifSources = cand.motifSources ?? cand.sources
-          const binding = cand.binding ?? defaultBindingForKind(candKind, meta.projectSlug)
+          // R3.1: companion memories are about her, not about a working directory —
+          // never bind them to the project, so archiving a project never cools them.
+          const binding = isWorkTrack
+            ? (cand.binding ?? defaultBindingForKind(candKind, meta.projectSlug))
+            : 'detached'
           const created = await this.globalStore.createMemory(
             {
               kind: cand.kind,
@@ -696,7 +708,7 @@ export class Consolidator {
               ...(cand.tinted === undefined ? {} : { tinted: cand.tinted }),
               ...(cand.tones === undefined ? {} : { tones: cand.tones }),
               binding,
-              projectSlug: meta.projectSlug,
+              ...(isWorkTrack ? { projectSlug: meta.projectSlug } : {}),
               preset: meta.preset,
               ...(step3Raw.provider.length > 0 && step3Raw.model.length > 0
                 ? { model: `${step3Raw.provider}/${step3Raw.model}` }

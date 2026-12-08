@@ -209,6 +209,11 @@ describe('M5 step-wise consolidator', () => {
     const step2Req = recordedRequests.find((r) => r.step === 'horizon')!
     expect(step2Req.user).toContain('人类刚刚亲手微调了上一页 Horizon')
     expect(step2Req.user).toContain('节奏放稳一点')
+    const step3Req = recordedRequests.find((r) => r.step === 'memories')!
+    expect(step3Req.system).toContain('能从产物文件里直接读到的东西')
+    expect(step3Req.user).toContain('【本场已记入判断账本】')
+    const step1Req = recordedRequests.find((r) => r.step === 'claims')!
+    expect(step1Req.system).toContain('能从产物文件里直接读到的东西')
 
     expect((await sessionStore.getSessionMeta(meta.id)).status).toBe('promoted')
 
@@ -679,10 +684,28 @@ describe('M5 step-wise consolidator', () => {
                   entity: 'project:demo-project',
                   attribute: 'backed_original_rule',
                   value: 'yes',
-                  statement: '带真实 evidenceRef 的 original 保持 original',
+                  statement: '逐字命中用户原话的 original 保持 original',
+                  provenance: 'original',
+                  originTurnId: 'turn-1',
+                  evidenceRef: '拒收瞬时状态栏与 evidenceRef 降级规则',
+                },
+                {
+                  entity: 'project:demo-project',
+                  attribute: 'paraphrased_original_rule',
+                  value: 'yes',
+                  statement: '改写过的依据不算原话',
                   provenance: 'original',
                   originTurnId: 'turn-1',
                   evidenceRef: 'turn-1: 检查 claims 护栏规则',
+                },
+                {
+                  entity: 'project:demo-project',
+                  attribute: 'assistant_original_rule',
+                  value: 'yes',
+                  statement: '助手自述不算原话',
+                  provenance: 'original',
+                  originTurnId: 'turn-1',
+                  evidenceRef: '已检查。',
                 },
               ],
             }),
@@ -706,7 +729,7 @@ describe('M5 step-wise consolidator', () => {
     const cons = new Consolidator({ sessionStore, globalStore, claimsStore, llm: mockLlm })
     const report = await cons.consolidateSession(session.id, { now })
     expect(report.status).toBe('completed')
-    expect(report.claimsUpdated).toBe(2)
+    expect(report.claimsUpdated).toBe(4)
     expect(
       report.hardGateRejections.some((r) => r.includes('TRANSIENT_STATUS_ATTRIBUTE_FORBIDDEN')),
     ).toBe(true)
@@ -716,6 +739,8 @@ describe('M5 step-wise consolidator', () => {
     expect(saved.some((c) => c.attribute === 'memory_tools_status')).toBe(false)
     expect(saved.find((c) => c.attribute === 'no_evidence_original_rule')?.provenance).toBe('derived')
     expect(saved.find((c) => c.attribute === 'backed_original_rule')?.provenance).toBe('original')
+    expect(saved.find((c) => c.attribute === 'paraphrased_original_rule')?.provenance).toBe('derived')
+    expect(saved.find((c) => c.attribute === 'assistant_original_rule')?.provenance).toBe('derived')
     expect(saved.find((c) => c.attribute === 'backed_original_rule')?.lastVerifiedAt).toBeDefined()
   })
 
@@ -866,6 +891,8 @@ describe('M5 step-wise consolidator', () => {
     expect((await globalStore.readUs())?.standing).toContain('是和我一起做事')
     const motif = (await globalStore.listMemories()).find((m) => m.title === '用 sources 别名消化')
     expect(motif?.track).toBe('companion')
+    expect(motif?.projectSlug).toBeUndefined()
+    expect(motif?.binding).toBe('detached')
     expect(motif?.filePath).toContain(join('Global', 'Companion'))
   })
 })

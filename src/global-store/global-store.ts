@@ -969,8 +969,12 @@ export class GlobalStore {
       digestedIds = [...digested.digestedIds]
     }
 
+    // R3.1: without a quote or tool receipt there is nothing to have checked, so no `original`.
+    const hasCheckableEvidence =
+      (input.quote !== undefined && input.quote.trim().length > 0) ||
+      (input.toolRef !== undefined && input.toolRef.trim().length > 0)
     const effectiveProvenance: Exclude<MemoryProvenance, 'echo'> =
-      lint.effectiveProvenance === 'derived' || input.provenance === 'derived'
+      lint.effectiveProvenance === 'derived' || input.provenance === 'derived' || !hasCheckableEvidence
         ? 'derived'
         : input.provenance === 'migrated'
           ? 'migrated'
