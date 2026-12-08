@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_WRITING_FLOOR_CONTRACT, getLinguisticRule } from '../src/linguistics/index.js'
 import {
   assembleRecallPayload,
   assembleStandingPrompt,
@@ -325,5 +326,24 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
     expect(pinnedGuard.includedPinnedCount).toBe(1)
     expect(pinnedGuard.text).toContain('精炼锚点')
     expect(pinnedGuard.text).not.toContain('工程禁梦')
+  })
+  it('R1: with Horizon, Portrait, climate and page all at their length limits, no block is dropped', () => {
+    const fill = (n: number): string => '在'.repeat(n)
+    const climateMax = getLinguisticRule('climate').length.maxChars ?? 0
+    const result = assembleStandingPrompt({
+      writingFloor: DEFAULT_WRITING_FLOOR_CONTRACT,
+      horizon: `我正在${fill((getLinguisticRule('horizon').length.maxChars ?? 0) - 3)}`,
+      portrait: fill(getLinguisticRule('portrait').length.maxChars ?? 0),
+      climate: {
+        pitfalls: fill(Math.floor(climateMax / 3)),
+        rhythm: fill(Math.floor(climateMax / 3)),
+        tone: fill(Math.floor(climateMax / 3)),
+      },
+      sessionPage: { now: `我正在${fill(220)}`, open: `还没${fill(150)}` },
+      preset: 'engineering',
+    })
+    expect(result.budgetTokens).toBe(DEFAULT_STANDING_BUDGET_TOKENS)
+    expect(result.omittedSections).toEqual([])
+    expect(result.totalTokens).toBeLessThanOrEqual(DEFAULT_STANDING_BUDGET_TOKENS)
   })
 })

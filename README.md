@@ -10,6 +10,8 @@
 面向 **DeepSeek Harness (DSH)** 的跨会话叙事记忆插件（v2）。  
 不靠向量碎片堆砌、不靠复读过时断言——以**「会话优先，一支笔」**为核心范式，用纯 Markdown 资产、语言学句法约束与确定性代码硬闸门，打造跨时间仍保有连续声线与诚实边界的长期记忆层。
 
+> **本分支 `claude/refactor`**：在 v2.0.0-alpha.0 之上做独立重构，R1（瘦身、目录与命名）已完成，详见 [docs/PROGRESS.md](./docs/PROGRESS.md)。以下为原说明，个别细节以 PROGRESS 为准。
+>
 > **项目状态（`v2.0.0-alpha.0`）**  
 > 后端内核（Phase 0–2.10）已通过 4 轮 DSH 真机验收与全量确定性回归测试；**Phase 3 极简管理面板（UI 与全局叙事风格设置页）正在开发中**，暂未发布正式 Release，当前仓库用于开放源码与持续推进。
 
@@ -49,14 +51,14 @@
   ns-<date>-<id>-page.md（此刻页：now / facts 指针 / open）
   + scenes/（只增不改第一现场） + chapters.jsonl + turns.jsonl（零 LLM 净化原料）
         │
-        ├─► [第二焦距 · 项目气候]  narrative-climate-<project>.md（可选，写气候不写规矩）
+        ├─► [第二焦距 · 项目气候]  climate-<project>.md（可选，写气候不写规矩）
         │
         └─► [第三焦距 · 全局长期记忆（只引用不拥有，默认静默待命）]
-              · Global/narrative-horizon.md       双锚点视界（常驻底盘仅人类可改 + 本季主线）
-              · Global/narrative-portrait.md      纯姿态用户观察（14 天 TTL 自动淡出，禁写项目名）
-              · Global/narrative-persona.json     全局叙事风格（肯定式写作底线 + 3 组笔感对照）
-              · Global/narrative-claims.json      双时间可核验判断账本（代码先抽待核对清单）
-              · Global/Memories/                  verbatim / note / habit / motif（含限量 pinned）
+              · Global/horizon.md                 双锚点视界（常驻底盘仅人类可改 + 本季主线）
+              · Global/portrait.md                纯姿态用户观察（14 天 TTL 自动淡出，禁写项目名）
+              · Global/style.json                 全局叙事风格（肯定式写作底线 + 3 组笔感对照）
+              · Global/claims.json                双时间可核验判断账本（代码先抽待核对清单）
+              · Global/Work/ · Global/Companion/  工作轨 / 陪伴轨手记（文件名前缀为类型，含限量 pinned）
               · Global/_history/                  Horizon / Portrait 覆写前 20 代完整快照
               · Global/Evidence/ & Global/Sealed/ 原话保底归档 & 零泄露物理隔离区
 ```
@@ -88,23 +90,24 @@
 │   ├── host-session-map.json                    # 宿主会话 ID <-> ns-YYYYMMDD-shortId 映射
 │   └── 2026-12/
 │       └── ns-20261208-3451ff/
-│           ├── ns-3451ff-meta.json              # 游标 promotedThroughTurn / pageUpdatedAtTurn 等
+│           ├── meta.json                        # 游标 promotedThroughTurn / pageUpdatedAtTurn 等
 │           ├── ns-20261208-3451ff-page.md       # 此刻页（英文注释锚点局部覆写）
-│           ├── ns-3451ff-chapters.jsonl         # 章节转折骨架
-│           ├── ns-3451ff-turns.jsonl            # 零 LLM 净化原料（剥离运行时噪音）
+│           ├── chapters.jsonl                   # 章节转折骨架
+│           ├── turns.jsonl                      # 零 LLM 净化原料（剥离运行时噪音）
 │           └── scenes/                          # 只增不改（wx）第一现场
 ├── Projects/
 │   └── demo-project/
-│       └── narrative-climate-demo-project.md    # 可选项目气候（150–250 字）
+│       └── climate-demo-project.md              # 可选项目气候（150–250 字）
 └── Global/
-    ├── narrative-horizon.md                     # 双锚点视界（standing 仅人类可改 + season）
-    ├── narrative-horizon-journal.jsonl          # Horizon / Portrait / Climate 共享审计日志
-    ├── narrative-portrait.md                    # 跨项目纯姿态观察（14 天 TTL 隐藏注释）
-    ├── narrative-persona.json                   # 全局叙事风格设置
-    ├── narrative-claims.json                    # 双时间判断账本
+    ├── horizon.md                               # 双锚点视界（standing 仅人类可改 + season）
+    ├── journal.jsonl                            # Horizon / Portrait / Climate 共享审计日志
+    ├── portrait.md                              # 跨项目纯姿态观察（14 天 TTL 隐藏注释）
+    ├── style.json                               # 全局叙事风格设置
+    ├── claims.json                              # 双时间判断账本
     ├── _history/                                # 覆写前整代完整备份（最近 20 代）
     ├── Evidence/                                # 被引用 original 原料的长期保底归档
-    ├── Memories/                                # verbatim / note / habit / motif / gap / repressed
+    ├── Work/                                    # 工作轨手记：note-… / verbatim-… / habit-…
+    ├── Companion/                               # 陪伴轨手记
     └── Sealed/                                  # 封存隔离区（0 字节进入检索与提示词）
 ```
 

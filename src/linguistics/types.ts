@@ -93,9 +93,6 @@ export interface GlobalNarrativeStyle {
   readonly contrastExamples: readonly StyleContrastExample[]
 }
 
-/** Backward-compatible alias for GlobalNarrativeStyle. */
-export type PersonaFingerprint = GlobalNarrativeStyle
-
 export interface WritingFloorContract {
   /** 3–5 short immutable floor rules injected first in standing prompts (never trimmed). */
   readonly lines: readonly string[]

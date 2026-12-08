@@ -59,9 +59,6 @@ export const DEFAULT_NARRATIVE_STYLE: GlobalNarrativeStyle = {
   ],
 }
 
-/** Backward-compatible export alias. */
-export const DEFAULT_PERSONA_FINGERPRINT: GlobalNarrativeStyle = DEFAULT_NARRATIVE_STYLE
-
 /**
  * Scene-aware memory quotas (Principle 8 & Architecture Chapter 4.3).
  * Controls form quotas deterministically instead of vague "association strength".

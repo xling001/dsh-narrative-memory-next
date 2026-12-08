@@ -1,5 +1,7 @@
 # 叙事记忆系统 v2 · 最终架构与企划定稿
 
+> **重构分支说明（2026-12-09）**：本文描述的是 Phase 2.10 的结构。分支 `claude/refactor` 的 R1 已改动：目录（`Global/Work/`、`Global/Companion/`，全局文件去掉 `narrative-` 前缀，会话目录内 `meta.json` / `turns.jsonl` / `chapters.jsonl`）、字数（Horizon 本季主线 ≤ 300 字且无下限、Portrait ≤ 300 字、超限即保留旧版）、常驻预算（1,500 token）、手记头部（瘦身 + Obsidian 链接）。以 [PROGRESS.md](./PROGRESS.md) 和代码为准；本文将在 R3 之后按新结构重写。
+
 > **版本状态**：v2.2 定稿（已全面吸收《叙事记忆八原则》、Phase 0–2.9 四轮 DSH 真机验收结论、以及 Phase 2.10 六轨深度架构与语言哲学复核成果，确立「会话优先，一支笔 · 肯定引导 · 稳健瘦身」核心范式）。
 > **实施基准**：项目名 **`dsh-narrative-memory`**（`v2.0.0-alpha.0`），运行库默认位于配置的 `<your-vault-path>/NarrativeVault`。插件本体**不内建**旧仓导入器，如需从其他记忆系统手动迁移，按 [MIGRATION-GUIDE.md](./MIGRATION-GUIDE.md) 操作即可。
 

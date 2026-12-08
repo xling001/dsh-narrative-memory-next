@@ -10,6 +10,8 @@
 A **cross-session narrative memory plugin** for **DeepSeek Harness (DSH)**.  
 Rather than stuffing vector-retrieved fragments or timeless assertions into your system prompt, `dsh-narrative-memory` follows a **"Session-First, One Voice"** paradigm—combining plain-Markdown vaults, sentence-level linguistic grammar, and zero-LLM deterministic hard gates to preserve voice continuity and factual honesty across sessions.
 
+> **Branch `claude/refactor`**: an independent refactor on top of v2.0.0-alpha.0. R1 (slimming, vault layout & naming) is done — see [docs/PROGRESS.md](./docs/PROGRESS.md) (Chinese). Where details below differ, PROGRESS wins.
+>
 > **Project Status (`v2.0.0-alpha.0`)**  
 > The backend core (Phases 0–2.10) is complete, verified across 4 rounds of live DSH runs and full deterministic regression tests. **Phase 3 (minimalist management UI & Global Narrative Style settings panel) is currently in progress.** No formal GitHub Release has been published yet.
 
@@ -50,14 +52,14 @@ Most long-term memory plugins extract past conclusions as timeless assertions an
   ns-<date>-<id>-page.md (Working Page: now / facts pointer / open)
   + scenes/ (append-only first-hand scenes) + chapters.jsonl + turns.jsonl (zero-LLM raw turns)
         │
-        ├─► [Focus 2 · Project Climate]  narrative-climate-<project>.md (optional, climate not rules)
+        ├─► [Focus 2 · Project Climate]  climate-<project>.md (optional, climate not rules)
         │
         └─► [Focus 3 · Global Memory (Reference-Only, Silent by Default)]
-              · Global/narrative-horizon.md       Dual-anchor horizon (human-only standing + season)
-              · Global/narrative-portrait.md      Cross-project posture only (14-day TTL auto-fade)
-              · Global/narrative-persona.json     GlobalNarrativeStyle (affirmative floor + 3 contrasts)
-              · Global/narrative-claims.json      Bitemporal claims ledger (code-extracted checklist)
-              · Global/Memories/                  verbatim / note / habit / motif (+ capped pinned)
+              · Global/horizon.md       Dual-anchor horizon (human-only standing + season)
+              · Global/portrait.md      Cross-project posture only (14-day TTL auto-fade)
+              · Global/style.json     GlobalNarrativeStyle (affirmative floor + 3 contrasts)
+              · Global/claims.json      Bitemporal claims ledger (code-extracted checklist)
+              · Global/Work/ · Global/Companion/                  verbatim / note / habit / motif (+ capped pinned)
               · Global/_history/                  20-generation pre-overwrite full snapshots
               · Global/Evidence/ & Global/Sealed/ Evidence archive & 0-byte sealed isolation zone
 ```
@@ -89,23 +91,24 @@ Every path is generated exclusively through [`src/paths.ts`](./src/paths.ts):
 │   ├── host-session-map.json                    # Host session ID <-> ns-YYYYMMDD-shortId map
 │   └── 2026-12/
 │       └── ns-20261208-3451ff/
-│           ├── ns-3451ff-meta.json              # promotedThroughTurn / pageUpdatedAtTurn cursors
+│           ├── meta.json                        # promotedThroughTurn / pageUpdatedAtTurn cursors
 │           ├── ns-20261208-3451ff-page.md       # Anchored working page
-│           ├── ns-3451ff-chapters.jsonl         # Chapter pivot skeleton
-│           ├── ns-3451ff-turns.jsonl            # Zero-LLM purified raw turns
+│           ├── chapters.jsonl                   # Chapter pivot skeleton
+│           ├── turns.jsonl                      # Zero-LLM purified raw turns
 │           └── scenes/                          # Append-only (wx) first-hand scenes
 ├── Projects/
 │   └── demo-project/
-│       └── narrative-climate-demo-project.md    # Optional project climate (150–250 chars)
+│       └── climate-demo-project.md              # Optional project climate (150–250 chars)
 └── Global/
-    ├── narrative-horizon.md                     # Dual-anchor horizon (standing + season)
-    ├── narrative-horizon-journal.jsonl          # Shared audit log (Horizon / Portrait / Climate)
-    ├── narrative-portrait.md                    # Cross-project user posture (14-day TTL lines)
-    ├── narrative-persona.json                   # GlobalNarrativeStyle configuration
-    ├── narrative-claims.json                    # Bitemporal claims ledger
+    ├── horizon.md                               # Dual-anchor horizon (standing + season)
+    ├── journal.jsonl                            # Shared audit log (Horizon / Portrait / Climate)
+    ├── portrait.md                              # Cross-project user posture (14-day TTL lines)
+    ├── style.json                               # GlobalNarrativeStyle configuration
+    ├── claims.json                              # Bitemporal claims ledger
     ├── _history/                                # Full pre-overwrite snapshots (last 20 gens)
     ├── Evidence/                                # Long-term archive for referenced original turns
-    ├── Memories/                                # verbatim / note / habit / motif / gap / repressed
+    ├── Work/                                    # work-track memories: note-… / verbatim-… / habit-…
+    ├── Companion/                               # companion-track memories
     └── Sealed/                                  # Isolated sealed content (0 bytes in prompts/search)
 ```
 

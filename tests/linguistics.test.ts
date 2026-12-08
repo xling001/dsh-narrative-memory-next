@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_PERSONA_FINGERPRINT,
+  DEFAULT_NARRATIVE_STYLE,
   DEFAULT_WRITING_FLOOR_CONTRACT,
   detectIsoTimestampsInProse,
   doesQuoteMatchRawText,
@@ -51,7 +51,7 @@ describe('M1 linguistics — constitution, persona, quotas & formal lint', () =>
   })
 
   it('provides persona fingerprint, immutable floor contract, scene quotas, and reasoning throttle defaults', () => {
-    expect(DEFAULT_PERSONA_FINGERPRINT.contrastExamples).toHaveLength(3)
+    expect(DEFAULT_NARRATIVE_STYLE.contrastExamples).toHaveLength(3)
     expect(DEFAULT_WRITING_FLOOR_CONTRACT.lines.length).toBeGreaterThanOrEqual(3)
     expect(DEFAULT_WRITING_FLOOR_CONTRACT.lines.length).toBeLessThanOrEqual(5)
 
