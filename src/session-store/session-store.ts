@@ -358,28 +358,47 @@ function matchRawTurnToolRef(turn: RawTurnLike, toolRef: string): boolean {
  * Pure retention + density-gate evaluator for archived `turns.jsonl`
  * (Architecture Chapter 4.3).
  */
-export function evaluateTurnRetention(meta: SessionMeta, now: Date = new Date()): TurnRetentionDecision {
-  const retentionDays = meta.turnsRetentionDays || retentionDaysForMode(meta.mode)
+export function evaluateTurnRetention(
+  meta: SessionMeta,
+  now: Date = new Date(),
+  /** R5: user-configured days for standard sessions (`local-only` keeps its own shorter window). */
+  standardRetentionDays?: number,
+): TurnRetentionDecision {
+  const retentionDays =
+    meta.mode === 'local-only'
+      ? LOCAL_ONLY_RETENTION_DAYS
+      : standardRetentionDays !== undefined && standardRetentionDays > 0
+        ? standardRetentionDays
+        : meta.turnsRetentionDays || retentionDaysForMode(meta.mode)
   const meetsDensityGate =
     meta.mode !== 'local-only' &&
     (meta.turnCount >= GAP_DENSITY_MIN_TURNS || meta.sceneCount >= 1 || meta.tinted)
 
-  if (meta.status !== 'archived' || meta.archivedAt === undefined) {
+  // R5: a session counts as finished when it was archived, or — since many people never
+  // archive in the host — when it is fully consolidated (`promoted`) and has been idle.
+  // Unconsolidated turns are never pruned: they are still raw material.
+  const finishedAt =
+    meta.status === 'archived' && meta.archivedAt !== undefined
+      ? meta.archivedAt
+      : meta.status === 'promoted'
+        ? meta.updatedAt
+        : undefined
+  if (finishedAt === undefined) {
     return {
       action: 'keep',
       retentionDays,
       meetsDensityGate,
-      reason: '会话尚未归档，保留 turns.jsonl',
+      reason: '会话尚未结束（未归档且仍有未整理的轮次），保留 turns.jsonl',
     }
   }
 
-  const archivedMs = Date.parse(meta.archivedAt)
+  const archivedMs = Date.parse(finishedAt)
   if (!Number.isFinite(archivedMs)) {
     return {
       action: 'keep',
       retentionDays,
       meetsDensityGate,
-      reason: '归档时间无效，保守保留 turns.jsonl',
+      reason: '结束时间无效，保守保留 turns.jsonl',
     }
   }
 
@@ -390,7 +409,7 @@ export function evaluateTurnRetention(meta: SessionMeta, now: Date = new Date())
       retentionDays,
       daysSinceArchived,
       meetsDensityGate,
-      reason: `归档后未满 ${String(retentionDays)} 天缓冲期，继续保留`,
+      reason: `结束后未满 ${String(retentionDays)} 天，继续保留`,
     }
   }
 
@@ -1367,11 +1386,11 @@ export class SessionStore {
   async pruneExpiredTurns(
     refOrId: SessionRefInput,
     now: Date = new Date(),
-    options?: { citedTurnIds?: ReadonlySet<string> },
+    options?: { citedTurnIds?: ReadonlySet<string>; retentionDays?: number },
   ): Promise<PruneTurnsResult> {
     const ref = normalizeRef(refOrId)
     const meta = await this.getSessionMeta(ref)
-    const decision = evaluateTurnRetention(meta, now)
+    const decision = evaluateTurnRetention(meta, now, options?.retentionDays)
 
     if (decision.action === 'keep') {
       return { decision, purged: false, preservedEvidenceCount: 0 }

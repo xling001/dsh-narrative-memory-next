@@ -74,6 +74,12 @@ export interface DshBridgeConfig {
   readonly turnRhythmInterval?: number
   /** Optional idle consolidation delay in ms (default: 15 minutes; set 0 to disable). */
   readonly idleConsolidationMs?: number
+  /**
+   * R5: days to keep a finished session's raw `turns.jsonl` (default 30; 0 = never prune).
+   * A session is finished when archived, or fully consolidated and idle. Turns cited by an
+   * `original` memory are copied to `Global/Evidence/` first. `local-only` sessions keep 7.
+   */
+  readonly turnsRetentionDays?: number
   /** R3.2: raw DSH preset ids that always mean companion (e.g. your own companion preset). */
   readonly companionPresets?: readonly string[]
   /** R3.2: workspaces whose sessions count as companion unless the preset is engineering / legal. */
@@ -393,6 +399,32 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     }
   }
 
+  // R5: retention sweep — at most once a day, piggybacking on a background consolidation
+  // (no full-vault scan at startup).
+  let lastRetentionSweepMs = 0
+  const RETENTION_SWEEP_INTERVAL_MS = 24 * 3_600_000
+  const maybeSweepRetention = async (): Promise<void> => {
+    const days = config.turnsRetentionDays ?? 30
+    if (days === 0) return
+    const nowMs = Date.now()
+    if (nowMs - lastRetentionSweepMs < RETENTION_SWEEP_INTERVAL_MS) return
+    lastRetentionSweepMs = nowMs
+    try {
+      const res = await consolidator.sweepExpiredTurns(new Date(nowMs), days)
+      if (res.purged > 0) {
+        ctx.logger?.info(
+          'dsh-narrative-memory: retention sweep (checked=%d purged=%d evidence=%d, days=%d)',
+          res.checked,
+          res.purged,
+          res.preservedEvidence,
+          days,
+        )
+      }
+    } catch (error) {
+      ctx.logger?.warn('dsh-narrative-memory: retention sweep failed (%s)', formatErrorDetail(error))
+    }
+  }
+
   const runConsolidationAndRefresh = async (
     nsId: string,
     currentTurn: number,
@@ -401,6 +433,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     const meta = await sessionStore.getSessionMeta(nsId)
     const report = await consolidator.consolidateSession(nsId)
     logConsolidationOutcome(nsId, report)
+    void maybeSweepRetention()
     if (report.status === 'completed' || report.status === 'no_change') {
       const flushedTurn = Math.max(currentTurn, report.promotedThroughTurn, meta.turnCount)
       pressureGuard.noteFlushed(nsId, flushedTurn)

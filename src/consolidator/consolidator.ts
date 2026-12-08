@@ -895,6 +895,47 @@ export class Consolidator {
   }
 
   /**
+   * R5: prune raw `turns.jsonl` of finished sessions past the retention window.
+   * Turns cited by an `original` memory or claim are copied into `Global/Evidence/`
+   * first, so evidence chains survive. Scenes, pages and memories are never touched.
+   */
+  async sweepExpiredTurns(
+    now: Date = new Date(),
+    retentionDays?: number,
+  ): Promise<{ checked: number; purged: number; preservedEvidence: number }> {
+    const [sessions, memories, claims] = await Promise.all([
+      this.sessionStore.listSessions(),
+      this.globalStore.listMemories({ includeCold: true, includeDigested: true }),
+      this.claimsStore.listClaims({ includeSuperseded: true, includeCold: true }),
+    ])
+    const cited = new Map<string, Set<string>>()
+    const cite = (sessionId: string, turnId: string): void => {
+      if (sessionId.length === 0 || turnId.length === 0) return
+      const set = cited.get(sessionId) ?? new Set<string>()
+      set.add(turnId)
+      cited.set(sessionId, set)
+    }
+    for (const m of memories) {
+      if (m.provenance !== 'original') continue
+      for (const t of m.originTurnIds) cite(m.originSessionId, t)
+    }
+    for (const c of claims) {
+      if (c.provenance === 'original' && c.originTurnId !== undefined) cite(c.originSessionId, c.originTurnId)
+    }
+    let purged = 0
+    let preservedEvidence = 0
+    for (const meta of sessions) {
+      const res = await this.sessionStore.pruneExpiredTurns(meta.id, now, {
+        ...(cited.has(meta.id) ? { citedTurnIds: cited.get(meta.id)! } : {}),
+        ...(retentionDays === undefined ? {} : { retentionDays }),
+      })
+      if (res.purged) purged += 1
+      preservedEvidence += res.preservedEvidenceCount
+    }
+    return { checked: sessions.length, purged, preservedEvidence }
+  }
+
+  /**
    * Archive a session and cascade `cold` status to session-bound memories & claims
    * while leaving `detached` memories active.
    */

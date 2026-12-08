@@ -12,3 +12,5 @@
         #   - my-companion-preset
         # companionWorkspaces:   # workspaces (folder name or path) where every session is companion
         #   - myCompanionFolder
+        # turnsRetentionDays: 30 # days to keep raw turns after a session finishes; 0 = never prune
+        # Full list: docs/CONFIG.md

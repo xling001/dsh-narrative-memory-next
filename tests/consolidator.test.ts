@@ -968,4 +968,36 @@ describe('M5 step-wise consolidator', () => {
     }).consolidateSession(w.id, { now })
     expect(seen.find((r) => r.step === 'memories')!.user).not.toContain(old.memory!.id)
   })
+  it('R5: retention sweep prunes finished sessions (archived, or promoted and idle) past the configured days, keeps cited original turns in Evidence, never touches unconsolidated turns', async () => {
+    const day0 = new Date('2026-11-01T00:00:00.000Z')
+    const mk = async (shortId: string) => {
+      const m = await sessionStore.createSession({ title: shortId, projectSlug: 'demo-project', preset: 'engineering', date: day0, shortId })
+      await sessionStore.appendTurn(m.id, { turnId: 'turn-1', turn: 1, userText: '我决定以后周报都用表格。', assistantText: '好。' })
+      return m
+    }
+    const promoted = await mk('rt0001')
+    await sessionStore.transitionStatus(promoted.id, 'promoted', day0)
+    const pending = await mk('rt0002') // still dirty: raw material not consolidated yet
+    const archived = await mk('rt0003')
+    await sessionStore.archiveSession(archived.id, day0)
+
+    // An original memory cites promoted#turn-1 -> it must survive in Evidence.
+    await globalStore.createMemory({
+      kind: 'verbatim', title: '表格', body: '她说“我决定以后周报都用表格。”', quote: '我决定以后周报都用表格。',
+      provenance: 'original', originSessionId: promoted.id, originTurnIds: ['turn-1'], binding: 'detached',
+    }, { originVerifier: await sessionStore.buildOriginVerifier([promoted.id]) })
+
+    const cons = new Consolidator({ sessionStore, globalStore, claimsStore, llm: { async completeText() { throw new Error('unused') } } })
+    // Day 10 with a 30-day window: nothing goes.
+    const early = await cons.sweepExpiredTurns(new Date('2026-11-11T00:00:00.000Z'), 30)
+    expect(early.purged).toBe(0)
+    // Day 10 with a 7-day window: promoted + archived go, pending stays.
+    const res = await cons.sweepExpiredTurns(new Date('2026-11-11T00:00:00.000Z'), 7)
+    expect(res.purged).toBe(2)
+    expect(res.preservedEvidence).toBe(1)
+    expect(await sessionStore.listTurns(pending.id)).toHaveLength(1)
+    expect(await sessionStore.listTurns(promoted.id)).toHaveLength(0)
+    const evidence = await sessionStore.listArchivedEvidence()
+    expect(evidence.map((e) => `${e.originSessionId}#${e.turnId}`)).toEqual([`${promoted.id}#turn-1`])
+  })
 })
