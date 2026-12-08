@@ -90,7 +90,7 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
     const idxFloor = result.text.indexOf('【写作底线契约】')
     const idxPinned = result.text.indexOf('【置顶氛围锚点】')
     const idxHorizon = result.text.indexOf('【全局视界 · L3】')
-    const idxClimate = result.text.indexOf('【项目气候】')
+    const idxClimate = result.text.indexOf('【工作区气候】')
     const idxPortrait = result.text.indexOf('【我眼里的你 · Portrait】')
     const idxPage = result.text.indexOf('【本场工作页】')
 
@@ -158,8 +158,8 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
     })
     expect(medium.includedSections).toEqual(['writingFloor', 'pinned', 'climate', 'sessionPage'])
     expect(medium.omittedSections).toEqual(['horizon', 'portrait'])
-    expect(medium.text.indexOf('【置顶氛围锚点】')).toBeLessThan(medium.text.indexOf('【项目气候】'))
-    expect(medium.text.indexOf('【项目气候】')).toBeLessThan(medium.text.indexOf('【本场工作页】'))
+    expect(medium.text.indexOf('【置顶氛围锚点】')).toBeLessThan(medium.text.indexOf('【工作区气候】'))
+    expect(medium.text.indexOf('【工作区气候】')).toBeLessThan(medium.text.indexOf('【本场工作页】'))
   })
 
   it('hard-caps pinned atmosphere anchors at <=3 items and <=300 tokens, and never trims writingFloor', () => {

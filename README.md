@@ -25,7 +25,7 @@
 
 1. **「会话优先，一支笔」（Session-First, One Voice）**
    - 记忆内容允许分段（上午改代码、深夜聊方案），但每次醒来的**语言学形成工具层**保持统一。
-   - 常驻注入预算严格按当下价值排序：**写作底线契约（永不裁） > 本场此刻页 > 项目气候 > 限量置顶 `pinned`（≤3 条且 ≤300 tokens） > 全局 L3 `Horizon`（可裁） > 用户 `Portrait`**。优先级只管容量与顺序，不管声线——避免分裂出“工作一套腔调、陪伴另一套腔调”。
+   - 常驻注入预算严格按当下价值排序：**写作底线契约（永不裁） > 本场此刻页 > 工作区气候 > 限量置顶 `pinned`（≤3 条且 ≤300 tokens） > 全局 L3 `Horizon`（可裁） > 用户 `Portrait`**。优先级只管容量与顺序，不管声线——避免分裂出“工作一套腔调、陪伴另一套腔调”。
 2. **「记处境与否决记录，而非复读作废断言」**
    - 把最高权重压在单会话此刻页的 **主线 / 分岔 / 搁置** 与带轮次坐标的更正记录上；跨会话事实归入**双时间 `claims` 账本**（记录 `validFrom` / `validTo` / `supersededBy` 与撤回脚印，确定性拒收瞬时 `*_status` 状态栏）。
    - 全局长期记忆默认静默待命，只在需要跨会话协作时通过 `memory_recall` 按需**借阅**（附来源会话/轮次指针与原话 `quote`），绝不主动向新会话灌入过期总结。
@@ -38,7 +38,7 @@
      - 无真实人类编辑 diff 时严禁替用户编造删改动作；
      - 封存内容物理移入 `Global/Sealed/`，系统承诺从此 **0 字节**进入检索与提示词（同时诚实说明无法撤回历史上已发出的 API 请求）。
 4. **「纯 Markdown + `_history/` 整代备份 + 零 KV Cache 击穿」**
-   - 全部资产为人类可读、可直接手改的纯 Markdown / JSONL；工作页、Horizon（常驻底盘仅人类可改 + 本季主线模型可更）与项目气候使用不可变英文注释锚点（`<!-- narrative:... -->`），人工修改中文标题不会破坏局部覆写。
+   - 全部资产为人类可读、可直接手改的纯 Markdown / JSONL；工作页、Horizon（常驻底盘仅人类可改 + 本季主线模型可更）与工作区气候使用不可变英文注释锚点（`<!-- narrative:... -->`），人工修改中文标题不会破坏局部覆写。
    - 每次覆写 `Horizon` / `Portrait` 前自动在 `Global/_history/` 保留完整整代快照（默认轮转 20 代）；后台提炼 Stage B 全量事务化，任何一步抛错立即原子回滚，绝不留半成品。
    - `systemPrompt.section` 在同一会话第 `1..N` 轮之间保持 **SHA-256 字节级不变**，严格只在 `session_start` / `post_consolidation` / `post_compaction` 三个节点刷新；中途写页、滞后提醒与跨会话借阅全部落在工具返回尾部，完整守住整段对话的 KV Cache。
 
@@ -51,7 +51,7 @@
   ns-<date>-<id>-page.md（此刻页：now / facts 指针 / open）
   + scenes/（只增不改第一现场） + chapters.jsonl + turns.jsonl（零 LLM 净化原料）
         │
-        ├─► [第二焦距 · 项目气候]  climate-<project>.md（可选，写气候不写规矩）
+        ├─► [第二焦距 · 工作区气候]  climate-<project>.md（可选，写气候不写规矩）
         │
         └─► [第三焦距 · 全局长期记忆（只引用不拥有，默认静默待命）]
               · Global/horizon.md                 双锚点视界（常驻底盘仅人类可改 + 本季主线）
@@ -98,7 +98,7 @@
 │           └── scenes/                          # 只增不改（wx）第一现场
 ├── Projects/
 │   └── demo-project/
-│       └── climate-demo-project.md              # 可选项目气候（150–250 字）
+│       └── climate-demo-project.md              # 可选工作区气候（150–250 字）
 └── Global/
     ├── horizon.md                               # 双锚点视界（standing 仅人类可改 + season）
     ├── journal.jsonl                            # Horizon / Portrait / Climate 共享审计日志

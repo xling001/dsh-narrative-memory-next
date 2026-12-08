@@ -614,4 +614,13 @@ describe('M2 session-store & project-climate', () => {
       'assistant',
     )
   })
+  it('R3.3: ensureClimate creates an empty workspace climate once and never overwrites a hand-written one', async () => {
+    expect(await climateStore.ensureClimate('dshCompanion', { userReferenceLabel: '阿苓' })).toBe(true)
+    const empty = await climateStore.readClimate('dshcompanion')
+    expect(empty.sections.pitfalls).toBe('')
+    await climateStore.updateClimate('dshcompanion', { tone: '这里我说话慢一点。' })
+    expect(await climateStore.ensureClimate('dshCompanion')).toBe(false)
+    expect((await climateStore.readClimate('dshcompanion')).sections.tone).toBe('这里我说话慢一点。')
+    expect(await climateStore.ensureClimate('unknown')).toBe(false)
+  })
 })

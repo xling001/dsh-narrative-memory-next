@@ -142,6 +142,12 @@ export function buildStep2HorizonPrompt(input: {
   parts.push(
     `【上一版 · 本季主线（可更新区）】\n${seasonText.length > 0 ? seasonText : '（尚为空白）'}`,
   )
+  if (seasonText.length === 0) {
+    // R3.3: on an empty Horizon, "no_change" means "stays empty", so say it plainly.
+    parts.push(
+      '【首版提示】本季主线还是空白：这时 no_change 意味着它继续空着。若本场已经出现明确在推进的主线，请写首版（一句「我正在……」加两三句来路与未完）；本场只是寒暄或一次性小事，再选 no_change。',
+    )
+  }
 
   if (input.latestHumanDiff !== null) {
     parts.push(

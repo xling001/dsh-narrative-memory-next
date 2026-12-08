@@ -421,7 +421,7 @@ export function lintNarrativeCandidate(input: FormalLintInput): FormalLintResult
     softWarnings.push(
       makeSoftWarning(
         'CLIMATE_TEMPORAL_NARRATIVE',
-        '项目气候应使用恒常现状体，检测到时间叙事词（如「那天 / 昨晚 / 上个月」）',
+        '工作区气候应使用恒常现状体，检测到时间叙事词（如「那天 / 昨晚 / 上个月」）',
         'body',
       ),
     )

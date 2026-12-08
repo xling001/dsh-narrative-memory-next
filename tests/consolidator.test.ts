@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Consolidator } from '../src/consolidator/index.js'
-import { PROMPT_VERSION } from '../src/consolidator/prompts.js'
+import { buildStep2HorizonPrompt, PROMPT_VERSION } from '../src/consolidator/prompts.js'
 import type {
   ConsolidationLlmClient,
   ConsolidationLlmRequest,
@@ -208,6 +208,7 @@ describe('M5 step-wise consolidator', () => {
     }
     const step2Req = recordedRequests.find((r) => r.step === 'horizon')!
     expect(step2Req.user).toContain('人类刚刚亲手微调了上一页 Horizon')
+    expect(step2Req.user).not.toContain('【首版提示】')
     expect(step2Req.user).toContain('节奏放稳一点')
     const step3Req = recordedRequests.find((r) => r.step === 'memories')!
     expect(step3Req.system).toContain('能从产物文件里直接读到的东西')
@@ -894,5 +895,13 @@ describe('M5 step-wise consolidator', () => {
     expect(motif?.projectSlug).toBeUndefined()
     expect(motif?.binding).toBe('detached')
     expect(motif?.filePath).toContain(join('Global', 'Companion'))
+  })
+  it('R3.3: an empty Horizon gets a first-version hint, because no_change would keep it empty forever', async () => {
+    const meta = await sessionStore.createSession({ title: '首版', projectSlug: 'demo-project', preset: 'engineering', shortId: 'hz001a' })
+    const base = { meta, turns: [], scenes: [], latestHumanDiff: null, step1Result: { claimUpdates: [] } }
+    expect(buildStep2HorizonPrompt({ ...base, currentHorizon: null }).user).toContain('【首版提示】')
+    await globalStore.writeHorizon({ season: '我正在收拾分支。', actor: 'model' })
+    const existing = await globalStore.readHorizon()
+    expect(buildStep2HorizonPrompt({ ...base, currentHorizon: existing }).user).not.toContain('【首版提示】')
   })
 })

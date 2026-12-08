@@ -238,7 +238,7 @@ function renderClimateBlock(
   if (climate === undefined) return ''
   if (typeof climate === 'string') {
     const trimmed = climate.trim()
-    return trimmed.length === 0 ? '' : `【项目气候】\n${trimmed}`
+    return trimmed.length === 0 ? '' : `【工作区气候】\n${trimmed}`
   }
   const label = userReferenceLabel.trim() || '她'
   const lines: string[] = []
@@ -251,7 +251,7 @@ function renderClimateBlock(
   if (climate.tone !== undefined && climate.tone.trim().length > 0) {
     lines.push(`我的语气：${climate.tone.trim()}`)
   }
-  return lines.length === 0 ? '' : `【项目气候】\n${lines.join('\n')}`
+  return lines.length === 0 ? '' : `【工作区气候】\n${lines.join('\n')}`
 }
 
 function renderPortraitBlock(

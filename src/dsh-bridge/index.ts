@@ -323,6 +323,13 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     await globalStore
       .ensureUsPage(config.userReferenceLabel ?? styleForLabel.userReferenceLabel)
       .catch(() => false)
+    if (validProject !== undefined) {
+      await climateStore
+        .ensureClimate(validProject, {
+          userReferenceLabel: config.userReferenceLabel ?? styleForLabel.userReferenceLabel,
+        })
+        .catch(() => false)
+    }
     const [horizon, portrait, climate, page, pinnedRecords, narrativeStyle, us] = await Promise.all([
       globalStore.readHorizon(),
       globalStore.readPortrait(),

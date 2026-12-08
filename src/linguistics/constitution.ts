@@ -85,7 +85,7 @@ export const LINGUISTIC_CONSTITUTION: Readonly<Record<LinguisticConstructId, Lin
   climate: {
     id: 'climate',
     layer: 'project',
-    label: '项目气候（narrative-climate-*.md）',
+    label: '工作区气候（climate-*.md）：在这个工作区里，事情一向如何、相处一向如何',
     personRule: '不可换人称（这里 / 用户称谓参数 / 我）',
     personReversibility: 'fixed_triad_climate',
     tenseVoiceRule: '恒常现状体（禁写时间叙事「那天」「昨晚」）',
@@ -118,7 +118,7 @@ export const LINGUISTIC_CONSTITUTION: Readonly<Record<LinguisticConstructId, Lin
     personReversibility: 'reversible_observer',
     tenseVoiceRule: '稳态底色用恒常一般现在时；近况气象用限时进行体（14 天 TTL 自动淡出）',
     syntaxRule: '跨项目性格底色 + 近 14 天整体气象，观察而非独白',
-    hardDiscipline: '严防与 L3 复述，严防与项目气候「她的节奏」混写',
+    hardDiscipline: '严防与 L3 复述，严防与工作区气候「她的节奏」混写',
     length: { maxChars: 300, description: '≤ 300 字凝练观察画像' },
     allowsEmptyOrNoChange: true,
     writePermission: 'overwrite_only',

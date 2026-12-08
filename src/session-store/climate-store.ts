@@ -5,7 +5,7 @@
  * partial overwrites.
  */
 
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { writeFileAtomic } from '../fs-atomic.js'
 import { detectSealedLeak } from '../linguistics/lint.js'
 import { toSafeProjectSlug } from '../paths.js'
@@ -71,6 +71,28 @@ export class ProjectClimateStore {
     )
     await writeFileAtomic(this.paths.projectClimateFile(safeSlug), doc)
     return this.readClimate(safeSlug)
+  }
+
+  /**
+   * R3.3: create an empty three-column climate file for a workspace the first
+   * time it is seen, so it is visible in Obsidian; never overwrites (`wx`).
+   */
+  async ensureClimate(projectSlug: string, options?: { now?: Date; userReferenceLabel?: string }): Promise<boolean> {
+    const safeSlug = toSafeProjectSlug(projectSlug)
+    if (safeSlug === 'unknown' || safeSlug === 'default-project') return false
+    const userReferenceLabel = options?.userReferenceLabel?.trim() || '她'
+    await mkdir(this.paths.projectDir(safeSlug), { recursive: true })
+    const doc = serializeFrontmatterDoc(
+      { projectSlug: safeSlug, userReferenceLabel, updatedAt: (options?.now ?? new Date()).toISOString() },
+      renderInitialClimateBody({}, userReferenceLabel),
+    )
+    try {
+      await writeFile(this.paths.projectClimateFile(safeSlug), doc, { encoding: 'utf8', flag: 'wx' })
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+      throw error
+    }
   }
 
   /** Read and parse a project's climate file, returning `null` if it does not exist yet. */
