@@ -9,7 +9,9 @@ import {
   MAX_COMBINED_TOOL_DESCRIPTION_TOKENS,
   measureToolDescriptionsTokens,
   NARRATIVE_TOOL_SPECS,
+  extractHostSessionFacts,
   normalizeHostPreset,
+  resolveScenePreset,
   parsePressureValue,
   redactSecrets,
   redactSecretsDetailed,
@@ -52,6 +54,34 @@ describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressu
     expect(normalizeHostPreset('lean-win')).toBe('engineering')
     expect(normalizeHostPreset('ptc-coder')).toBe('engineering')
     expect(normalizeHostPreset('gemini-ccflash')).toBe('engineering')
+  })
+
+  it('R3.2: user-declared companion presets and workspaces decide the track; engineering/legal in a companion workspace stay work', () => {
+    const rules = {
+      companionPresets: ['xl-nightlight'],
+      companionWorkspaces: ['D:\\DSH workSpaces\\dshCompanion'],
+    }
+    // No rules: only the built-in guess.
+    expect(resolveScenePreset('xl-nightlight', 'anything')).toBe('general')
+    // Declared preset is companion anywhere.
+    expect(resolveScenePreset('XL-Nightlight', 'dshselfcare', rules)).toBe('companion')
+    // In the companion workspace, default / unknown / general presets become companion …
+    expect(resolveScenePreset(undefined, 'dshcompanion', rules)).toBe('companion')
+    expect(resolveScenePreset('gemini-ccflash-minimal', 'dshcompanion', rules)).toBe('engineering')
+    expect(resolveScenePreset('some-default', 'dshcompanion', rules)).toBe('companion')
+    // … but engineering and legal work there stays work.
+    expect(resolveScenePreset('gemini-ccflash', 'dshcompanion', rules)).toBe('engineering')
+    expect(resolveScenePreset('gemini-ccflash-legal', 'dshcompanion', rules)).toBe('legal')
+    // Elsewhere, an unknown preset stays work-track.
+    expect(resolveScenePreset(undefined, 'dshselfcare', rules)).toBe('unknown')
+
+    const facts = extractHostSessionFacts(
+      { sessionId: 'session-x', header: { cwd: 'D:/DSH workSpaces/dshCompanion/' } },
+      { trackRules: rules },
+    )
+    expect(facts?.projectSlug).toBe('dshcompanion')
+    expect(facts?.preset).toBe('companion')
+    expect(facts?.presetResolved).toBe(true)
   })
 
   it('enforces DSH reasoning throttle ONLY on existing keys and never invents keys for non-reasoning models (P0-2)', () => {

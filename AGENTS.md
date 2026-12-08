@@ -38,6 +38,7 @@ Never mutate a live user vault outside explicitly configured test temp directori
 ## Verification & Hygiene
 
 - Two tracks (R2): `companion` preset → companion track (Step 3 only; never claims / Horizon / Portrait); every other preset → work track (no motif / dream / metaphor). Work sessions read only work-track memories.
+- Track rules are user configuration (R3.2): `companionPresets` / `companionWorkspaces` in the plugin config; built-in preset guessing is only the fallback.
 - 「我们」 (`Us.md`, R3): `us-standing` is human-only and injected in every session; `us-season` (≤120 chars) is written only by companion-track consolidation and injected only in companion sessions.
 - Length limits live only in `src/linguistics/constitution.ts`; prompts read them from there. Over-limit Horizon / Portrait / climate rewrites are refused (previous version stays) — never truncate.
 - Memory frontmatter is slim: omit empty values, derive slug/date/shortId from `id`, write `origin` as `"[[ns-…-page]]"`, keep unknown keys on rewrite.

@@ -79,6 +79,39 @@ export function normalizeHostPreset(rawPreset: string | undefined): ScenePreset 
   return 'general'
 }
 
+/**
+ * User-declared track rules (R3.2). Which preset or workspace counts as
+ * "companion" is the user's own habit, so it is configuration, not a guess.
+ */
+export interface TrackRules {
+  /** Raw DSH preset ids that always mean companion (case-insensitive exact match). */
+  readonly companionPresets?: readonly string[]
+  /**
+   * Workspaces (directory names or paths) where every session counts as companion
+   * unless its preset is clearly engineering or legal.
+   */
+  readonly companionWorkspaces?: readonly string[]
+}
+
+/** Normalize a raw preset, then apply the user's companion rules on top. */
+export function resolveScenePreset(
+  rawPreset: string | undefined,
+  projectSlug: string,
+  rules?: TrackRules,
+): ScenePreset {
+  const normalized = normalizeHostPreset(rawPreset)
+  const raw = rawPreset?.trim().toLowerCase()
+  if (raw !== undefined && raw.length > 0 && (rules?.companionPresets ?? []).some((p) => p.trim().toLowerCase() === raw)) {
+    return 'companion'
+  }
+  const inCompanionWorkspace = (rules?.companionWorkspaces ?? []).some(
+    // Split on both separators so a Windows path in the config works on any platform.
+    (w) => w.trim().length > 0 && toSafeProjectSlug(w.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '') === projectSlug,
+  )
+  if (inCompanionWorkspace && normalized !== 'engineering' && normalized !== 'legal') return 'companion'
+  return normalized
+}
+
 /** Derive a clean fallback title from the first purified user utterance or `第 N 场 · MM-DD`. */
 export function buildFallbackSessionTitle(options?: {
   firstUserText?: string
@@ -202,6 +235,7 @@ export function extractHostSessionFacts(
     firstUserText?: string
     sequenceNumber?: number
     now?: Date
+    trackRules?: TrackRules
   },
 ): HostSessionFacts | null {
   if (typeof source === 'string' && source.trim().length > 0) {
@@ -210,7 +244,7 @@ export function extractHostSessionFacts(
     const cwd = svc?.cwd
     const projectSlug =
       cwd !== undefined ? toSafeProjectSlug(basename(cwd.replace(/[\\/]+$/, ''))) : 'unknown'
-    const preset = normalizeHostPreset(svc?.rawPreset)
+    const preset = resolveScenePreset(svc?.rawPreset, projectSlug, options?.trackRules)
     const fallbackTitle = buildFallbackSessionTitle({
       ...(options?.firstUserText === undefined ? {} : { firstUserText: options.firstUserText }),
       ...(options?.sequenceNumber === undefined ? {} : { sequenceNumber: options.sequenceNumber }),
@@ -222,7 +256,7 @@ export function extractHostSessionFacts(
       projectSlug,
       projectSlugResolved: cwd !== undefined,
       preset,
-      presetResolved: svc?.rawPreset !== undefined,
+      presetResolved: svc?.rawPreset !== undefined || preset === 'companion',
       title,
       titleIsFallback: svc?.title === undefined && fallbackTitle.isFallback,
       ...(cwd === undefined ? {} : { cwd }),
@@ -274,8 +308,8 @@ export function extractHostSessionFacts(
     readNonEmptyStr(source, 'agentPreset') ??
     readNonEmptyStr(source, 'preset')
 
-  const presetResolved = rawPreset !== undefined
-  const preset = normalizeHostPreset(rawPreset)
+  const preset = resolveScenePreset(rawPreset, projectSlug, options?.trackRules)
+  const presetResolved = rawPreset !== undefined || preset === 'companion'
 
   const hostTitle =
     svc?.title ??

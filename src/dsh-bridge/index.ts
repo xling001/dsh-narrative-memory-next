@@ -42,6 +42,7 @@ import {
   HostSessionMap,
   isCanonicalNsSessionId,
   queryHostServicesMetadata,
+  type TrackRules,
   unwrapHostSessionObject,
 } from './host-session-map.js'
 import { createDshHostLlmAdapter } from './llm-adapter.js'
@@ -73,6 +74,10 @@ export interface DshBridgeConfig {
   readonly turnRhythmInterval?: number
   /** Optional idle consolidation delay in ms (default: 15 minutes; set 0 to disable). */
   readonly idleConsolidationMs?: number
+  /** R3.2: raw DSH preset ids that always mean companion (e.g. your own companion preset). */
+  readonly companionPresets?: readonly string[]
+  /** R3.2: workspaces whose sessions count as companion unless the preset is engineering / legal. */
+  readonly companionWorkspaces?: readonly string[]
 }
 
 export interface DshBridgeCapabilities {
@@ -215,6 +220,14 @@ function parseChapterArg(raw: unknown): PageUpdateChapterArg | undefined {
  */
 export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRuntime {
   const config: DshBridgeConfig = rawConfig ?? {}
+  const trackRules: TrackRules = {
+    ...(config.companionPresets === undefined ? {} : { companionPresets: config.companionPresets }),
+    ...(config.companionWorkspaces === undefined ? {} : { companionWorkspaces: config.companionWorkspaces }),
+  }
+  const extractFacts = (
+    source: unknown,
+    options?: Omit<NonNullable<Parameters<typeof extractHostSessionFacts>[1]>, 'trackRules'>,
+  ): ReturnType<typeof extractHostSessionFacts> => extractHostSessionFacts(source, { ...options, trackRules })
   const vaultRoot = resolveNarrativeVaultRoot(config.vaultPath ?? process.cwd())
   const paths = createVaultPaths(vaultRoot)
 
@@ -560,7 +573,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     const unwrapped = unwrapHostSessionObject(hostSessionOrId)
     const serviceMeta = await queryHostServicesMetadata(ctx, unwrapped)
     await hostSessionMap.load()
-    const facts = extractHostSessionFacts(hostSessionOrId, {
+    const facts = extractFacts(hostSessionOrId, {
       serviceMeta,
       sequenceNumber: hostSessionMap.getMappedCountSync() + 1,
       ...(options?.firstUserText === undefined ? {} : { firstUserText: options.firstUserText }),
@@ -660,7 +673,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
               interpolate: false,
               text: (context?: unknown): string => {
                 try {
-                  const facts = extractHostSessionFacts(context)
+                  const facts = extractFacts(context)
                   if (facts === null) return ''
                   const cached = getStandingSectionText(facts.hostSessionId)
                   if (cached.length === 0) {
@@ -700,7 +713,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
               registry.register?.({
                 ...spec,
                 execute: async (args: Record<string, unknown>, execCtx?: unknown) => {
-                  const facts = extractHostSessionFacts(execCtx)
+                  const facts = extractFacts(execCtx)
                   const nsSessionId =
                     facts !== null ? await ensureMappedSession(execCtx) : 'default'
                   const meta = isCanonicalNsSessionId(nsSessionId)
@@ -803,7 +816,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
   //    synthetic checkpoint isolation, multi-chunk assistant accumulation & consolidation rhythms
   if (config.enableTurnCapture !== false) {
     const handleSessionLifecycleEnd = (hostSession: unknown, isArchived = false): void => {
-      const facts = extractHostSessionFacts(hostSession)
+      const facts = extractFacts(hostSession)
       if (facts === null) return
       const { hostSessionId } = facts
       enqueueSessionWork(hostSessionId, async () => {
@@ -837,7 +850,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         ((hostSession: unknown, event: unknown) => {
           try {
             const type = readStr(event, 'type')
-            const facts = extractHostSessionFacts(hostSession)
+            const facts = extractFacts(hostSession)
             if (type === undefined || facts === null) return
             const { hostSessionId } = facts
 
