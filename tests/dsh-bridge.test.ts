@@ -56,7 +56,7 @@ describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressu
     expect(normalizeHostPreset('gemini-ccflash')).toBe('engineering')
   })
 
-  it('R3.2: user-declared companion presets and workspaces decide the track; engineering/legal in a companion workspace stay work', () => {
+  it('R3.2/R3.4: user-declared companion presets and workspaces decide the track; a companion workspace wins over any preset', () => {
     const rules = {
       companionPresets: ['xl-nightlight'],
       companionWorkspaces: ['D:\\DSH workSpaces\\dshCompanion'],
@@ -67,11 +67,11 @@ describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressu
     expect(resolveScenePreset('XL-Nightlight', 'dshselfcare', rules)).toBe('companion')
     // In the companion workspace, default / unknown / general presets become companion …
     expect(resolveScenePreset(undefined, 'dshcompanion', rules)).toBe('companion')
-    expect(resolveScenePreset('gemini-ccflash-minimal', 'dshcompanion', rules)).toBe('engineering')
+    expect(resolveScenePreset('gemini-ccflash-minimal', 'dshcompanion', rules)).toBe('companion')
     expect(resolveScenePreset('some-default', 'dshcompanion', rules)).toBe('companion')
-    // … but engineering and legal work there stays work.
-    expect(resolveScenePreset('gemini-ccflash', 'dshcompanion', rules)).toBe('engineering')
-    expect(resolveScenePreset('gemini-ccflash-legal', 'dshcompanion', rules)).toBe('legal')
+    // … and so do engineering presets: the real-machine run used CC-Flash there for a film chat.
+    expect(resolveScenePreset('gemini-ccflash', 'dshcompanion', rules)).toBe('companion')
+    expect(resolveScenePreset('gemini-ccflash', 'dshselfcare', rules)).toBe('engineering')
     // Elsewhere, an unknown preset stays work-track.
     expect(resolveScenePreset(undefined, 'dshselfcare', rules)).toBe('unknown')
 

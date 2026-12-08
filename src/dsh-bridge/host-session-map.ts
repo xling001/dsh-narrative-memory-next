@@ -87,8 +87,8 @@ export interface TrackRules {
   /** Raw DSH preset ids that always mean companion (case-insensitive exact match). */
   readonly companionPresets?: readonly string[]
   /**
-   * Workspaces (directory names or paths) where every session counts as companion
-   * unless its preset is clearly engineering or legal.
+   * Workspaces (directory names or paths) where every session counts as companion,
+   * whatever preset it uses (R3.4: a user's everyday preset is often an engineering one).
    */
   readonly companionWorkspaces?: readonly string[]
 }
@@ -108,7 +108,7 @@ export function resolveScenePreset(
     // Split on both separators so a Windows path in the config works on any platform.
     (w) => w.trim().length > 0 && toSafeProjectSlug(w.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '') === projectSlug,
   )
-  if (inCompanionWorkspace && normalized !== 'engineering' && normalized !== 'legal') return 'companion'
+  if (inCompanionWorkspace) return 'companion'
   return normalized
 }
 

@@ -10,5 +10,5 @@
         # Optional (R3.2): which sessions count as companion is your own habit.
         # companionPresets:      # preset ids that always mean companion
         #   - my-companion-preset
-        # companionWorkspaces:   # workspaces (folder name or path) where non-engineering/legal sessions are companion
+        # companionWorkspaces:   # workspaces (folder name or path) where every session is companion
         #   - myCompanionFolder
