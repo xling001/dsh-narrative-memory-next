@@ -22,7 +22,7 @@ import type { GlobalNarrativeStyle, ScenePreset } from '../linguistics/types.js'
 import type { SceneRecord, SessionMeta, TurnRecord } from '../session-store/types.js'
 import type { Step1ClaimsOutput } from './types.js'
 
-export const PROMPT_VERSION = 'v2.1.0'
+export const PROMPT_VERSION = 'v2.2.0'
 
 const EXCERPT_MID_MARKER = '\n…（中略）…\n'
 
@@ -80,8 +80,9 @@ export function buildStep1ClaimsPrompt(input: {
     '1. entity 取自下方给定的合法实体池，attribute 优先沿用存量 snake_case 键名；',
     '2. 标为 provenance="original" 的判断，需附上非空 evidenceRef（原话摘录或工具回执）及对应 originTurnId；',
     '3. 瞬时报错、工具开关或某次运行状态（如 *_status / *_state / status）以及阶段进度、版本号与短期调试状态只留会话此刻页与项目文档，不进全局记忆；',
-    '4. 若新证据推翻了旧判断，设 action="supersede"，用自然直白的话写清 correctionNote；',
-    '5. 本场若无新判断或翻案，直接返回 {"claimUpdates":[]}。',
+    '4. 只有已经定下来的决定才进 claims；「可能」「倾向」「建议」「要不要」这类还在商量的提议不进来，它们留在会话此刻页的分岔或搁置里；',
+    '5. 若新证据推翻了旧判断，设 action="supersede"，用自然直白的话写清 correctionNote；',
+    '6. 本场若无新判断或翻案，直接返回 {"claimUpdates":[]}。',
     '只输出严格 JSON：{"claimUpdates":[{entity,attribute,value,statement,provenance,originTurnId?,originSceneIds?,evidenceRef?,action?,correctionNote?,binding?}]}',
   ].join('\n')
 
@@ -119,10 +120,12 @@ export function buildStep2HorizonPrompt(input: {
   narrativeStyle?: GlobalNarrativeStyle
 }): { system: string; user: string } {
   const horizonRule = getLinguisticRule('horizon')
+  const horizonMax = horizonRule.length.maxChars ?? 300
   const system = [
     '你正在以第一人称「我」整理自己的 L3 此刻视界（Horizon · 本季主线）。',
     `句法与语态：人称=${horizonRule.personRule}；时态=${horizonRule.tenseVoiceRule}。`,
     '结构约定：Horizon 分为「常驻底盘（仅人类可改，只读参照）」与「本季主线（由你更新）」。若 decision="rewrite"，body 只写「本季主线」正文，保留多项目并行脉络，不重复常驻底盘。',
+    `篇幅：本季主线正文 ≤ ${String(horizonMax)} 字（超出则这次改写作废、沿用上一版）。写一句「我正在……」作为唯一的现在，再用两三句交代它从哪里来（「……之后」）、还在等什么（「还没……」）；决策过程与收回了什么，交给判断账本与手记，不写进这里。`,
     '视角诚实：多项目并行或不足 6 轮的短会话优先 no_change；阶段进度、版本号与短期调试状态只留会话此刻页与项目文档，不进全局记忆；若下方没有人类改页 diff，描述调整时以「我」为主语（如「我把这段收紧了」），不替对方虚构改删这页的动作。',
     renderConsolidationRulesPrompt(input.meta.preset, input.narrativeStyle ?? DEFAULT_NARRATIVE_STYLE),
     '只输出严格 JSON：{"decision":"no_change"|"rewrite","reason":"简述理由","body":"若 rewrite 则给「本季主线」正文（工程预设可更精炼）"}',
@@ -190,6 +193,7 @@ export function buildStep3MemoriesPrompt(input: {
 }): { system: string; user: string } {
   const preset: ScenePreset = input.meta.preset
   const quota = getSceneQuota(preset)
+  const portraitMax = getLinguisticRule('portrait').length.maxChars ?? 300
   const allowedKinds = (['note', 'verbatim', 'habit', 'motif', 'repressed'] as const).filter(
     (k) => quota.maxPerConsolidation[k] > 0,
   )
@@ -204,7 +208,7 @@ export function buildStep3MemoriesPrompt(input: {
     renderStyleGuidancePrompt(input.narrativeStyle ?? DEFAULT_NARRATIVE_STYLE),
     `当前场景（${quota.label}）可写形态与上限：`,
     ...kindGuide,
-    'Portrait 写法：用可换人称的观察句，只提炼对面用户（对方）跨项目稳定的协作姿态、做法与判断顺序（不写具体项目名或履历句，严禁把助手自己当轮的回答动作记成用户习惯）；全文 ≤5 段，超出时合并同类项、不得净增；近期状态行可附 `<!-- seen:YYYY-MM-DD -->`，无变化设 changed=false。',
+    `Portrait 写法：用可换人称的观察句，只提炼对面用户（对方）跨项目稳定的协作姿态、做法与判断顺序（不写具体项目名或履历句，不把助手自己当轮的回答动作记成用户习惯）；全文 ≤ ${String(portraitMax)} 字（超出则这次更新作废、沿用上一版），新观察放不下时先合并同类项；近期状态行可附 \`<!-- seen:YYYY-MM-DD -->\`，无变化设 changed=false。`,
     '边界：阶段进度、版本号与短期调试状态只留会话此刻页与项目文档，不进全局记忆。',
     '字段准确对应：',
     '- verbatim（标 original 时）：必带 originTurnIds（如 ["turn-18"]）与原料中真实存在的 quote（或 toolRef）；',

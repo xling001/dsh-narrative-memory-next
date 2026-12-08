@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Consolidator } from '../src/consolidator/index.js'
+import { PROMPT_VERSION } from '../src/consolidator/prompts.js'
 import type {
   ConsolidationLlmClient,
   ConsolidationLlmRequest,
@@ -187,7 +188,7 @@ describe('M5 step-wise consolidator', () => {
 
     const report = await consolidator.consolidateSession(meta.id)
     expect(report.status).toBe('completed')
-    expect(report.promptVersion).toBe('v2.1.0')
+    expect(report.promptVersion).toBe(PROMPT_VERSION)
     expect(report.promotedThroughTurn).toBe(18)
     expect(report.llmCallsCount).toBe(3)
     expect(report.horizonDecision).toBe('rewrite')

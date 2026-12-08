@@ -34,7 +34,7 @@ import type { ScenePreset, WritingFloorContract } from '../linguistics/types.js'
 import type { MemoryKind } from '../paths.js'
 import type { ProjectClimateSections, SessionPageSections } from '../session-store/types.js'
 
-export const DEFAULT_STANDING_BUDGET_TOKENS = 1200
+export const DEFAULT_STANDING_BUDGET_TOKENS = 1500
 export const DEFAULT_LIGHT_RECALL_BUDGET_TOKENS = 300
 export const DEFAULT_TOOL_RECALL_BUDGET_TOKENS = 900
 export const MAX_PINNED_ITEMS = 3
@@ -404,7 +404,7 @@ function assertNoSealedLeak(
 }
 
 /**
- * Assemble the 1,200-token standing opening prompt snapshot.
+ * Assemble the 1,500-token standing opening prompt snapshot.
  */
 export function assembleStandingPrompt(input: StandingInjectionInput): StandingInjectionResult {
   const budgetTokens = input.budgetTokens ?? DEFAULT_STANDING_BUDGET_TOKENS

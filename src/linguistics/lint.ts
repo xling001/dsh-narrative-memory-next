@@ -47,8 +47,15 @@ const MEMORY_KIND_SET = new Set<string>([
 
 /** Count visible non-whitespace characters for Chinese/mixed length bounds. */
 export function countVisibleChars(text: string): number {
-  return text.replace(/\s+/g, '').length
+  return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length
 }
+
+/**
+ * Standing documents that are overwritten whole and injected every session.
+ * Over their length limit the rewrite is refused (the previous version stays),
+ * so the sum of limits can never silently push a block out of the snapshot.
+ */
+const LENGTH_ENFORCED_TARGETS: ReadonlySet<string> = new Set(['horizon', 'portrait', 'climate'])
 
 /**
  * Deterministically inspect arbitrary text for any Sealed/ path marker,
@@ -536,13 +543,24 @@ export function lintNarrativeCandidate(input: FormalLintInput): FormalLintResult
       )
     }
     if (rule.length.maxChars !== undefined && visibleLen > rule.length.maxChars) {
-      softWarnings.push(
-        makeSoftWarning(
-          'LENGTH_OUT_OF_RANGE',
-          `${effectiveTarget} 偏长（${String(visibleLen)} 字，建议 ${rule.length.description}）`,
-          'body',
-        ),
-      )
+      if (LENGTH_ENFORCED_TARGETS.has(effectiveTarget)) {
+        rejected = true
+        hardGates.push(
+          makeHardGate(
+            'LENGTH_OVER_LIMIT',
+            `${effectiveTarget} 超出上限（${String(visibleLen)} 字 > ${String(rule.length.maxChars)}），本次改写作废、保留上一版`,
+            'body',
+          ),
+        )
+      } else {
+        softWarnings.push(
+          makeSoftWarning(
+            'LENGTH_OUT_OF_RANGE',
+            `${effectiveTarget} 偏长（${String(visibleLen)} 字，建议 ${rule.length.description}）`,
+            'body',
+          ),
+        )
+      }
     }
   }
 

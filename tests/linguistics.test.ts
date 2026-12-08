@@ -416,4 +416,26 @@ describe('M1 linguistics — constitution, persona, quotas & formal lint', () =>
       )
     })
   })
+  it('R1: refuses over-limit Horizon / Portrait rewrites (previous version stays) but only warns for other kinds', () => {
+    const horizonMax = getLinguisticRule('horizon').length.maxChars ?? 0
+    expect(horizonMax).toBe(300)
+    expect(getLinguisticRule('horizon').length.minChars).toBeUndefined()
+
+    const tooLong = '我正在把上限写进提示词。'.repeat(40)
+    const h = lintNarrativeCandidate({ target: 'horizon', body: tooLong, preset: 'engineering', hasHumanEditDiff: false })
+    expect(h.passed).toBe(false)
+    expect(h.hardGates.map((g) => g.code)).toContain('LENGTH_OVER_LIMIT')
+
+    const shortHorizon = lintNarrativeCandidate({ target: 'horizon', body: '我正在收拾分支。', preset: 'engineering', hasHumanEditDiff: false })
+    expect(shortHorizon.passed).toBe(true)
+    expect(shortHorizon.softWarnings.map((w) => w.code)).not.toContain('LENGTH_OUT_OF_RANGE')
+
+    // Hidden TTL comments do not count toward the visible length.
+    const portraitBody = `${'她先摆对象再摆动作。'.repeat(29)}\n<!-- seen:2026-12-09 -->`
+    const p = lintNarrativeCandidate({ target: 'portrait', body: portraitBody })
+    expect(p.hardGates.map((g) => g.code)).not.toContain('LENGTH_OVER_LIMIT')
+
+    const note = lintNarrativeCandidate({ target: 'note', body: '这是一条很长的手记。'.repeat(60), provenance: 'derived' })
+    expect(note.hardGates.map((g) => g.code)).not.toContain('LENGTH_OVER_LIMIT')
+  })
 })
