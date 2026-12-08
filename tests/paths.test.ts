@@ -13,6 +13,7 @@ import {
   parseSessionId,
   resolveNarrativeVaultRoot,
   toSafeProjectSlug,
+  trackForPreset,
   toSafeSlug,
 } from '../src/paths.js'
 
@@ -30,16 +31,16 @@ describe('paths.ts — vault path factory & safe slugs', () => {
       join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d'),
     )
     expect(paths.sessionMetaFile(ref)).toBe(
-      join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d', 'ns-72c65d-meta.json'),
+      join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d', 'meta.json'),
     )
     expect(paths.sessionPageFile(ref)).toBe(
       join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d', 'ns-20261207-72c65d-page.md'),
     )
     expect(paths.sessionChaptersFile(ref)).toBe(
-      join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d', 'ns-72c65d-chapters.jsonl'),
+      join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d', 'chapters.jsonl'),
     )
     expect(paths.sessionTurnsFile(ref)).toBe(
-      join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d', 'ns-72c65d-turns.jsonl'),
+      join(vaultRoot, 'Sessions', '2026-12', 'ns-20261207-72c65d', 'turns.jsonl'),
     )
     expect(
       paths.sessionSceneFile(ref, {
@@ -64,38 +65,15 @@ describe('paths.ts — vault path factory & safe slugs', () => {
         vaultRoot,
         'Projects',
         'dsh-narrative-memory',
-        'narrative-climate-dsh-narrative-memory.md',
-      ),
-    )
-    expect(
-      paths.projectNoteFile('dsh-narrative-memory', {
-        dateStamp: '20261207',
-        shortId: 'e5f6',
-        slug: 'lib构建产物',
-      }),
-    ).toBe(
-      join(
-        vaultRoot,
-        'Projects',
-        'dsh-narrative-memory',
-        'notes',
-        'pnote-20261207-e5f6-lib构建产物.md',
+        'climate-dsh-narrative-memory.md',
       ),
     )
 
-    expect(paths.horizonFile()).toBe(join(vaultRoot, 'Global', 'narrative-horizon.md'))
-    expect(paths.horizonJournalFile()).toBe(
-      join(vaultRoot, 'Global', 'narrative-horizon-journal.jsonl'),
-    )
-    expect(paths.portraitFile()).toBe(join(vaultRoot, 'Global', 'narrative-portrait.md'))
-    expect(paths.personaFile()).toBe(join(vaultRoot, 'Global', 'narrative-persona.json'))
-    expect(paths.claimsFile()).toBe(join(vaultRoot, 'Global', 'narrative-claims.json'))
-    expect(paths.memoryGraphFile()).toBe(
-      join(vaultRoot, 'Global', 'Graph', 'narrative-memory-graph.json'),
-    )
-    expect(paths.sessionGraphFile()).toBe(
-      join(vaultRoot, 'Global', 'Graph', 'narrative-session-graph.json'),
-    )
+    expect(paths.horizonFile()).toBe(join(vaultRoot, 'Global', 'horizon.md'))
+    expect(paths.horizonJournalFile()).toBe(join(vaultRoot, 'Global', 'journal.jsonl'))
+    expect(paths.portraitFile()).toBe(join(vaultRoot, 'Global', 'portrait.md'))
+    expect(paths.styleFile()).toBe(join(vaultRoot, 'Global', 'style.json'))
+    expect(paths.claimsFile()).toBe(join(vaultRoot, 'Global', 'claims.json'))
     expect(paths.sealedFile('20261207', '3c4d')).toBe(
       join(vaultRoot, 'Global', 'Sealed', 'sealed-20261207-3c4d.json'),
     )
@@ -105,13 +83,18 @@ describe('paths.ts — vault path factory & safe slugs', () => {
     expect(paths.evidenceArchiveFile()).toBe(
       join(vaultRoot, 'Global', 'Evidence', 'narrative-evidence-archive.jsonl'),
     )
-    expect(paths.importsRoot()).toBe(join(vaultRoot, 'Imports'))
 
     for (const kind of MEMORY_KINDS) {
       expect(
-        paths.memoryFile(kind, { dateStamp: '20261207', shortId: 'c3d4', slug: 'sample' }),
-      ).toBe(join(vaultRoot, 'Global', 'Memories', kind, `${kind}-20261207-c3d4-sample.md`))
+        paths.memoryFile('work', kind, { dateStamp: '20261207', shortId: 'c3d4', slug: 'sample' }),
+      ).toBe(join(vaultRoot, 'Global', 'Work', `${kind}-20261207-c3d4-sample.md`))
     }
+    expect(
+      paths.memoryFile('companion', 'verbatim', { dateStamp: '20261207', shortId: 'c3d4', slug: '雨' }),
+    ).toBe(join(vaultRoot, 'Global', 'Companion', 'verbatim-20261207-c3d4-雨.md'))
+    expect(trackForPreset('companion')).toBe('companion')
+    expect(trackForPreset('engineering')).toBe('work')
+    expect(trackForPreset(undefined)).toBe('work')
   })
 
   it('neutralizes Windows reserved device names and strips illegal characters', () => {

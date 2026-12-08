@@ -660,6 +660,9 @@ export class Consolidator {
               binding,
               projectSlug: meta.projectSlug,
               preset: meta.preset,
+              ...(step3Raw.provider.length > 0 && step3Raw.model.length > 0
+                ? { model: `${step3Raw.provider}/${step3Raw.model}` }
+                : {}),
               date: now,
             },
             {

@@ -137,7 +137,26 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     })
     expect(hRes.accepted).toBe(true)
     expect(hRes.memory?.binding).toBe('detached')
-    expect(hRes.memory?.detachedAt).toBeDefined()
+    expect(hRes.memory?.track).toBe('work')
+
+    // R1 slim on-disk frontmatter: no empty fields, origin as an Obsidian link, round-trips.
+    const habitRaw = await readFile(hRes.memory!.filePath, 'utf8')
+    expect(hRes.memory!.filePath).toContain(join('Global', 'Work', 'habit-'))
+    expect(habitRaw).toContain('origin: "[[ns-20261207-bbb222-page]]"')
+    expect(habitRaw).not.toMatch(/: \[\]|: ""|detachedAt|dateStamp|shortId|slug:/)
+    expect(habitRaw).not.toContain('binding:')
+    const reread = (await globalStore.listMemories({ kind: 'habit' })).find((m) => m.id === hRes.memory!.id)
+    expect(reread?.originSessionId).toBe('ns-20261207-bbb222')
+    expect(reread?.shortId).toBe('f6a7')
+    expect(reread?.tones).toEqual(['稳当'])
+
+    // A property added by hand in Obsidian survives a status rewrite (pin).
+    await writeFile(hRes.memory!.filePath, habitRaw.replace('status: "active"', 'status: "active"\nmood: "想留着"'), 'utf8')
+    await globalStore.setMemoryPinned(hRes.memory!.id, true)
+    const afterPin = await readFile(hRes.memory!.filePath, 'utf8')
+    expect(afterPin).toContain('mood: "想留着"')
+    expect(afterPin).toContain('pinned: true')
+    await globalStore.setMemoryPinned(hRes.memory!.id, false)
 
     // Motif digests vRes.memory.id + ignores a hallucinated sourceId
     const mRes = await globalStore.createMemory({

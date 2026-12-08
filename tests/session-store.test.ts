@@ -440,8 +440,9 @@ describe('M2 session-store & project-climate', () => {
     const lineCount = content.trimEnd().split('\n').length
     expect(lineCount).toBeLessThanOrEqual(35)
     expect(content).toContain('Global/Sealed/')
-    expect(content).toContain('首次触发后自动生成')
-    expect(content).toContain('narrative:now')
+    expect(content).toContain('第一次用到时才会出现')
+    expect(content).toContain('Global/Work/')
+    expect(content).toContain('narrative:')
 
     // User edits README.md -> subsequent ensureVaultReadme / createSession MUST NOT overwrite it
     const customReadme = '# 我的自定义记忆库说明\n请勿覆盖我。\n'
@@ -469,7 +470,7 @@ describe('M2 session-store & project-climate', () => {
     expect(initialized.projectSlug).toBe('n-con')
     expect(initialized.userReferenceLabel).toBe('他')
     expect(initialized.raw).toContain('## 他的节奏')
-    expect(store.paths.projectClimateFile('CON')).toContain('narrative-climate-n-con.md')
+    expect(store.paths.projectClimateFile('CON')).toContain('climate-n-con.md')
 
     // Human edits heading
     const climatePath = store.paths.projectClimateFile('CON')

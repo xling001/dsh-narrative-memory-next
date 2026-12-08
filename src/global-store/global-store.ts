@@ -3,7 +3,7 @@
  *  - `narrative-horizon.md` (L3 standing horizon with `last_edited_by: model|human`)
  *  - `narrative-horizon-journal.jsonl` (shared audit journal for `horizon | portrait | climate`)
  *  - `narrative-portrait.md` (reversible observer profile with 14-day TTL lines)
- *  - `Memories/<kind>/<kind>-<YYYYMMDD>-<shortId>-<slug>.md` (with full v2.1 zero-migration metadata)
+ *  - `Work/` and `Companion/` tracks holding `<kind>-<YYYYMMDD>-<shortId>-<slug>.md` (slim frontmatter, R1)
  *  - Archival cold cascade for bound memories (preserving `detached` memories active)
  *  - Deterministic keyword/cue recall returning `LitGraphNodeInput[]` for tool-tail recall
  */
@@ -24,7 +24,9 @@ import {
   assertValidShortId,
   formatDateStamp,
   generateShortId,
-  MEMORY_KINDS,
+  MEMORY_TRACKS,
+  type MemoryTrack,
+  trackForPreset,
   toSafeProjectSlug,
   toSafeSlug,
 } from '../paths.js'
@@ -89,72 +91,113 @@ export function summarizeTextDiff(previousText: string, nextText: string): strin
   return parts.join('\n')
 }
 
+/** Obsidian wiki-link to the origin session page (`ns-<date>-<id>` → `[[ns-<date>-<id>-page]]`). */
+export function sessionPageLink(sessionId: string): string {
+  return `[[${sessionId}-page]]`
+}
+
+/** Inverse of {@link sessionPageLink}; also accepts a bare session id. */
+export function sessionIdFromLink(value: string): string {
+  const trimmed = value.trim()
+  const linked = /^\[\[(.+?)(?:\|[^\]]*)?\]\]$/.exec(trimmed)
+  const inner = linked === null ? trimmed : linked[1]!.trim()
+  return inner.endsWith('-page') ? inner.slice(0, -'-page'.length) : inner
+}
+
+const OWNED_MEMORY_KEYS: ReadonlySet<string> = new Set([
+  'id', 'kind', 'track', 'title', 'createdAt', 'updatedAt', 'provenance', 'origin', 'turns', 'scenes',
+  'project', 'binding', 'status', 'model', 'quote', 'toolRef', 'tones', 'tinted', 'pinned', 'digested',
+  'supersededBy',
+])
+
+const MEMORY_ID_RE = /^([a-z]+)-(\d{8})-([a-z0-9][a-z0-9-]{2,15}?)-(.+)$/
+
+/**
+ * Slim memory frontmatter (R1): only fields a program checks; empty values are
+ * omitted; slug / dateStamp / shortId are derived from `id`; the origin is an
+ * Obsidian link so the vault graph shows where each memory came from.
+ */
 function serializeMemoryDoc(mem: GlobalMemoryRecord): string {
   const fm: FrontmatterMap = {
     id: mem.id,
     kind: mem.kind,
+    track: mem.track,
     title: mem.title,
-    slug: mem.slug,
-    dateStamp: mem.dateStamp,
-    shortId: mem.shortId,
     createdAt: mem.createdAt,
-    updatedAt: mem.updatedAt,
-    provenance: mem.provenance,
-    originSessionId: mem.originSessionId,
-    originSceneIds: [...mem.originSceneIds],
-    originTurnIds: [...mem.originTurnIds],
-    digestedIds: [...mem.digestedIds],
-    supersededBy: mem.supersededBy ?? '',
-    tinted: mem.tinted,
-    tones: [...mem.tones],
-    pinned: mem.pinned === true,
-    binding: mem.binding,
-    detachedAt: mem.detachedAt ?? '',
-    projectSlug: mem.projectSlug ?? '',
-    status: mem.status,
   }
+  if (mem.updatedAt !== mem.createdAt) fm['updatedAt'] = mem.updatedAt
+  fm['provenance'] = mem.provenance
+  if (mem.originSessionId.length > 0) fm['origin'] = sessionPageLink(mem.originSessionId)
+  if (mem.originTurnIds.length > 0) fm['turns'] = [...mem.originTurnIds]
+  if (mem.originSceneIds.length > 0) fm['scenes'] = [...mem.originSceneIds]
+  if (mem.projectSlug !== undefined && mem.projectSlug.length > 0) fm['project'] = mem.projectSlug
+  if (mem.binding !== 'detached') fm['binding'] = mem.binding
+  fm['status'] = mem.status
+  if (mem.model !== undefined && mem.model.length > 0) fm['model'] = mem.model
   if (mem.quote !== undefined) fm['quote'] = mem.quote
   if (mem.toolRef !== undefined) fm['toolRef'] = mem.toolRef
+  if (mem.tones.length > 0) fm['tones'] = [...mem.tones]
+  if (mem.tinted) fm['tinted'] = true
+  if (mem.pinned === true) fm['pinned'] = true
+  if (mem.digestedIds.length > 0) fm['digested'] = [...mem.digestedIds]
+  if (mem.supersededBy !== undefined && mem.supersededBy.length > 0) fm['supersededBy'] = mem.supersededBy
+  for (const [key, value] of Object.entries(mem.extraFrontmatter ?? {})) {
+    if (!(key in fm) && !OWNED_MEMORY_KEYS.has(key)) fm[key] = value
+  }
   return serializeFrontmatterDoc(fm, mem.body)
 }
 
 function parseMemoryDoc(filePath: string, raw: string): GlobalMemoryRecord {
   const parsed = parseFrontmatterDoc(raw)
   const fm = parsed.frontmatter
+  const id = readFrontmatterString(fm, 'id', basename(filePath, '.md'))
+  const idMatch = MEMORY_ID_RE.exec(id)
+  const kind = readFrontmatterString(fm, 'kind', idMatch?.[1] ?? 'note') as MemoryKind
+  const createdAt = readFrontmatterString(fm, 'createdAt')
   const supersededBy = readFrontmatterString(fm, 'supersededBy')
-  const detachedAt = readFrontmatterString(fm, 'detachedAt')
-  const projectSlug = readFrontmatterString(fm, 'projectSlug')
+  const projectSlug = readFrontmatterString(fm, 'project')
   const quote = readFrontmatterString(fm, 'quote')
   const toolRef = readFrontmatterString(fm, 'toolRef')
+  const model = readFrontmatterString(fm, 'model')
+  const trackRaw = readFrontmatterString(fm, 'track')
+  const track: MemoryTrack = (MEMORY_TRACKS as readonly string[]).includes(trackRaw)
+    ? (trackRaw as MemoryTrack)
+    : 'work'
+  const extraFrontmatter: Record<string, string | number | boolean | readonly string[]> = {}
+  for (const [key, value] of Object.entries(fm)) {
+    if (!OWNED_MEMORY_KEYS.has(key)) extraFrontmatter[key] = value
+  }
 
   return {
-    id: readFrontmatterString(fm, 'id', basename(filePath, '.md')),
-    kind: readFrontmatterString(fm, 'kind', 'note') as MemoryKind,
+    id,
+    kind,
+    track,
     title: readFrontmatterString(fm, 'title'),
-    slug: readFrontmatterString(fm, 'slug'),
-    dateStamp: readFrontmatterString(fm, 'dateStamp'),
-    shortId: readFrontmatterString(fm, 'shortId'),
+    slug: idMatch?.[4] ?? '',
+    dateStamp: idMatch?.[2] ?? '',
+    shortId: idMatch?.[3] ?? '',
     filePath,
-    createdAt: readFrontmatterString(fm, 'createdAt'),
-    updatedAt: readFrontmatterString(fm, 'updatedAt'),
+    createdAt,
+    updatedAt: readFrontmatterString(fm, 'updatedAt', createdAt),
     provenance: readFrontmatterString(fm, 'provenance', 'derived') as Exclude<
       GlobalMemoryRecord['provenance'],
       'echo'
     >,
-    originSessionId: readFrontmatterString(fm, 'originSessionId'),
-    originSceneIds: readStringArray(fm, 'originSceneIds'),
-    originTurnIds: readStringArray(fm, 'originTurnIds'),
-    digestedIds: readStringArray(fm, 'digestedIds'),
+    originSessionId: sessionIdFromLink(readFrontmatterString(fm, 'origin')),
+    originSceneIds: readStringArray(fm, 'scenes'),
+    originTurnIds: readStringArray(fm, 'turns'),
+    digestedIds: readStringArray(fm, 'digested'),
     ...(supersededBy.length === 0 ? {} : { supersededBy }),
     tinted: readFrontmatterBoolean(fm, 'tinted', false),
     tones: readStringArray(fm, 'tones'),
     pinned: readFrontmatterBoolean(fm, 'pinned', false),
-    binding: readFrontmatterString(fm, 'binding', 'session') as MemoryBinding,
-    ...(detachedAt.length === 0 ? {} : { detachedAt }),
+    binding: readFrontmatterString(fm, 'binding', 'detached') as MemoryBinding,
     ...(projectSlug.length === 0 ? {} : { projectSlug }),
     status: readFrontmatterString(fm, 'status', 'active') as MemoryLifecycleStatus,
+    ...(model.length === 0 ? {} : { model }),
     ...(quote.length === 0 ? {} : { quote }),
     ...(toolRef.length === 0 ? {} : { toolRef }),
+    ...(Object.keys(extraFrontmatter).length === 0 ? {} : { extraFrontmatter }),
     body: parsed.body.trim(),
   }
 }
@@ -255,7 +298,7 @@ export class GlobalStore {
    */
   async readNarrativeStyle(): Promise<GlobalNarrativeStyle> {
     try {
-      const raw = await readFile(this.paths.personaFile(), 'utf8')
+      const raw = await readFile(this.paths.styleFile(), 'utf8')
       const parsed = JSON.parse(raw) as Partial<GlobalNarrativeStyle>
       const floorLines = Array.isArray(parsed.writingFloor?.lines)
         ? parsed.writingFloor.lines.map((l) => String(l).trim()).filter((l) => l.length > 0)
@@ -291,7 +334,7 @@ export class GlobalStore {
   /** Atomically persist Global Narrative Style to `Global/narrative-persona.json`. */
   async writeNarrativeStyle(style: GlobalNarrativeStyle): Promise<GlobalNarrativeStyle> {
     await ensureVaultReadme(this.paths)
-    await writeJsonAtomic(this.paths.personaFile(), style)
+    await writeJsonAtomic(this.paths.styleFile(), style)
     return this.readNarrativeStyle()
   }
 
@@ -767,7 +810,7 @@ export class GlobalStore {
     return (await this.readPortrait())!
   }
 
-  // ── Global Native Memories (`Global/Memories/<kind>/`) ─────────────────────
+  // ── Global Native Memories (`Global/Work/` · `Global/Companion/`) ──────────
 
   async createMemory(
     input: CreateGlobalMemoryInput,
@@ -800,7 +843,8 @@ export class GlobalStore {
     const dateStamp = formatDateStamp(now)
     const shortId = input.shortId !== undefined ? assertValidShortId(input.shortId) : generateShortId(4)
     const slug = toSafeSlug(input.slug ?? input.title, { fallback: effectiveKind })
-    const filePath = this.paths.memoryFile(effectiveKind, { dateStamp, shortId, slug })
+    const track: MemoryTrack = input.track ?? trackForPreset(input.preset)
+    const filePath = this.paths.memoryFile(track, effectiveKind, { dateStamp, shortId, slug })
     const id = basename(filePath, '.md')
     const isoNow = now.toISOString()
 
@@ -829,6 +873,7 @@ export class GlobalStore {
     const record: GlobalMemoryRecord = {
       id,
       kind: effectiveKind,
+      track,
       title: input.title.trim() || slug,
       slug,
       dateStamp,
@@ -845,9 +890,9 @@ export class GlobalStore {
       tones: [...(input.tones ?? [])],
       pinned: input.pinned === true,
       binding: input.binding,
-      ...(input.binding === 'detached' ? { detachedAt: isoNow } : {}),
       ...(input.projectSlug === undefined ? {} : { projectSlug: toSafeProjectSlug(input.projectSlug) }),
       status: 'active',
+      ...(input.model === undefined || input.model.length === 0 ? {} : { model: input.model }),
       ...(input.quote === undefined ? {} : { quote: input.quote }),
       ...(input.toolRef === undefined ? {} : { toolRef: input.toolRef }),
       body: finalBody,
@@ -873,23 +918,24 @@ export class GlobalStore {
     return { accepted: true, memory: record, lint, digestedIds }
   }
 
-  /** List global memories across all (or one) memory kind directories. */
+  /** List global memories across both track directories (optionally one kind / track). */
   async listMemories(filter?: {
     kind?: MemoryKind
+    track?: MemoryTrack
     originSessionId?: string
     projectSlug?: string
     binding?: MemoryBinding
     includeCold?: boolean
     includeDigested?: boolean
   }): Promise<GlobalMemoryRecord[]> {
-    const kindsToScan: readonly MemoryKind[] =
-      filter?.kind !== undefined ? [filter.kind] : MEMORY_KINDS
+    const tracksToScan: readonly MemoryTrack[] =
+      filter?.track !== undefined ? [filter.track] : MEMORY_TRACKS
     const results: GlobalMemoryRecord[] = []
     const normalizedProject =
       filter?.projectSlug === undefined ? undefined : toSafeProjectSlug(filter.projectSlug)
 
-    for (const kind of kindsToScan) {
-      const dir = this.paths.memoryKindDir(kind)
+    for (const track of tracksToScan) {
+      const dir = this.paths.memoryTrackDir(track)
       let files: string[]
       try {
         files = await readdir(dir)
@@ -897,10 +943,13 @@ export class GlobalStore {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
         throw error
       }
+      const prefix = filter?.kind === undefined ? undefined : `${filter.kind}-`
       for (const file of files.filter((f) => f.endsWith('.md')).sort()) {
+        if (prefix !== undefined && !file.startsWith(prefix)) continue
         const filePath = join(dir, file)
         const raw = await readFile(filePath, 'utf8')
         const mem = parseMemoryDoc(filePath, raw)
+        if (filter?.kind !== undefined && mem.kind !== filter.kind) continue
         if (mem.status === 'cold' && filter?.includeCold !== true) continue
         if (mem.status === 'digested' && filter?.includeDigested !== true) continue
         if (filter?.originSessionId !== undefined && mem.originSessionId !== filter.originSessionId) {

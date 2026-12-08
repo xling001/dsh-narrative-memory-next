@@ -10,7 +10,7 @@ import type {
   OriginVerifier,
   ScenePreset,
 } from '../linguistics/types.js'
-import type { MemoryKind } from '../paths.js'
+import type { MemoryKind, MemoryTrack } from '../paths.js'
 
 export const MEMORY_BINDINGS = ['detached', 'session', 'project'] as const
 export type MemoryBinding = (typeof MEMORY_BINDINGS)[number]
@@ -66,6 +66,8 @@ export interface AuditJournalEntry {
 export interface GlobalMemoryRecord {
   readonly id: string
   readonly kind: MemoryKind
+  /** First directory level under `Global/` (R1): `work` or `companion`. */
+  readonly track: MemoryTrack
   readonly title: string
   readonly slug: string
   readonly dateStamp: string
@@ -84,11 +86,14 @@ export interface GlobalMemoryRecord {
   readonly tones: readonly string[]
   readonly pinned?: boolean
   readonly binding: MemoryBinding
-  readonly detachedAt?: string
   readonly projectSlug?: string
   readonly status: MemoryLifecycleStatus
+  /** Which model wrote this entry (`provider/model`), so a change of pen is visible later. */
+  readonly model?: string
   readonly quote?: string
   readonly toolRef?: string
+  /** Frontmatter keys this plugin does not own (e.g. properties added in Obsidian); kept on rewrite. */
+  readonly extraFrontmatter?: Readonly<Record<string, string | number | boolean | readonly string[]>>
   readonly body: string
 }
 
@@ -112,6 +117,9 @@ export interface CreateGlobalMemoryInput {
   readonly binding: MemoryBinding
   readonly projectSlug?: string
   readonly preset?: ScenePreset
+  /** Defaults to `trackForPreset(preset)`. */
+  readonly track?: MemoryTrack
+  readonly model?: string
   readonly date?: Date
   readonly shortId?: string
 }

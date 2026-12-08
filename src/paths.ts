@@ -16,14 +16,10 @@ export const VAULT_DIR_NAME = 'NarrativeVault'
 export const SESSIONS_DIR_NAME = 'Sessions'
 export const PROJECTS_DIR_NAME = 'Projects'
 export const GLOBAL_DIR_NAME = 'Global'
-export const MEMORIES_DIR_NAME = 'Memories'
-export const GRAPH_DIR_NAME = 'Graph'
 export const SEALED_DIR_NAME = 'Sealed'
 export const EVIDENCE_DIR_NAME = 'Evidence'
 export const HISTORY_DIR_NAME = '_history'
-export const IMPORTS_DIR_NAME = 'Imports'
 export const SCENES_DIR_NAME = 'scenes'
-export const PROJECT_NOTES_DIR_NAME = 'notes'
 
 export const MEMORY_KINDS = [
   'verbatim',
@@ -37,6 +33,19 @@ export const MEMORY_KINDS = [
 
 export type MemoryKind = (typeof MEMORY_KINDS)[number]
 export type GlobalHistoryTarget = 'horizon' | 'portrait'
+
+/**
+ * Memory tracks (R1): the first directory level under `Global/` is the track,
+ * not the kind. The kind lives in the filename prefix.
+ */
+export const MEMORY_TRACKS = ['work', 'companion'] as const
+export type MemoryTrack = (typeof MEMORY_TRACKS)[number]
+const TRACK_DIR_NAMES: Readonly<Record<MemoryTrack, string>> = { work: 'Work', companion: 'Companion' }
+
+/** Companion-preset sessions write into the companion track; everything else is work. */
+export function trackForPreset(preset: string | undefined): MemoryTrack {
+  return preset === 'companion' ? 'companion' : 'work'
+}
 
 const WINDOWS_RESERVED_NAMES = new Set([
   'CON',
@@ -123,20 +132,14 @@ export interface VaultPaths {
   projectsRoot(): string
   projectDir(projectSlug: string): string
   projectClimateFile(projectSlug: string): string
-  projectNotesDir(projectSlug: string): string
-  projectNoteFile(projectSlug: string, note: NamedArtifactRef): string
   globalRoot(): string
   horizonFile(): string
   horizonJournalFile(): string
   portraitFile(): string
-  personaFile(): string
+  styleFile(): string
   claimsFile(): string
-  memoriesRoot(): string
-  memoryKindDir(kind: MemoryKind): string
-  memoryFile(kind: MemoryKind, item: NamedArtifactRef): string
-  graphRoot(): string
-  memoryGraphFile(): string
-  sessionGraphFile(): string
+  memoryTrackDir(track: MemoryTrack): string
+  memoryFile(track: MemoryTrack, kind: MemoryKind, item: NamedArtifactRef): string
   sealedRoot(): string
   sealedFile(dateStamp: string, shortId: string): string
   sealAuditLogFile(): string
@@ -149,7 +152,6 @@ export interface VaultPaths {
     timestamp?: Date,
     uniqueSuffix?: string,
   ): string
-  importsRoot(): string
   isInsideVault(targetPath: string): boolean
   isSealedPath(targetPath: string): boolean
 }
@@ -356,7 +358,7 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
 
   const sessionMetaFile = (ref: SessionPathRef): string => {
     const { shortId } = resolveSession(ref)
-    return join(sessionDir(ref), `ns-${shortId}-meta.json`)
+    return join(sessionDir(ref), 'meta.json')
   }
 
   const sessionPageFile = (ref: SessionPathRef): string => {
@@ -366,12 +368,12 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
 
   const sessionChaptersFile = (ref: SessionPathRef): string => {
     const { shortId } = resolveSession(ref)
-    return join(sessionDir(ref), `ns-${shortId}-chapters.jsonl`)
+    return join(sessionDir(ref), 'chapters.jsonl')
   }
 
   const sessionTurnsFile = (ref: SessionPathRef): string => {
     const { shortId } = resolveSession(ref)
-    return join(sessionDir(ref), `ns-${shortId}-turns.jsonl`)
+    return join(sessionDir(ref), 'turns.jsonl')
   }
 
   const sessionScenesDir = (ref: SessionPathRef): string =>
@@ -394,42 +396,30 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
 
   const projectClimateFile = (projectSlug: string): string => {
     const safe = toSafeProjectSlug(projectSlug)
-    return join(projectDir(safe), `narrative-climate-${safe}.md`)
+    return join(projectDir(safe), `climate-${safe}.md`)
   }
 
-  const projectNotesDir = (projectSlug: string): string =>
-    join(projectDir(projectSlug), PROJECT_NOTES_DIR_NAME)
-
-  const projectNoteFile = (projectSlug: string, note: NamedArtifactRef): string => {
-    const dateStamp = assertValidDateStamp(note.dateStamp)
-    const shortId = assertValidShortId(note.shortId)
-    const safeSlug = toSafeSlug(note.slug, { fallback: 'note' })
-    return join(projectNotesDir(projectSlug), `pnote-${dateStamp}-${shortId}-${safeSlug}.md`)
-  }
 
   const globalRoot = (): string => join(root, GLOBAL_DIR_NAME)
-  const horizonFile = (): string => join(globalRoot(), 'narrative-horizon.md')
-  const horizonJournalFile = (): string => join(globalRoot(), 'narrative-horizon-journal.jsonl')
-  const portraitFile = (): string => join(globalRoot(), 'narrative-portrait.md')
-  const personaFile = (): string => join(globalRoot(), 'narrative-persona.json')
-  const claimsFile = (): string => join(globalRoot(), 'narrative-claims.json')
+  const horizonFile = (): string => join(globalRoot(), 'horizon.md')
+  const horizonJournalFile = (): string => join(globalRoot(), 'journal.jsonl')
+  const portraitFile = (): string => join(globalRoot(), 'portrait.md')
+  const styleFile = (): string => join(globalRoot(), 'style.json')
+  const claimsFile = (): string => join(globalRoot(), 'claims.json')
 
-  const memoriesRoot = (): string => join(globalRoot(), MEMORIES_DIR_NAME)
+  const memoryTrackDir = (track: MemoryTrack): string => {
+    const dirName = TRACK_DIR_NAMES[track]
+    if (dirName === undefined) throw new Error(`Unknown memory track "${String(track)}"`)
+    return join(globalRoot(), dirName)
+  }
 
-  const memoryKindDir = (kind: MemoryKind): string =>
-    join(memoriesRoot(), assertValidMemoryKind(kind))
-
-  const memoryFile = (kind: MemoryKind, item: NamedArtifactRef): string => {
+  const memoryFile = (track: MemoryTrack, kind: MemoryKind, item: NamedArtifactRef): string => {
     const validKind = assertValidMemoryKind(kind)
     const dateStamp = assertValidDateStamp(item.dateStamp)
     const shortId = assertValidShortId(item.shortId)
     const safeSlug = toSafeSlug(item.slug, { fallback: validKind })
-    return join(memoryKindDir(validKind), `${validKind}-${dateStamp}-${shortId}-${safeSlug}.md`)
+    return join(memoryTrackDir(track), `${validKind}-${dateStamp}-${shortId}-${safeSlug}.md`)
   }
-
-  const graphRoot = (): string => join(globalRoot(), GRAPH_DIR_NAME)
-  const memoryGraphFile = (): string => join(graphRoot(), 'narrative-memory-graph.json')
-  const sessionGraphFile = (): string => join(graphRoot(), 'narrative-session-graph.json')
 
   const sealedRoot = (): string => join(globalRoot(), SEALED_DIR_NAME)
 
@@ -464,8 +454,6 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
     return join(globalHistoryRoot(), `${target}-${safeTag}-${stamp}${suffix}.md`)
   }
 
-  const importsRoot = (): string => join(root, IMPORTS_DIR_NAME)
-
   const isInsideVault = (targetPath: string): boolean => {
     const rel = relative(root, resolve(targetPath))
     return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
@@ -498,20 +486,14 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
     projectsRoot,
     projectDir,
     projectClimateFile,
-    projectNotesDir,
-    projectNoteFile,
     globalRoot,
     horizonFile,
     horizonJournalFile,
     portraitFile,
-    personaFile,
+    styleFile,
     claimsFile,
-    memoriesRoot,
-    memoryKindDir,
+    memoryTrackDir,
     memoryFile,
-    graphRoot,
-    memoryGraphFile,
-    sessionGraphFile,
     sealedRoot,
     sealedFile,
     sealAuditLogFile,
@@ -519,7 +501,6 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
     evidenceArchiveFile,
     globalHistoryRoot,
     globalHistorySnapshotFile,
-    importsRoot,
     isInsideVault,
     isSealedPath,
   }

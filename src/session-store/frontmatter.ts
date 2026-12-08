@@ -70,16 +70,29 @@ export function parseFrontmatterDoc(markdown: string): ParsedMarkdownDoc {
   const body = rest.slice(closeMatch.index + closeMatch[0].length).replace(/^\n+/, '')
   const frontmatter: Record<string, FrontmatterValue> = {}
 
-  for (const line of headerBlock.split('\n')) {
-    const trimmed = line.trim()
-    if (trimmed.length === 0 || trimmed.startsWith('#')) continue
+  // Tolerates what Obsidian's Properties editor writes back: block lists
+  // (`key:` followed by `  - item` lines) and unquoted flow lists (`[a, b]`).
+  const lines = headerBlock.split('\n')
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i]!.trim()
+    if (trimmed.length === 0 || trimmed.startsWith('#') || trimmed.startsWith('- ')) continue
     const sepIdx = trimmed.indexOf(':')
     if (sepIdx === -1) continue
     const key = trimmed.slice(0, sepIdx).trim()
     const rawVal = trimmed.slice(sepIdx + 1).trim()
     if (key.length === 0) continue
 
-    if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+    if (rawVal.length === 0) {
+      const items: string[] = []
+      while (i + 1 < lines.length && /^\s*-\s/.test(lines[i + 1]!)) {
+        i += 1
+        items.push(String(parseScalar(lines[i]!.trim().slice(1))))
+      }
+      frontmatter[key] = items.length > 0 ? items.filter((item) => item.length > 0) : ''
+      continue
+    }
+
+    if (rawVal.startsWith('[') && rawVal.endsWith(']') && !rawVal.startsWith('[[')) {
       try {
         const parsed: unknown = JSON.parse(rawVal)
         if (Array.isArray(parsed)) {
@@ -87,7 +100,15 @@ export function parseFrontmatterDoc(markdown: string): ParsedMarkdownDoc {
           continue
         }
       } catch {
-        // Fallback to plain scalar if not valid JSON array
+        const inner = rawVal.slice(1, -1).trim()
+        frontmatter[key] =
+          inner.length === 0
+            ? []
+            : inner
+                .split(',')
+                .map((part) => String(parseScalar(part)))
+                .filter((part) => part.length > 0)
+        continue
       }
     }
     frontmatter[key] = parseScalar(rawVal)
