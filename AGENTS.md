@@ -1,7 +1,7 @@
 # dsh-narrative-memory (v2) — Agent Working Rules
 
 Cross-session narrative memory plugin for DeepSeek Harness (DSH).
-Branch `claude/refactor` (independent direction, from main@957ba3a). Progress & what changed: `docs/PROGRESS.md` (R-phases). `docs/ARCHITECTURE.md` describes Phase 2.10 and will be rewritten after R3; where they disagree, PROGRESS and the code win.
+Branch `claude/refactor` (v2.1, independent direction from main@957ba3a). Structure: `docs/ARCHITECTURE.md`. Changes: `docs/PROGRESS.md`. Plans, rejected ideas and module rules: `docs/ROADMAP.md`. Settings: `docs/CONFIG.md`.
 Never mutate a live user vault outside explicitly configured test temp directories.
 
 ## Module Boundaries
@@ -34,6 +34,11 @@ Never mutate a live user vault outside explicitly configured test temp directori
 - Session-first trimming priority: `writingFloor (never trim) > sessionPage > climate > pinned (<=3 & <=300 tok) > horizon (trimmable) > portrait`; physical order stays static→dynamic for KV Cache.
 - Provenance tiers: `original | migrated | derived | echo` (`echo` forbidden); `turns.jsonl` strips harness runtime blocks & clips at sentence boundary; DSH tools MUST define `output: { schema, render }`.
 - Standing prompt never injects `facts` prose (only a ~15-token turn pointer) and strips `<!-- seen:YYYY-MM-DD -->`; dynamic recall & `session:<nsId>` borrowing enter only via tool result tail.
+
+## Optional Modules (see ROADMAP §1)
+
+- New features are either core, one-way linked, or fully independent. One-way modules only read core files, write their own folder / file prefix, never edit core text (status fields only, with a reason), and reach the opening snapshot only via pinned or the tool tail. Removing one must leave core untouched.
+- Before adding a mechanism, check ROADMAP §2 (rejected) and §3 (parked).
 
 ## Verification & Hygiene
 

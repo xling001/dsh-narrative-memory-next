@@ -14,33 +14,48 @@
 
 ---
 
-## 二、目录结构与文件格式速查（唯一事实源：`NarrativeVault/`）
+## 二、目录结构速查（唯一事实源：`NarrativeVault/`）
 
 ```text
 NarrativeVault/
+├── Us.md                                # 「我们」：底盘（你写）+ 近况（模型写）——推荐第一个手写
 ├── Global/
-│   ├── narrative-horizon.md             # L3 此刻视界（双锚点：常驻底盘 + 本季主线）
-│   ├── narrative-portrait.md            # 我眼里的你（可换人称观察，不写具体项目名）
-│   ├── narrative-persona.json           # 全局叙事风格（底线契约 + 正反笔感对照例）
-│   ├── narrative-claims.json            # 双时间可核验判断账本（系统维护，建议由对话自然沉淀）
-│   └── Memories/
-│       ├── verbatim/                    # 第一现场手记（须带真实原话 quote 或工具依据）
-│       ├── note/                        # 少量非结构化备忘
-│       ├── habit/                       # 跨多场反复出现的协作习惯
-│       └── motif/                       # 串联多处旧片段的织线
-└── Projects/
-    └── <project-slug>/
-        └── narrative-climate-<slug>.md  # 可选项目气候（三栏：这里的坑 / 她的节奏 / 我的语气）
+│   ├── horizon.md                       # 常驻底盘（你写）+ 本季主线（模型写）
+│   ├── portrait.md                      # 工作姿态画像（可换人称，不写项目名）
+│   ├── style.json                       # 全局叙事风格（写作底线 + 对照例 + 称谓）
+│   ├── claims.json                      # 判断账本（系统维护，建议由对话自然沉淀，不手搬）
+│   ├── Work/                            # 工作轨手记
+│   └── Companion/                       # 陪伴轨手记
+└── Projects/<工作区>/climate-<工作区>.md   # 工作区气候（三栏：这里的坑 / 她的节奏 / 我的语气）
 ```
+
+手记放 `Work/` 还是 `Companion/`：关于做事的放 `Work/`；关于她、关于你们之间的放 `Companion/`。工作会话读不到 `Companion/`。
 
 ---
 
-## 三、四类核心文件的标准写法模板
+## 三、核心文件的写法模板
 
-### 1. `Global/narrative-horizon.md`（推荐第一个手写）
+### 1. `Us.md`（推荐第一个手写）
 
-- `<!-- narrative:horizon-standing -->` 内部为**常驻底盘**（代码强约束仅人类可改，模型永远不会覆写）；
-- `<!-- narrative:horizon-season -->` 内部为**本季主线**（模型可顺着你的推进更新）。
+```markdown
+---
+last_edited_by: "human"
+updatedAt: "2026-12-08T00:00:00.000Z"
+---
+
+## 我们
+<!-- narrative:us-standing -->
+用「我」的口吻写你们是什么关系、说话的分寸，两三句即可；每场开场都会带上，所以写在任何场合都成立的话。
+<!-- /narrative:us-standing -->
+
+## 近况
+<!-- narrative:us-season -->
+<!-- /narrative:us-season -->
+```
+
+插件第一次开场时会自动生成一份默认版；直接改「我们」下面两行注释之间的内容就行，注释本身别删。
+
+### 2. `Global/horizon.md`
 
 ```markdown
 ---
@@ -52,60 +67,55 @@ version: 1
 
 ## 常驻底盘
 <!-- narrative:horizon-standing -->
-用第一人称「我」写你希望长期不变的边界、相处底色与不妥协的原则（3–6 句即可）。
+你希望长期不变的边界与原则（模型永远不会覆写这一段）。
 <!-- /narrative:horizon-standing -->
 
 ## 本季主线
 <!-- narrative:horizon-season -->
-用现在进行体写当下正在推进的 1–3 条主要方向；多项目并行时各留一两句，不必写成长篇日记。
+一句「我正在……」加两三句来路与未完，≤ 300 字；也可以先空着，让模型写第一版。
 <!-- /narrative:horizon-season -->
 ```
 
-### 2. `Global/Memories/<kind>/<kind>-<YYYYMMDD>-<4位十六进制>-<短slug>.md`
+### 3. 手记：`Global/Work/` 或 `Global/Companion/` 下的 `<类型>-<YYYYMMDD>-<4位十六进制>-<短标题>.md`
 
-文件名示例：`verbatim-20261208-a1b2-别猜直接看真实输出.md`（避免逗号与 Windows 非法字符）。
+文件名示例：`verbatim-20261208-a1b2-别猜直接看真实输出.md`（避免逗号与 Windows 非法字符）。头部只写有值的字段：
 
 ```markdown
 ---
 id: "verbatim-20261208-a1b2-别猜直接看真实输出"
 kind: "verbatim"
+track: "work"
 title: "别猜，直接看真实输出"
-slug: "别猜直接看真实输出"
-dateStamp: "20261208"
-shortId: "a1b2"
 createdAt: "2026-12-08T00:00:00.000Z"
-updatedAt: "2026-12-08T00:00:00.000Z"
 provenance: "migrated"
-originSessionId: "ns-20261207-legacy"
-originSceneIds: []
-originTurnIds: []
-digestedIds: []
-supersededBy: ""
-tinted: true
-tones:
-  - "较真"
-  - "清醒"
-pinned: false
-binding: "detached"
-detachedAt: "2026-12-08T00:00:00.000Z"
-projectSlug: ""
+origin: "[[ns-20261207-legacy-page]]"
 status: "active"
 quote: "别猜，直接看真实输出"
+tones: ["较真", "清醒"]
 ---
 
 核对构建日志时她说“别猜，直接看真实输出”，我当场改掉了凭印象做的旧判断。
 ```
 
-**迁移字段要点**：
-- **`provenance`**：带真实原话与明确出处的旧手记标 `"migrated"`；纯综合归纳标 `"derived"`；绝不标 `"echo"`。
-- **`binding`**：跨项目长期有效的手记标 `"detached"`；只属于特定项目的标 `"project"` 并填 `projectSlug`。
-- **`pinned`**：最能代表你们共同默契的 **1–3 条**可设为 `true`，它们会直接进入开场快照营造氛围感。
+**字段要点**：
+- `id` 必须和文件名（去掉 `.md`）一致，类型、日期、短 ID 都从它读出。
+- `provenance`：带真实原话与明确出处的旧手记标 `"migrated"`；纯归纳标 `"derived"`；不要标 `"original"`（那只留给插件自己核对过的原话），也不要标 `"echo"`。
+- `origin`：旧系统没有会话可指时，统一写一个虚拟会话，如 `[[ns-20261207-legacy-page]]`。
+- `project`：只属于某个工作区的工作手记才写，并加 `binding: "project"`；不写就是全局。
+- `pinned: true`：最能代表你们默契的 1–3 条，会直接进开场。
 
-### 3. `Global/narrative-portrait.md`（可选）
+### 4. `Global/portrait.md`（可选）
 
-- 必须**可换人称**（不写「我记得那天」），**不写具体项目名或履历句**，只写跨项目稳定的协作姿态、做法与判断顺序；
-- 近况行可在行尾附 `<!-- seen:YYYY-MM-DD -->`，超过 14 天后系统会自动自然淡出。
+可换人称（不写「我记得那天」），不写项目名，只写跨项目稳定的协作姿态，≤ 300 字；近况行可在行尾附 `<!-- seen:YYYY-MM-DD -->`，14 天后自动淡出。
 
-### 4. `Global/narrative-persona.json`（全局叙事风格，可选）
+### 5. `Global/style.json`（可选）
 
-如需微调“这支笔”的整体声线，可创建该 JSON，自定义 `userReferenceLabel`、`writingFloor.lines`（3–5 条肯定性底线引导）与 `contrastExamples`（2–4 组 `prefer / avoid` 对照例），下次开新会话或后台整理即自动生效。
+格式见 [CONFIG.md](./CONFIG.md) 第二节。
+
+---
+
+## 四、不要搬的东西
+
+- 判断账本 `claims.json`：让对话自然沉淀，手搬容易出现没有依据的 original。
+- 会话目录 `Sessions/`：插件按自己的格式生成，旧会话不必搬。
+- 旧版的 `Global/Memories/<类型>/`、`narrative-*.md` 文件名：这一版不再读取，体检脚本会把它们列为「旧版目录残留」。
