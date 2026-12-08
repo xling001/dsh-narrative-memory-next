@@ -23,7 +23,7 @@ import type { GlobalNarrativeStyle, ScenePreset } from '../linguistics/types.js'
 import type { SceneRecord, SessionMeta, TurnRecord } from '../session-store/types.js'
 import type { Step1ClaimsOutput } from './types.js'
 
-export const PROMPT_VERSION = 'v2.2.0'
+export const PROMPT_VERSION = 'v2.3.0'
 
 const EXCERPT_MID_MARKER = '\n…（中略）…\n'
 
@@ -238,8 +238,9 @@ export function buildStep3MemoriesPrompt(input: {
     ...(quota.maxPerConsolidation.motif > 0
       ? ['- motif：必带 motifSources: [{"sourceId":"<存量手记id>","clause":"<降级从句>"}] 与自然流畅的完整 body；']
       : []),
+    `- 后来再看（revisits，可选，最多 1 条）：只有当本场让你对下方某条存量手记有了**不同的理解**时才写——memoryId 用下方列表里的 id（不能是本场写的），text ≤ ${String(getLinguisticRule('revisit').length.maxChars ?? 200)} 字，第一人称「现在回头看……」，写清从这一场看过去它像什么、哪里已经对不上；对不上的地方要写出来；不让过去显得早有预见；拿不准是推测就说是推测。原文不会被改动，只在末尾追加。大多数时候应留空。`,
     '- 允许全部留空（{"memories":[],"portraitUpdate":{"changed":false}}），有真正价值才落笔。',
-    `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"originSceneIds?":[],"quote?":"...","toolRef?":"...","evidenceIds?":[],"evidenceSessionIds?":[],"motifSources?":[{"sourceId":"...","clause":"..."}],"binding?":"session|project|detached","tinted?":false,"tones?":[]}],"portraitUpdate":{"changed":boolean,"body?":"...","reason?":"..."}${isWorkTrack ? '' : ',"usUpdate":{"changed":boolean,"body?":"...","reason?":"..."}'}}`,
+    `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"originSceneIds?":[],"quote?":"...","toolRef?":"...","evidenceIds?":[],"evidenceSessionIds?":[],"motifSources?":[{"sourceId":"...","clause":"..."}],"binding?":"session|project|detached","tinted?":false,"tones?":[]}],"revisits":[{"memoryId":"...","text":"..."}],"portraitUpdate":{"changed":boolean,"body?":"...","reason?":"..."}${isWorkTrack ? '' : ',"usUpdate":{"changed":boolean,"body?":"...","reason?":"..."}'}}`,
   ].join('\n')
 
   const existingSummary =

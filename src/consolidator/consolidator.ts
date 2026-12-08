@@ -29,7 +29,7 @@ import {
   getSceneQuota,
   REASONING_THROTTLE_DEFAULTS,
 } from '../linguistics/persona.js'
-import { MEMORY_KINDS, trackForPreset } from '../paths.js'
+import { MEMORY_KINDS, trackForPreset, visibleTracksForPreset } from '../paths.js'
 import type { MemoryKind } from '../paths.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import {
@@ -49,6 +49,9 @@ import type {
 } from './types.js'
 
 const CIRCUIT_BREAKER_THRESHOLD = 2
+
+/** R4: re-reading is rare by design — one per consolidation at most. */
+const MAX_REVISITS_PER_CONSOLIDATION = 1
 
 function defaultBindingForKind(kind: MemoryKind, projectSlug: string): MemoryBinding {
   if (kind === 'habit' || kind === 'motif' || kind === 'gap' || kind === 'repressed') {
@@ -194,6 +197,7 @@ export class Consolidator {
       motifDigestedIds: [],
       portraitUpdated: false,
       usUpdated: false,
+      revisitedIds: [],
       llmCallsCount: 0,
       warnings: [],
       hardGateRejections: [],
@@ -307,8 +311,11 @@ export class Consolidator {
         ),
       ]
 
+      // R4 fix: Step 3 only sees memories from tracks this session may read
+      // (work sessions never see companion memories, not even inside the prompt).
+      const visibleTracks = new Set(visibleTracksForPreset(meta.preset))
       const dynamicExistingMemories = selectDynamicExistingMemories(
-        existingMemories,
+        existingMemories.filter((m) => visibleTracks.has(m.track)),
         [...turns.map((t) => `${t.userText} ${t.assistantText}`), ...scenes.map((s) => s.body)].join(' '),
         12,
       )
@@ -429,6 +436,8 @@ export class Consolidator {
       const claimsSnapshot = await this.claimsStore.snapshotRaw()
       const globalDocsSnapshot = await this.globalStore.snapshotGlobalDocs()
       const createdMemoryPaths: string[] = []
+      const revisitRollback: { filePath: string; raw: string }[] = []
+      const revisitedIds: string[] = []
       const digestedIdsToRevert: string[] = []
 
       // Pre-lint Horizon & Portrait in memory BEFORE mutating claims.json (P0-3 & P0-4)
@@ -771,6 +780,37 @@ export class Consolidator {
           usUpdated = true
         }
 
+        // B4c. R4 「后来再看」: at most one re-reading, only of a memory that was shown in the prompt
+        const shownIds = new Set(dynamicExistingMemories.map((m) => m.id))
+        for (const rv of (step3Parsed.revisits ?? []).slice(0, MAX_REVISITS_PER_CONSOLIDATION)) {
+          const memoryId = coerceClaimText(rv.memoryId as unknown, 'revisit.memoryId').text.trim()
+          const text = coerceClaimText(rv.text as unknown, 'revisit.text').text.trim()
+          if (memoryId.length === 0 || text.length === 0) continue
+          if (!shownIds.has(memoryId)) {
+            hardGateRejections.push(`revisit(${memoryId}): not among the memories shown to this step`)
+            continue
+          }
+          try {
+            const res = await this.globalStore.appendRevisit({
+              memoryId,
+              text,
+              fromSessionId: sessionId,
+              now,
+              ...(options.sealedSnippets === undefined ? {} : { sealedSnippets: options.sealedSnippets }),
+            })
+            revisitRollback.push({ filePath: res.memory.filePath, raw: res.previousRaw })
+            revisitedIds.push(memoryId)
+          } catch (error) {
+            if (error instanceof Error && error.message.startsWith('后来再看:')) {
+              hardGateRejections.push(`revisit(${memoryId}): ${error.message}`)
+            } else if (error instanceof Error && error.message.includes('Hard Gate')) {
+              hardGateRejections.push(`revisit(${memoryId}): ${error.message}`)
+            } else {
+              throw error
+            }
+          }
+        }
+
         // B5. Transition session to `promoted` & advance `promotedThroughTurn` inside transactional try block!
         const latestMeta = await this.sessionStore.getSessionMeta(sessionId)
         if (latestMeta.status === 'dirty' || latestMeta.status === 'captured') {
@@ -791,6 +831,11 @@ export class Consolidator {
         await this.globalStore.revertDigestedMemories(digestedIdsToRevert, now).catch(() => {
           /* best-effort rollback */
         })
+        for (const rv of revisitRollback) {
+          await this.globalStore.restoreMemoryRaw(rv.filePath, rv.raw).catch(() => {
+            /* best-effort rollback */
+          })
+        }
         for (const memPath of createdMemoryPaths) {
           await unlink(memPath).catch(() => {
             /* best-effort rollback */
@@ -808,7 +853,8 @@ export class Consolidator {
         memoriesCreated.length === 0 &&
         claimsUpdated === 0 &&
         !portraitUpdated &&
-        !usUpdated
+        !usUpdated &&
+        revisitedIds.length === 0
           ? 'no_change'
           : 'completed'
 
@@ -827,6 +873,7 @@ export class Consolidator {
         motifDigestedIds,
         portraitUpdated,
         usUpdated,
+        revisitedIds,
         llmCallsCount,
         warnings,
         hardGateRejections,

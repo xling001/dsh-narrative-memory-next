@@ -112,6 +112,10 @@ function renderUsBody(standing: string, season: string): string {
   ].join('\n\n')
 }
 
+function formatLocalDateLabel(date: Date): string {
+  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
 /** Obsidian wiki-link to the origin session page (`ns-<date>-<id>` → `[[ns-<date>-<id>-page]]`). */
 export function sessionPageLink(sessionId: string): string {
   return `[[${sessionId}-page]]`
@@ -1072,6 +1076,50 @@ export class GlobalStore {
       }
     }
     return results
+  }
+
+  /**
+   * R4 「后来再看」: append a dated re-reading to an existing memory. The original
+   * text is left byte-for-byte as it was; only a new section is added at the end.
+   * Returns the previous raw file so a failed Stage B can restore it.
+   */
+  async appendRevisit(input: {
+    memoryId: string
+    text: string
+    fromSessionId: string
+    now?: Date
+    sealedSnippets?: readonly string[]
+  }): Promise<{ memory: GlobalMemoryRecord; previousRaw: string }> {
+    const lint = lintNarrativeCandidate({
+      target: 'revisit',
+      body: input.text,
+      ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
+    })
+    if (!lint.passed) {
+      const codes = lint.hardGates.map((g) => g.code).join(', ')
+      throw new Error(`Refused to append 后来再看 due to Hard Gate (${codes})`)
+    }
+    const all = await this.listMemories({ includeCold: false, includeDigested: false })
+    const target = all.find((m) => m.id === input.memoryId)
+    if (target === undefined) throw new Error(`后来再看: memory "${input.memoryId}" not found or not active`)
+    if (target.originSessionId === input.fromSessionId) {
+      throw new Error('后来再看: a memory cannot be re-read from the session that wrote it')
+    }
+    const now = input.now ?? new Date()
+    const previousRaw = await readFile(target.filePath, 'utf8')
+    const heading = `## 后来再看 · ${formatLocalDateLabel(now)} · 来自 ${sessionPageLink(input.fromSessionId)}`
+    const updated: GlobalMemoryRecord = {
+      ...target,
+      updatedAt: now.toISOString(),
+      body: `${target.body}\n\n${heading}\n\n${input.text.trim()}`,
+    }
+    await writeFileAtomic(target.filePath, serializeMemoryDoc(updated))
+    return { memory: updated, previousRaw }
+  }
+
+  /** Restore a memory file to a previous raw state (Stage B rollback). */
+  async restoreMemoryRaw(filePath: string, raw: string): Promise<void> {
+    await writeFileAtomic(filePath, raw)
   }
 
   /** List up to `limit` (default 3) active pinned atmosphere anchors (P1-1). */

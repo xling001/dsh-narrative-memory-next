@@ -78,6 +78,8 @@ export interface Step3MemoriesOutput {
     readonly body?: string
     readonly reason?: string
   }
+  /** R4: at most one 「后来再看」 re-reading of an existing memory shown in the prompt. */
+  readonly revisits?: readonly { readonly memoryId: string; readonly text: string }[]
   /** R3: 「我们」 近况 (companion track only). */
   readonly usUpdate?: {
     readonly changed: boolean
@@ -117,6 +119,7 @@ export interface ConsolidationReport {
   readonly motifDigestedIds: readonly string[]
   readonly portraitUpdated: boolean
   readonly usUpdated: boolean
+  readonly revisitedIds: readonly string[]
   readonly llmCallsCount: number
   readonly warnings: readonly string[]
   readonly hardGateRejections: readonly string[]

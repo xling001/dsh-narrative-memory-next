@@ -673,4 +673,34 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     expect(res.accepted).toBe(true)
     expect(res.memory?.provenance).toBe('derived')
   })
+  it('R4: 后来再看 appends a dated section and leaves the original text byte-for-byte; refuses the same session and over-limit text', async () => {
+    const res = await globalStore.createMemory({
+      kind: 'verbatim', title: '雨天', body: '那天她说“下雨天只想睡觉”。', quote: '下雨天只想睡觉', provenance: 'derived',
+      originSessionId: 'ns-20261201-old001', binding: 'detached', preset: 'companion', shortId: 'rv01',
+    })
+    const before = await readFile(res.memory!.filePath, 'utf8')
+    const beforeBody = before.slice(before.indexOf('---', 3) + 3).trim()
+
+    const out = await globalStore.appendRevisit({
+      memoryId: res.memory!.id,
+      text: '现在回头看，那句不是困，是想被允许什么都不做。',
+      fromSessionId: 'ns-20261209-new002',
+      now: new Date(2026, 11, 9, 10, 0, 0),
+    })
+    const after = await readFile(res.memory!.filePath, 'utf8')
+    const afterBody = after.slice(after.indexOf('---', 3) + 3).trim()
+    expect(afterBody.startsWith(beforeBody)).toBe(true)
+    expect(afterBody).toContain('## 后来再看 · 2026-12-09 · 来自 [[ns-20261209-new002-page]]')
+    expect(out.previousRaw).toBe(before)
+
+    await expect(
+      globalStore.appendRevisit({ memoryId: res.memory!.id, text: '同一场不能回看自己。', fromSessionId: 'ns-20261201-old001' }),
+    ).rejects.toThrow(/后来再看/)
+    await expect(
+      globalStore.appendRevisit({ memoryId: res.memory!.id, text: '太长了。'.repeat(80), fromSessionId: 'ns-20261209-new003' }),
+    ).rejects.toThrow(/LENGTH_OVER_LIMIT/)
+
+    await globalStore.restoreMemoryRaw(res.memory!.filePath, out.previousRaw)
+    expect(await readFile(res.memory!.filePath, 'utf8')).toBe(before)
+  })
 })

@@ -30,7 +30,7 @@ export type SessionConstruct = (typeof SESSION_CONSTRUCTS)[number]
 export const PROJECT_CONSTRUCTS = ['climate'] as const
 export type ProjectConstruct = (typeof PROJECT_CONSTRUCTS)[number]
 
-export const GLOBAL_NON_MEMORY_CONSTRUCTS = ['horizon', 'portrait', 'us'] as const
+export const GLOBAL_NON_MEMORY_CONSTRUCTS = ['horizon', 'portrait', 'us', 'revisit'] as const
 export type GlobalNonMemoryConstruct = (typeof GLOBAL_NON_MEMORY_CONSTRUCTS)[number]
 
 export type LinguisticConstructId =

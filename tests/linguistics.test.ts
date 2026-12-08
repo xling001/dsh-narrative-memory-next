@@ -33,6 +33,7 @@ describe('M1 linguistics — constitution, persona, quotas & formal lint', () =>
       'horizon',
       'portrait',
       'us',
+      'revisit',
       ...MEMORY_KINDS,
     ] as const
 

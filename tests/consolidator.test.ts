@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -903,5 +903,69 @@ describe('M5 step-wise consolidator', () => {
     await globalStore.writeHorizon({ season: '我正在收拾分支。', actor: 'model' })
     const existing = await globalStore.readHorizon()
     expect(buildStep2HorizonPrompt({ ...base, currentHorizon: existing }).user).not.toContain('【首版提示】')
+  })
+  it('R4: a companion session may re-read one shown memory; unknown ids are refused; a crash restores the file; work prompts never see companion memories', async () => {
+    const now = new Date('2026-12-09T06:00:00.000Z')
+    const old = await globalStore.createMemory({
+      kind: 'verbatim', title: '雨天', body: '那天她说“下雨天只想睡觉”。', quote: '下雨天只想睡觉', provenance: 'derived',
+      originSessionId: 'ns-20261201-old001', binding: 'detached', preset: 'companion', shortId: 'rv02',
+    })
+    const oldRaw = await readFile(old.memory!.filePath, 'utf8')
+    const s = await sessionStore.createSession({ title: '又下雨', projectSlug: 'demo-project', preset: 'companion', date: now, shortId: 'rv0001' })
+    await sessionStore.appendTurn(s.id, { turnId: 'turn-1', turn: 1, userText: '又下雨了，这次我反而想出门走走。', assistantText: '那就去。' })
+
+    const reply = {
+      memories: [],
+      revisits: [
+        { memoryId: old.memory!.id, text: '现在回头看，那次想睡也许不是困，是那阵子太累；这次下雨她想出门，对不上了。' },
+        { memoryId: 'verbatim-20990101-zzzz-编造', text: '第二条应被截掉。' },
+      ],
+      portraitUpdate: { changed: false },
+    }
+    const llm: ConsolidationLlmClient = { async completeText() { return { provider: 'm', model: 'm', text: JSON.stringify(reply) } } }
+
+    const origAdvance = sessionStore.advancePromotedThroughTurn.bind(sessionStore)
+    sessionStore.advancePromotedThroughTurn = async () => { throw new Error('simulated crash') }
+    try {
+      const failed = await new Consolidator({ sessionStore, globalStore, claimsStore, llm }).consolidateSession(s.id, { now })
+      expect(failed.status).toBe('failed')
+    } finally {
+      sessionStore.advancePromotedThroughTurn = origAdvance
+    }
+    expect(await readFile(old.memory!.filePath, 'utf8')).toBe(oldRaw)
+
+    const ok = await new Consolidator({ sessionStore, globalStore, claimsStore, llm }).consolidateSession(s.id, { now })
+    expect(ok.status).toBe('completed')
+    expect(ok.revisitedIds).toEqual([old.memory!.id])
+    const after = await readFile(old.memory!.filePath, 'utf8')
+    expect(after).toContain(`## 后来再看 · `)
+    expect(after).toContain('[[ns-20261209-rv0001-page]]')
+
+    // Unknown id is refused when it is the only one.
+    const bad = { memories: [], revisits: [{ memoryId: 'verbatim-20990101-zzzz-编造', text: '不存在。' }], portraitUpdate: { changed: false } }
+    await sessionStore.appendTurn(s.id, { turnId: 'turn-2', turn: 2, userText: '嗯。', assistantText: '嗯。' })
+    const badRep = await new Consolidator({
+      sessionStore, globalStore, claimsStore,
+      llm: { async completeText() { return { provider: 'm', model: 'm', text: JSON.stringify(bad) } } },
+    }).consolidateSession(s.id, { now })
+    expect(badRep.revisitedIds).toEqual([])
+    expect(badRep.hardGateRejections.some((r) => r.includes('not among the memories shown'))).toBe(true)
+
+    // A work session's Step 3 prompt never lists companion memories.
+    const w = await sessionStore.createSession({ title: '干活', projectSlug: 'demo-project', preset: 'engineering', date: now, shortId: 'rv0002' })
+    await sessionStore.appendTurn(w.id, { turnId: 'turn-1', turn: 1, userText: '下雨也要把测试跑完。', assistantText: '好。' })
+    const seen: ConsolidationLlmRequest[] = []
+    await new Consolidator({
+      sessionStore, globalStore, claimsStore,
+      llm: {
+        async completeText(req) {
+          seen.push(req)
+          if (req.step === 'claims') return { provider: 'm', model: 'm', text: '{"claimUpdates":[]}' }
+          if (req.step === 'horizon') return { provider: 'm', model: 'm', text: '{"decision":"no_change","reason":"无"}' }
+          return { provider: 'm', model: 'm', text: '{"memories":[],"portraitUpdate":{"changed":false}}' }
+        },
+      },
+    }).consolidateSession(w.id, { now })
+    expect(seen.find((r) => r.step === 'memories')!.user).not.toContain(old.memory!.id)
   })
 })
