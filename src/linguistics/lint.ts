@@ -55,7 +55,7 @@ export function countVisibleChars(text: string): number {
  * Over their length limit the rewrite is refused (the previous version stays),
  * so the sum of limits can never silently push a block out of the snapshot.
  */
-const LENGTH_ENFORCED_TARGETS: ReadonlySet<string> = new Set(['horizon', 'portrait', 'climate'])
+const LENGTH_ENFORCED_TARGETS: ReadonlySet<string> = new Set(['horizon', 'portrait', 'climate', 'us'])
 
 /**
  * Deterministically inspect arbitrary text for any Sealed/ path marker,

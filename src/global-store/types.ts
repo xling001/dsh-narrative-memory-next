@@ -18,7 +18,7 @@ export type MemoryBinding = (typeof MEMORY_BINDINGS)[number]
 export const MEMORY_LIFECYCLE_STATUSES = ['active', 'cold', 'digested'] as const
 export type MemoryLifecycleStatus = (typeof MEMORY_LIFECYCLE_STATUSES)[number]
 
-export const JOURNAL_TARGETS = ['horizon', 'portrait', 'climate'] as const
+export const JOURNAL_TARGETS = ['horizon', 'portrait', 'climate', 'us'] as const
 export type JournalTarget = (typeof JOURNAL_TARGETS)[number]
 
 export const EDITOR_ACTORS = ['model', 'human'] as const
@@ -61,6 +61,25 @@ export interface AuditJournalEntry {
   readonly reason?: string
   /** Optional filename inside `Global/_history/` for full-file snapshot restore (Phase 2.10). */
   readonly historyFile?: string
+}
+
+/** 「我们」 page (`Us.md`): `standing` is human-only, `season` (近况) is model-updatable. */
+export interface UsDoc {
+  readonly standing: string
+  readonly season: string
+  readonly body: string
+  readonly lastEditedBy: EditorActor
+  readonly updatedAt: string
+  readonly raw: string
+}
+
+/** Raw bytes of the standing global documents, captured before a Stage B commit. */
+export interface GlobalDocsSnapshot {
+  readonly horizonRaw: string | null
+  readonly portraitRaw: string | null
+  readonly journalRaw: string | null
+  /** Optional so snapshots taken by older callers still restore cleanly. */
+  readonly usRaw?: string | null
 }
 
 export interface GlobalMemoryRecord {

@@ -37,12 +37,13 @@ const sessionStore = new SessionStore(paths)
 const globalStore = new GlobalStore(paths)
 const claimsStore = new ClaimsStore(paths)
 
-const [sessions, allClaims, horizon, portrait, memories] = await Promise.all([
+const [sessions, allClaims, horizon, portrait, memories, us] = await Promise.all([
   sessionStore.listSessions(),
   claimsStore.listClaims({ includeSuperseded: true, includeCold: true }),
   globalStore.readHorizon(),
   globalStore.readPortrait(),
   globalStore.listMemories({ includeCold: true, includeDigested: true }),
+  globalStore.readUs(),
 ])
 
 const exists = async (p) => {
@@ -79,6 +80,16 @@ for (const [target, text] of standingDocs) {
   if (max !== undefined && chars > max) {
     findings.overLimitStandingDocs.push({ target, chars, max, tokens: estimateTokens(text) })
   }
+}
+// The 「我们」 base is written by a human, so it is never refused — only flagged here.
+const US_BASE_SOFT_MAX = 200
+if (us !== null && countVisibleChars(us.standing) > US_BASE_SOFT_MAX) {
+  findings.overLimitStandingDocs.push({
+    target: 'us 底盘（建议）',
+    chars: countVisibleChars(us.standing),
+    max: US_BASE_SOFT_MAX,
+    tokens: estimateTokens(us.standing),
+  })
 }
 
 for (const legacy of [

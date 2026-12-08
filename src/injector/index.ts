@@ -48,10 +48,11 @@ export const PAGE_STALE_REMINDER_TURNS = 6
 
 /**
  * P1-1「会话优先，一支笔」budget trimming priority (keep first -> drop first):
- * writingFloor (never trim) > sessionPage (now+open) > climate > pinned (<=3 & <=300 tok) > horizon (trimmable!) > portrait
+ * writingFloor (never trim) > us (「我们」) > sessionPage (now+open) > climate > pinned (<=3 & <=300 tok) > horizon (trimmable!) > portrait
  */
 export const TRIMMING_PRIORITY_ORDER = [
   'writingFloor',
+  'us',
   'sessionPage',
   'climate',
   'pinned',
@@ -64,6 +65,7 @@ export const TRIMMING_PRIORITY_ORDER = [
  */
 export const PHYSICAL_ASSEMBLY_ORDER = [
   'writingFloor',
+  'us',
   'pinned',
   'horizon',
   'climate',
@@ -76,6 +78,7 @@ export type LeakSourceSection = InjectionSectionId | 'recallPayload'
 
 const STATIC_PREFIX_SECTIONS = new Set<InjectionSectionId>([
   'writingFloor',
+  'us',
   'pinned',
   'horizon',
   'climate',
@@ -106,6 +109,8 @@ export interface LitGraphNodeInput {
 
 export interface StandingInjectionInput {
   readonly writingFloor?: WritingFloorContract
+  /** 「我们」: the human base, plus the 近况 lines on companion sessions only (R3). */
+  readonly us?: { readonly standing: string; readonly season?: string }
   /** Limited curated atmosphere anchors (hard-capped at <=3 items and <=300 tokens, P1-1). */
   readonly pinned?: readonly PinnedAnchorInput[]
   readonly horizon?: string
@@ -217,6 +222,13 @@ function renderHorizonBlock(horizon: string | undefined): string {
     .trim()
   if (cleaned.length === 0) return ''
   return `【全局视界 · L3】\n${cleaned}`
+}
+
+function renderUsBlock(us: StandingInjectionInput['us']): string {
+  if (us === undefined) return ''
+  const parts = [us.standing.trim(), (us.season ?? '').trim()].filter((p) => p.length > 0)
+  if (parts.length === 0) return ''
+  return `【我们】\n${parts.join('\n')}`
 }
 
 function renderClimateBlock(
@@ -421,6 +433,7 @@ export function assembleStandingPrompt(input: StandingInjectionInput): StandingI
     sealedSnippets,
     input.preset ?? 'general',
   )
+  const usText = renderUsBlock(input.us)
   const horizonText = renderHorizonBlock(input.horizon)
   const climateText = renderClimateBlock(input.climate, input.userReferenceLabel)
   const portraitRendered = renderPortraitBlock(
@@ -432,6 +445,7 @@ export function assembleStandingPrompt(input: StandingInjectionInput): StandingI
 
   // Hard Sealed zero-leak check across every section BEFORE budgeting
   assertNoSealedLeak('writingFloor', writingFloorText, sealedSnippets)
+  assertNoSealedLeak('us', usText, sealedSnippets)
   assertNoSealedLeak('pinned', pinnedRendered.text, sealedSnippets)
   assertNoSealedLeak('horizon', horizonText, sealedSnippets)
   assertNoSealedLeak('climate', climateText, sealedSnippets)
@@ -440,6 +454,7 @@ export function assembleStandingPrompt(input: StandingInjectionInput): StandingI
 
   const candidateTexts: Record<InjectionSectionId, string> = {
     writingFloor: writingFloorText,
+    us: usText,
     sessionPage: sessionPageText,
     climate: climateText,
     pinned: pinnedRendered.text,

@@ -305,7 +305,12 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
       input.projectSlug !== undefined && input.projectSlug !== 'unknown'
         ? input.projectSlug
         : undefined
-    const [horizon, portrait, climate, page, pinnedRecords, narrativeStyle] = await Promise.all([
+    // R3: make sure the 「我们」 page exists (wx, never overwrites) so it can be edited in Obsidian.
+    const styleForLabel = await globalStore.readNarrativeStyle()
+    await globalStore
+      .ensureUsPage(config.userReferenceLabel ?? styleForLabel.userReferenceLabel)
+      .catch(() => false)
+    const [horizon, portrait, climate, page, pinnedRecords, narrativeStyle, us] = await Promise.all([
       globalStore.readHorizon(),
       globalStore.readPortrait(),
       validProject !== undefined
@@ -316,6 +321,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         : Promise.resolve(null),
       globalStore.listPinnedMemories(3, visibleTracksForPreset(input.preset)),
       globalStore.readNarrativeStyle(),
+      globalStore.readUs(),
     ])
 
     const pinned: PinnedAnchorInput[] = pinnedRecords.map((m) => ({
@@ -329,6 +335,15 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
 
     const snap = snapshotManager.getSnapshot(resolvedId, {
       writingFloor: narrativeStyle.writingFloor,
+      // R3: the base goes into every session; the 近况 lines only into companion sessions.
+      ...(us === null
+        ? {}
+        : {
+            us: {
+              standing: us.standing,
+              ...(trackForPreset(input.preset) === 'companion' ? { season: us.season } : {}),
+            },
+          }),
       ...(pinned.length === 0 ? {} : { pinned }),
       ...(horizon?.body === undefined ? {} : { horizon: horizon.body }),
       // R2: the Portrait describes work posture and is injected on the work track only.

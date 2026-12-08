@@ -13,6 +13,7 @@ export const VAULT_README_CONTENT = `# NarrativeVault — 叙事记忆库
 文件按需生成：下面列的文件，第一次用到时才会出现。
 
 ## 目录
+- \`Us.md\`：「我们」。上半「我们」是底盘，只有人能改；下半「近况」由模型在陪伴会话里更新。底盘每场都会带上，近况只在陪伴会话里带上。
 - \`Sessions/<年-月>/<会话>/\`：每场会话一个目录。\`*-page.md\` 是此刻页；\`scenes/\` 是第一现场；\`meta.json\`、\`turns.jsonl\`、\`chapters.jsonl\` 给程序读。
 - \`Projects/<项目>/climate-<项目>.md\`：项目气候。
 - \`Global/Work/\`、\`Global/Companion/\`：跨会话手记，工作轨与陪伴轨分开放；文件名前缀是类型（note / verbatim / habit / motif …）。

@@ -32,7 +32,7 @@ export const MEMORY_KINDS = [
 ] as const
 
 export type MemoryKind = (typeof MEMORY_KINDS)[number]
-export type GlobalHistoryTarget = 'horizon' | 'portrait'
+export type GlobalHistoryTarget = 'horizon' | 'portrait' | 'us'
 
 /**
  * Memory tracks (R1): the first directory level under `Global/` is the track,
@@ -124,6 +124,8 @@ export interface ParsedSessionId {
 export interface VaultPaths {
   readonly root: string
   vaultReadmeFile(): string
+  /** `Us.md` at the vault root: the 「我们」 page (human base + model's recent lines). */
+  usFile(): string
   sessionsRoot(): string
   hostSessionMapFile(): string
   sessionMonthDir(monthBucket: string): string
@@ -351,6 +353,7 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
   }
 
   const vaultReadmeFile = (): string => join(root, 'README.md')
+  const usFile = (): string => join(root, 'Us.md')
   const sessionsRoot = (): string => join(root, SESSIONS_DIR_NAME)
   const hostSessionMapFile = (): string => join(sessionsRoot(), 'host-session-map.json')
   const sessionMonthDir = (monthBucket: string): string =>
@@ -478,6 +481,7 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
   return {
     root,
     vaultReadmeFile,
+    usFile,
     sessionsRoot,
     hostSessionMapFile,
     sessionMonthDir,

@@ -78,6 +78,12 @@ export interface Step3MemoriesOutput {
     readonly body?: string
     readonly reason?: string
   }
+  /** R3: 「我们」 近况 (companion track only). */
+  readonly usUpdate?: {
+    readonly changed: boolean
+    readonly body?: string
+    readonly reason?: string
+  }
 }
 
 export type ConsolidationStatus =
@@ -110,6 +116,7 @@ export interface ConsolidationReport {
   readonly memoriesRejected: readonly string[]
   readonly motifDigestedIds: readonly string[]
   readonly portraitUpdated: boolean
+  readonly usUpdated: boolean
   readonly llmCallsCount: number
   readonly warnings: readonly string[]
   readonly hardGateRejections: readonly string[]

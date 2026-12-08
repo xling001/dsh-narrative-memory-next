@@ -639,4 +639,30 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     const workPinned = await globalStore.listPinnedMemories(3, visibleTracksForPreset('legal'))
     expect(workPinned.map((m) => m.id)).toEqual([work.memory!.id])
   })
+  it('R3: 「我们」 page — default base is created once, model only rewrites 近况, human edits survive, over-limit is refused', async () => {
+    expect(await globalStore.ensureUsPage('阿苓')).toBe(true)
+    expect(await globalStore.ensureUsPage('阿苓')).toBe(false)
+    const fresh = await globalStore.readUs()
+    expect(fresh?.standing).toContain('阿苓是和我一起做事')
+    expect(fresh?.season).toBe('')
+
+    // Human edits the base in Obsidian.
+    const usPath = createVaultPaths(join(tempDir, 'NarrativeVault')).usFile()
+    const raw = await readFile(usPath, 'utf8')
+    await writeFile(usPath, raw.replace('阿苓是和我一起做事、也一起说话的人。', '阿苓是我的恋人。'), 'utf8')
+
+    const written = await globalStore.writeUsSeason({ season: '阿苓这几天，说话总在半句停下来，我就不催。', actor: 'model' })
+    expect(written.standing).toContain('阿苓是我的恋人。')
+    expect(written.season).toBe('阿苓这几天，说话总在半句停下来，我就不催。')
+
+    await globalStore.writeUsSeason({ season: '阿苓今天，提到想换本书看，语气是轻的。', actor: 'model' })
+    expect(await globalStore.listHistorySnapshots('us')).toHaveLength(1)
+    const journal = await globalStore.listJournal({ target: 'us' })
+    expect(journal.length).toBe(2)
+
+    await expect(
+      globalStore.writeUsSeason({ season: '她今天，'.repeat(40), actor: 'model' }),
+    ).rejects.toThrow(/LENGTH_OVER_LIMIT/)
+    expect((await globalStore.readUs())?.season).toBe('阿苓今天，提到想换本书看，语气是轻的。')
+  })
 })

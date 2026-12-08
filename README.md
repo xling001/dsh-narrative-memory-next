@@ -86,6 +86,7 @@
 ```text
 <your-vault-path>/NarrativeVault/
 ├── README.md
+├── Us.md                                       # 「我们」：底盘（人写）+ 近况（陪伴会话里模型写）
 ├── Sessions/
 │   ├── host-session-map.json                    # 宿主会话 ID <-> ns-YYYYMMDD-shortId 映射
 │   └── 2026-12/

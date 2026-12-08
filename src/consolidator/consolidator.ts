@@ -193,6 +193,7 @@ export class Consolidator {
       memoriesRejected: [],
       motifDigestedIds: [],
       portraitUpdated: false,
+      usUpdated: false,
       llmCallsCount: 0,
       warnings: [],
       hardGateRejections: [],
@@ -241,6 +242,7 @@ export class Consolidator {
         existingMemories,
         allSessions,
         narrativeStyle,
+        currentUs,
       ] = await Promise.all([
         this.sessionStore.listTurns(sessionId),
         this.sessionStore.listScenes(sessionId),
@@ -250,6 +252,7 @@ export class Consolidator {
         this.globalStore.listMemories({ includeCold: false, includeDigested: false }),
         this.sessionStore.listSessions(),
         this.globalStore.readNarrativeStyle(),
+        this.globalStore.readUs(),
       ])
 
       // Phase 2.10 Bug B6 fix: Filter expired 14-day Portrait lines BEFORE feeding Step 3
@@ -395,6 +398,7 @@ export class Consolidator {
         currentPortrait: isWorkTrack ? currentPortrait : null,
         existingMemories: dynamicExistingMemories,
         narrativeStyle,
+        currentUs,
       })
       llmCallsCount += 1
       const step3Raw = await this.llm.completeText(
@@ -495,6 +499,26 @@ export class Consolidator {
       const memoriesRejected: string[] = []
       const motifDigestedIds: string[] = []
       let portraitUpdated = false
+      let usUpdated = false
+
+      // R3: pre-lint the 「我们」 近况 (companion track only) before any disk mutation.
+      let validatedUsSeason: string | undefined
+      if (!isWorkTrack && step3Parsed.usUpdate?.changed === true && step3Parsed.usUpdate.body !== undefined) {
+        const usText = coerceClaimText(step3Parsed.usUpdate.body as unknown, 'us.body').text.trim()
+        if (usText.length > 0) {
+          const usLint = lintNarrativeCandidate({
+            target: 'us',
+            body: usText,
+            ...(options.sealedSnippets === undefined ? {} : { sealedSnippets: options.sealedSnippets }),
+          })
+          for (const w of usLint.softWarnings) warnings.push(w.message)
+          if (!usLint.passed) {
+            for (const g of usLint.hardGates) hardGateRejections.push(`us: ${g.code}`)
+          } else {
+            validatedUsSeason = usText
+          }
+        }
+      }
 
       try {
         // B1. Commit Claims (with safe string coercion; any unexpected failure triggers atomic rollback)
@@ -722,6 +746,19 @@ export class Consolidator {
           portraitUpdated = true
         }
 
+        // B4b. Commit 「我们」 近况 (companion track only; the human base is never touched)
+        if (validatedUsSeason !== undefined) {
+          await this.globalStore.writeUsSeason({
+            season: validatedUsSeason,
+            actor: 'model',
+            ...(step3Parsed.usUpdate?.reason === undefined ? {} : { reason: step3Parsed.usUpdate.reason }),
+            userReferenceLabel: narrativeStyle.userReferenceLabel,
+            now,
+            ...(options.sealedSnippets === undefined ? {} : { sealedSnippets: options.sealedSnippets }),
+          })
+          usUpdated = true
+        }
+
         // B5. Transition session to `promoted` & advance `promotedThroughTurn` inside transactional try block!
         const latestMeta = await this.sessionStore.getSessionMeta(sessionId)
         if (latestMeta.status === 'dirty' || latestMeta.status === 'captured') {
@@ -758,7 +795,8 @@ export class Consolidator {
         horizonDecision !== 'rewrite' &&
         memoriesCreated.length === 0 &&
         claimsUpdated === 0 &&
-        !portraitUpdated
+        !portraitUpdated &&
+        !usUpdated
           ? 'no_change'
           : 'completed'
 
@@ -776,6 +814,7 @@ export class Consolidator {
         memoriesRejected,
         motifDigestedIds,
         portraitUpdated,
+        usUpdated,
         llmCallsCount,
         warnings,
         hardGateRejections,

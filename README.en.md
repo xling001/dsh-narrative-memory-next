@@ -87,6 +87,7 @@ Every path is generated exclusively through [`src/paths.ts`](./src/paths.ts):
 ```text
 <your-vault-path>/NarrativeVault/
 ├── README.md
+├── Us.md                                       # "Us": human-written base + recent lines (companion sessions)
 ├── Sessions/
 │   ├── host-session-map.json                    # Host session ID <-> ns-YYYYMMDD-shortId map
 │   └── 2026-12/

@@ -830,6 +830,7 @@ describe('M5 step-wise consolidator', () => {
               },
             ],
             portraitUpdate: { changed: true, body: '这一句不该写进工作画像。' },
+            usUpdate: { changed: true, body: '她今天，说累了也还是陪我把话说完。', reason: '新的观察' },
           }),
         }
       },
@@ -845,6 +846,7 @@ describe('M5 step-wise consolidator', () => {
     } finally {
       sessionStore.advancePromotedThroughTurn = origAdvance
     }
+    expect((await globalStore.readUs())?.season ?? '').toBe('')
     const afterCrash = await globalStore.listMemories({ includeDigested: false })
     expect(afterCrash.some((m) => m.id === oldMem.memory!.id)).toBe(true)
     expect(afterCrash.some((m) => m.title === '用 sources 别名消化')).toBe(false)
@@ -859,6 +861,9 @@ describe('M5 step-wise consolidator', () => {
     expect((await globalStore.readHorizon())?.season).toBe('工作上的本季主线。')
     expect((await globalStore.readPortrait())?.body).toBe('做事偏好先定边界再写代码。')
     expect(await claimsStore.listClaims()).toHaveLength(0)
+    expect(ok.usUpdated).toBe(true)
+    expect((await globalStore.readUs())?.season).toBe('她今天，说累了也还是陪我把话说完。')
+    expect((await globalStore.readUs())?.standing).toContain('是和我一起做事')
     const motif = (await globalStore.listMemories()).find((m) => m.title === '用 sources 别名消化')
     expect(motif?.track).toBe('companion')
     expect(motif?.filePath).toContain(join('Global', 'Companion'))

@@ -726,6 +726,7 @@ describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressu
         memoriesRejected: [],
         motifDigestedIds: [],
         portraitUpdated: false,
+      usUpdated: false,
         llmCallsCount: 0,
         warnings: [],
         hardGateRejections: [],

@@ -35,6 +35,8 @@ import {
   formatAnchoredSection,
   HORIZON_ANCHORS,
   HORIZON_DEFAULT_HEADINGS,
+  US_ANCHORS,
+  US_DEFAULT_HEADINGS,
   readAnchorSection,
   replaceAnchorSection,
 } from '../session-store/anchors.js'
@@ -58,6 +60,8 @@ import type {
   MemoryBinding,
   MemoryLifecycleStatus,
   PortraitDoc,
+  GlobalDocsSnapshot,
+  UsDoc,
 } from './types.js'
 
 function readStringArray(fm: Record<string, unknown>, key: string): string[] {
@@ -89,6 +93,23 @@ export function summarizeTextDiff(previousText: string, nextText: string): strin
   for (const r of removed.slice(0, 3)) parts.push(`- ${r.slice(0, 60)}`)
   for (const a of added.slice(0, 3)) parts.push(`+ ${a.slice(0, 60)}`)
   return parts.join('\n')
+}
+
+/** Default human base for the 「我们」 page (no personal facts; relationship and manner only). */
+export function defaultUsStanding(userReferenceLabel = '她'): string {
+  const label = userReferenceLabel.trim() || '她'
+  return [
+    `${label}是和我一起做事、也一起说话的人。我们之间不必客套：${label}累的时候，我把话说短；想深聊的时候，我慢下来陪着推敲。`,
+    `拿不准的事我直接问，不替${label}编；被纠正了我就认下，改在原处，不悄悄换掉。`,
+    '做事时我直说判断，聊天时我留着体温——是同一个我，只是换了语速。',
+  ].join('\n')
+}
+
+function renderUsBody(standing: string, season: string): string {
+  return [
+    formatAnchoredSection(US_DEFAULT_HEADINGS.standing, US_ANCHORS.standing, standing),
+    formatAnchoredSection(US_DEFAULT_HEADINGS.season, US_ANCHORS.season, season),
+  ].join('\n\n')
 }
 
 /** Obsidian wiki-link to the origin session page (`ns-<date>-<id>` → `[[ns-<date>-<id>-page]]`). */
@@ -339,11 +360,7 @@ export class GlobalStore {
   }
 
   /** Capture raw Horizon, Portrait, and journal byte-length for atomic Stage B rollback (Phase 2.10). */
-  async snapshotGlobalDocs(): Promise<{
-    horizonRaw: string | null
-    portraitRaw: string | null
-    journalRaw: string | null
-  }> {
+  async snapshotGlobalDocs(): Promise<GlobalDocsSnapshot> {
     const readOrNull = async (p: string): Promise<string | null> => {
       try {
         return await readFile(p, 'utf8')
@@ -352,20 +369,17 @@ export class GlobalStore {
         throw error
       }
     }
-    const [horizonRaw, portraitRaw, journalRaw] = await Promise.all([
+    const [horizonRaw, portraitRaw, journalRaw, usRaw] = await Promise.all([
       readOrNull(this.paths.horizonFile()),
       readOrNull(this.paths.portraitFile()),
       readOrNull(this.paths.horizonJournalFile()),
+      readOrNull(this.paths.usFile()),
     ])
-    return { horizonRaw, portraitRaw, journalRaw }
+    return { horizonRaw, portraitRaw, journalRaw, usRaw }
   }
 
   /** Atomically restore Horizon, Portrait, and journal from `snapshotGlobalDocs()` on commit crash. */
-  async restoreGlobalDocs(snap: {
-    horizonRaw: string | null
-    portraitRaw: string | null
-    journalRaw: string | null
-  }): Promise<void> {
+  async restoreGlobalDocs(snap: GlobalDocsSnapshot): Promise<void> {
     const restoreFile = async (p: string, content: string | null): Promise<void> => {
       if (content === null) {
         await unlink(p).catch(() => {
@@ -377,6 +391,7 @@ export class GlobalStore {
     }
     await restoreFile(this.paths.horizonFile(), snap.horizonRaw)
     await restoreFile(this.paths.portraitFile(), snap.portraitRaw)
+    if (snap.usRaw !== undefined) await restoreFile(this.paths.usFile(), snap.usRaw)
     if (snap.journalRaw === null) {
       await unlink(this.paths.horizonJournalFile()).catch(() => {
         /* ignore ENOENT */
@@ -741,6 +756,97 @@ export class GlobalStore {
     await ensureVaultReadme(this.paths)
     await writeFileAtomic(this.paths.horizonFile(), doc)
     return this.readHorizon()
+  }
+
+  // ── 「我们」 page (`Us.md` at the vault root, R3) ────────────────────────────
+
+  /** Create `Us.md` with the default base if it does not exist yet (never overwrites). */
+  async ensureUsPage(userReferenceLabel = '她', now: Date = new Date()): Promise<boolean> {
+    await ensureVaultReadme(this.paths)
+    const doc = serializeFrontmatterDoc(
+      { last_edited_by: 'human', updatedAt: now.toISOString() },
+      renderUsBody(defaultUsStanding(userReferenceLabel), ''),
+    )
+    try {
+      await writeFile(this.paths.usFile(), doc, { encoding: 'utf8', flag: 'wx' })
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+      throw error
+    }
+  }
+
+  async readUs(): Promise<UsDoc | null> {
+    try {
+      const raw = await readFile(this.paths.usFile(), 'utf8')
+      const parsed = parseFrontmatterDoc(raw)
+      const standing = readAnchorSection(parsed.body, US_ANCHORS.standing)
+      const season = readAnchorSection(parsed.body, US_ANCHORS.season)
+      return {
+        // A page without anchors is treated as all-human base text.
+        standing: standing ?? (season === null ? parsed.body.trim() : ''),
+        season: season ?? '',
+        body: parsed.body.trim(),
+        lastEditedBy: readFrontmatterString(parsed.frontmatter, 'last_edited_by', 'human') as EditorActor,
+        updatedAt: readFrontmatterString(parsed.frontmatter, 'updatedAt'),
+        raw,
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  /**
+   * Overwrite only the `season` (近况) anchor. The human base is read from disk
+   * and written back untouched, so hand edits in Obsidian always survive.
+   */
+  async writeUsSeason(input: {
+    season: string
+    actor: EditorActor
+    reason?: string
+    now?: Date
+    userReferenceLabel?: string
+    sealedSnippets?: readonly string[]
+  }): Promise<UsDoc> {
+    const lint = lintNarrativeCandidate({
+      target: 'us',
+      body: input.season,
+      ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
+    })
+    if (!lint.passed) {
+      const codes = lint.hardGates.map((g) => g.code).join(', ')
+      throw new Error(`Refused to write 「我们」 season due to Hard Gate (${codes})`)
+    }
+    const now = input.now ?? new Date()
+    await this.ensureUsPage(input.userReferenceLabel, now)
+    const existing = (await this.readUs())!
+    const nextSeason = input.season.trim()
+    let nextBody: string
+    try {
+      nextBody = replaceAnchorSection(existing.body, US_ANCHORS.season, nextSeason, this.paths.usFile())
+    } catch {
+      nextBody = renderUsBody(existing.standing, nextSeason)
+    }
+    const doc = serializeFrontmatterDoc(
+      { last_edited_by: input.actor, updatedAt: now.toISOString() },
+      nextBody.trim(),
+    )
+    let historyFile: string | undefined
+    if (existing.season.trim().length > 0) {
+      historyFile = basename(await this.snapshotBeforeOverwrite('us', existing.raw, input.actor, now))
+    }
+    await writeFileAtomic(this.paths.usFile(), doc)
+    await this.appendJournal({
+      target: 'us',
+      actor: input.actor,
+      previousText: existing.season,
+      nextText: nextSeason,
+      ...(input.reason === undefined ? {} : { reason: input.reason }),
+      ...(historyFile === undefined ? {} : { historyFile }),
+      now,
+    })
+    return (await this.readUs())!
   }
 
   // ── Portrait (`Global/narrative-portrait.md`) ──────────────────────────────

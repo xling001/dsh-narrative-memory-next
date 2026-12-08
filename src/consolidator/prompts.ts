@@ -8,6 +8,7 @@ import type {
   GlobalMemoryRecord,
   HorizonDoc,
   PortraitDoc,
+  UsDoc,
   VerificationChecklistItem,
 } from '../global-store/types.js'
 import { getLinguisticRule } from '../linguistics/constitution.js'
@@ -190,11 +191,15 @@ export function buildStep3MemoriesPrompt(input: {
   currentPortrait: PortraitDoc | null
   existingMemories: readonly GlobalMemoryRecord[]
   narrativeStyle?: GlobalNarrativeStyle
+  /** R3: the 「我们」 page, shown on the companion track only. */
+  currentUs?: UsDoc | null
 }): { system: string; user: string } {
   const preset: ScenePreset = input.meta.preset
   const quota = getSceneQuota(preset)
   const portraitMax = getLinguisticRule('portrait').length.maxChars ?? 300
   const isWorkTrack = quota.track === 'work'
+  const usMax = getLinguisticRule('us').length.maxChars ?? 120
+  const label = (input.narrativeStyle ?? DEFAULT_NARRATIVE_STYLE).userReferenceLabel.trim() || '她'
   const allowedKinds = (['note', 'verbatim', 'habit', 'motif', 'repressed'] as const).filter(
     (k) => quota.maxPerConsolidation[k] > 0,
   )
@@ -214,7 +219,7 @@ export function buildStep3MemoriesPrompt(input: {
     ...kindGuide,
     isWorkTrack
       ? `Portrait 写法：用可换人称的观察句，只提炼对面用户（对方）跨项目稳定的协作姿态、做法与判断顺序（不写具体项目名或履历句，不把助手自己当轮的回答动作记成用户习惯）；全文 ≤ ${String(portraitMax)} 字（超出则这次更新作废、沿用上一版），新观察放不下时先合并同类项；近期状态行可附 \`<!-- seen:YYYY-MM-DD -->\`，无变化设 changed=false。`
-      : '陪伴轨不更新工作画像 Portrait，portraitUpdate 一律 {"changed":false}。',
+      : `陪伴轨不更新工作画像 Portrait，portraitUpdate 一律 {"changed":false}。「我们」的近况（usUpdate）：只在这一场让你对${label}有了新的、具体的观察时更新；用「${label}……，」起句，后面接具体的动作或情境，一到三句，≤ ${String(usMax)} 字（超出则这次作废）；只写近来，不写定论，不写项目，不下诊断式判断；底盘由人来写，你只写近况；没有新观察就 {"changed":false}。`,
     '边界：阶段进度、版本号与短期调试状态只留会话此刻页与项目文档，不进全局记忆。',
     '字段准确对应：',
     '- verbatim（标 original 时）：必带 originTurnIds（如 ["turn-18"]）与原料中真实存在的 quote（或 toolRef）；',
@@ -223,7 +228,7 @@ export function buildStep3MemoriesPrompt(input: {
       ? ['- motif：必带 motifSources: [{"sourceId":"<存量手记id>","clause":"<降级从句>"}] 与自然流畅的完整 body；']
       : []),
     '- 允许全部留空（{"memories":[],"portraitUpdate":{"changed":false}}），有真正价值才落笔。',
-    `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"originSceneIds?":[],"quote?":"...","toolRef?":"...","evidenceIds?":[],"evidenceSessionIds?":[],"motifSources?":[{"sourceId":"...","clause":"..."}],"binding?":"session|project|detached","tinted?":false,"tones?":[]}],"portraitUpdate":{"changed":boolean,"body?":"...","reason?":"..."}}`,
+    `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"originSceneIds?":[],"quote?":"...","toolRef?":"...","evidenceIds?":[],"evidenceSessionIds?":[],"motifSources?":[{"sourceId":"...","clause":"..."}],"binding?":"session|project|detached","tinted?":false,"tones?":[]}],"portraitUpdate":{"changed":boolean,"body?":"...","reason?":"..."}${isWorkTrack ? '' : ',"usUpdate":{"changed":boolean,"body?":"...","reason?":"..."}'}}`,
   ].join('\n')
 
   const existingSummary =
@@ -238,8 +243,12 @@ export function buildStep3MemoriesPrompt(input: {
           })
           .join('\n')
 
+  const usBlock =
+    !isWorkTrack && input.currentUs != null
+      ? `【我们 · 底盘（人写的，只读）】\n${input.currentUs.standing || '（暂无）'}\n\n【我们 · 上一版近况】\n${input.currentUs.season || '（暂无）'}`
+      : ''
   const user = [
-    `【当前 Portrait】\n${input.currentPortrait?.body || '（暂无）'}`,
+    isWorkTrack ? `【当前 Portrait】\n${input.currentPortrait?.body || '（暂无）'}` : usBlock,
     `【相关与近期存量活跃手记（供 motif 消化引用 sourceId 或 habit 跨会话佐证）】\n${existingSummary}`,
     renderSessionEvidenceBlock(input.meta, input.turns, input.scenes),
   ].join('\n\n')

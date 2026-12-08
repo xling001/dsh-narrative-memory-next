@@ -40,6 +40,19 @@ export const HORIZON_ANCHORS: Readonly<Record<HorizonSectionKey, string>> = {
   season: 'narrative:horizon-season',
 }
 
+export type UsSectionKey = 'standing' | 'season'
+
+/** 「我们」 page anchors: `standing` is human-only; `season` is model-updatable on the companion track. */
+export const US_ANCHORS: Readonly<Record<UsSectionKey, string>> = {
+  standing: 'narrative:us-standing',
+  season: 'narrative:us-season',
+}
+
+export const US_DEFAULT_HEADINGS: Readonly<Record<UsSectionKey, string>> = {
+  standing: '## 我们',
+  season: '## 近况',
+}
+
 export const HORIZON_DEFAULT_HEADINGS: Readonly<Record<HorizonSectionKey, string>> = {
   standing: '## 常驻底盘',
   season: '## 本季主线',

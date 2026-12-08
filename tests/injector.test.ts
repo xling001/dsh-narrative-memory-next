@@ -46,6 +46,7 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
   it('enforces P1-1 session-first trimming priority, Static -> Dynamic physical order, Portrait TTL strip, facts pointer, and framing', () => {
     expect(TRIMMING_PRIORITY_ORDER).toEqual([
       'writingFloor',
+      'us',
       'sessionPage',
       'climate',
       'pinned',
@@ -54,6 +55,7 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
     ])
     expect(PHYSICAL_ASSEMBLY_ORDER).toEqual([
       'writingFloor',
+      'us',
       'pinned',
       'horizon',
       'climate',
@@ -327,11 +329,12 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
     expect(pinnedGuard.text).toContain('精炼锚点')
     expect(pinnedGuard.text).not.toContain('工程禁梦')
   })
-  it('R1: with Horizon, Portrait, climate and page all at their length limits, no block is dropped', () => {
+  it('R1/R3: with 「我们」 base (200 chars), Horizon, Portrait, climate and page all at their limits, no block is dropped on a work session', () => {
     const fill = (n: number): string => '在'.repeat(n)
     const climateMax = getLinguisticRule('climate').length.maxChars ?? 0
     const result = assembleStandingPrompt({
       writingFloor: DEFAULT_WRITING_FLOOR_CONTRACT,
+      us: { standing: fill(200) },
       horizon: `我正在${fill((getLinguisticRule('horizon').length.maxChars ?? 0) - 3)}`,
       portrait: fill(getLinguisticRule('portrait').length.maxChars ?? 0),
       climate: {
@@ -345,5 +348,17 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
     expect(result.budgetTokens).toBe(DEFAULT_STANDING_BUDGET_TOKENS)
     expect(result.omittedSections).toEqual([])
     expect(result.totalTokens).toBeLessThanOrEqual(DEFAULT_STANDING_BUDGET_TOKENS)
+  })
+  it('R3: 「我们」 sits right after the writing floor and is kept before the session page under a tight budget', () => {
+    const r = assembleStandingPrompt({
+      us: { standing: '她累的时候，我把话说短。', season: '她这几天，说话总在半句停下来。' },
+      horizon: sampleHorizon,
+      sessionPage: samplePage,
+      preset: 'companion',
+    })
+    expect(r.includedSections.slice(0, 2)).toEqual(['writingFloor', 'us'])
+    expect(r.text).toContain('【我们】')
+    expect(r.text.indexOf('【我们】')).toBeLessThan(r.text.indexOf('她这几天') + 1)
+    expect(r.staticPrefix).toContain('【我们】')
   })
 })
