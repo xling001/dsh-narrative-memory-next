@@ -13,7 +13,7 @@
     - id: narrative-memory
       name: dsh-narrative-memory
       config:
-        vaultPath: "/workspace/path_literals/w_4c2e8e3683bad3da78ac78637ae3209c"
+        vaultPath: "<你的记忆库所在文件夹>"
         companionWorkspaces:
           - dshCompanion
         turnsRetentionDays: 30
