@@ -435,6 +435,12 @@ export class Consolidator {
       const originVerifier = await this.sessionStore.buildOriginVerifier([...referencedSessions])
       const claimsSnapshot = await this.claimsStore.snapshotRaw()
       const globalDocsSnapshot = await this.globalStore.snapshotGlobalDocs()
+      // Session meta + _history state are part of the transaction too: B5 advances
+      // status/cursor in meta.json, and each standing-doc rewrite drops a history
+      // snapshot. A failed Stage B must revert both, not only the global docs.
+      const sessionMetaBefore = await this.sessionStore.getSessionMeta(sessionId)
+      const historyBefore = new Set(await this.globalStore.listHistorySnapshots())
+      let promotedThroughTurnFinal = sessionMetaBefore.promotedThroughTurn
       const createdMemoryPaths: string[] = []
       const revisitRollback: { filePath: string; raw: string }[] = []
       const revisitedIds: string[] = []
@@ -820,12 +826,22 @@ export class Consolidator {
           await this.sessionStore.transitionStatus(sessionId, 'promoted', now)
         }
         await this.sessionStore.advancePromotedThroughTurn(sessionId, maxTurnSeen, now)
+        // Read back inside the transaction: if this fails, the catch below rolls
+        // everything back (including B5's meta changes) instead of reporting a
+        // false failure after a real commit.
+        promotedThroughTurnFinal = (await this.sessionStore.getSessionMeta(sessionId)).promotedThroughTurn
       } catch (commitError) {
         // Phase 2.10 Full Atomic Rollback: claims + Horizon/Portrait/journal + digested sources + new memories!
         await this.claimsStore.restoreRaw(claimsSnapshot).catch(() => {
           /* best-effort rollback */
         })
         await this.globalStore.restoreGlobalDocs(globalDocsSnapshot).catch(() => {
+          /* best-effort rollback */
+        })
+        await this.sessionStore.restoreMetaSnapshot(sessionMetaBefore).catch(() => {
+          /* best-effort rollback */
+        })
+        await this.globalStore.discardHistorySnapshotsCreatedSince(historyBefore).catch(() => {
           /* best-effort rollback */
         })
         await this.globalStore.revertDigestedMemories(digestedIdsToRevert, now).catch(() => {
@@ -844,8 +860,6 @@ export class Consolidator {
         throw commitError
       }
 
-      const updatedMeta = await this.sessionStore.getSessionMeta(sessionId)
-
       this.consecutiveFailures = 0
 
       const overallStatus =
@@ -862,7 +876,7 @@ export class Consolidator {
         status: overallStatus,
         promptVersion: PROMPT_VERSION,
         sessionId,
-        promotedThroughTurn: updatedMeta.promotedThroughTurn,
+        promotedThroughTurn: promotedThroughTurnFinal,
         horizonDecision,
         claimsChecked: checklist.length,
         claimsUpdated,

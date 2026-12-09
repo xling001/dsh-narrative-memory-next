@@ -82,7 +82,7 @@ export interface DshBridgeConfig {
   readonly turnsRetentionDays?: number
   /** R3.2: raw DSH preset ids that always mean companion (e.g. your own companion preset). */
   readonly companionPresets?: readonly string[]
-  /** R3.2: workspaces whose sessions count as companion unless the preset is engineering / legal. */
+  /** R3.4: workspaces whose sessions count as companion whatever preset they use. */
   readonly companionWorkspaces?: readonly string[]
 }
 
@@ -384,6 +384,13 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
       now: new Date(),
     })
     syncSnapshotTexts.set(resolvedId, snap.text)
+    if (snap.refreshed && snap.result.omittedSections.length > 0) {
+      ctx.logger?.warn(
+        'dsh-narrative-memory: standing snapshot for %s omitted sections over budget: %s',
+        resolvedId,
+        snap.result.omittedSections.join(','),
+      )
+    }
     return snap.text
   }
 

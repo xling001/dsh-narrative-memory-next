@@ -34,7 +34,11 @@ import type { ScenePreset, WritingFloorContract } from '../linguistics/types.js'
 import type { MemoryKind } from '../paths.js'
 import type { ProjectClimateSections, SessionPageSections } from '../session-store/types.js'
 
-export const DEFAULT_STANDING_BUDGET_TOKENS = 1500
+// Budget must cover every block at its constitution limit (page now 400 +
+// open 240 included): measured ~1,954 tokens with all blocks filled on a
+// work session. At 1,500 the all-or-nothing selection silently dropped
+// Horizon and Portrait at full limits (caught by the at-limits test).
+export const DEFAULT_STANDING_BUDGET_TOKENS = 2000
 export const DEFAULT_LIGHT_RECALL_BUDGET_TOKENS = 300
 export const DEFAULT_TOOL_RECALL_BUDGET_TOKENS = 900
 export const MAX_PINNED_ITEMS = 3
@@ -416,7 +420,7 @@ function assertNoSealedLeak(
 }
 
 /**
- * Assemble the 1,500-token standing opening prompt snapshot.
+ * Assemble the 2,000-token standing opening prompt snapshot.
  */
 export function assembleStandingPrompt(input: StandingInjectionInput): StandingInjectionResult {
   const budgetTokens = input.budgetTokens ?? DEFAULT_STANDING_BUDGET_TOKENS

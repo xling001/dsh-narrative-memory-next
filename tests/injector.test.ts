@@ -342,7 +342,10 @@ describe('1,200-token standing snapshot (session-first + pinned) & 900-token bor
         rhythm: fill(Math.floor(climateMax / 3)),
         tone: fill(Math.floor(climateMax / 3)),
       },
-      sessionPage: { now: `我正在${fill(220)}`, open: `还没${fill(150)}` },
+      sessionPage: {
+        now: `我正在${fill((getLinguisticRule('page.now').length.maxChars ?? 0) - 3)}`,
+        open: `还没${fill((getLinguisticRule('page.open').length.maxChars ?? 0) - 2)}`,
+      },
       preset: 'engineering',
     })
     expect(result.budgetTokens).toBe(DEFAULT_STANDING_BUDGET_TOKENS)

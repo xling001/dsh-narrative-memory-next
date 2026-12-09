@@ -976,6 +976,9 @@ describe('M5 step-wise consolidator', () => {
       return m
     }
     const promoted = await mk('rt0001')
+    // Truly consolidated (cursor covers the only turn) before marking promoted:
+    // a bare status flip with the cursor at 0 must never be pruned.
+    await sessionStore.advancePromotedThroughTurn(promoted.id, 1, day0)
     await sessionStore.transitionStatus(promoted.id, 'promoted', day0)
     const pending = await mk('rt0002') // still dirty: raw material not consolidated yet
     const archived = await mk('rt0003')

@@ -689,6 +689,9 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     })
     const after = await readFile(res.memory!.filePath, 'utf8')
     const afterBody = after.slice(after.indexOf('---', 3) + 3).trim()
+    // Byte-level append: the whole previous file must be an untouched prefix,
+    // not merely the body (re-serialization would rewrite frontmatter too).
+    expect(after.startsWith(before)).toBe(true)
     expect(afterBody.startsWith(beforeBody)).toBe(true)
     expect(afterBody).toContain('## 后来再看 · 2026-12-09 · 来自 [[ns-20261209-new002-page]]')
     expect(out.previousRaw).toBe(before)

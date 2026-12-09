@@ -23,7 +23,7 @@ import {
 } from '../injector/index.js'
 import { detectSealedLeak } from '../linguistics/lint.js'
 import type { ScenePreset } from '../linguistics/types.js'
-import { visibleTracksForPreset } from '../paths.js'
+import { trackForPreset, visibleTracksForPreset } from '../paths.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import type { LiveTurnCandidate } from '../session-store/types.js'
 import { isCanonicalNsSessionId } from './host-session-map.js'
@@ -287,6 +287,11 @@ export function createNarrativeToolHandlers(deps: {
   onPostConsolidate?: (sessionId: string, promotedThroughTurn: number) => Promise<void>
 }): NarrativeToolHandlers {
   const lastPageUpdateTurn = new Map<string, number>()
+  // Rate-limited page updates are buffered (latest field wins) and flushed on the
+  // next call after the window passes — never silently dropped. In-memory only:
+  // a process restart loses a buffered update, which the deferred reply does not hide.
+  type PendingPageUpdate = { now?: string; facts?: string; open?: string; chapter?: PageUpdateChapterArg }
+  const pendingPageUpdates = new Map<string, PendingPageUpdate>()
 
   return {
     async narrative_capture(ctx, args) {
@@ -323,78 +328,109 @@ export function createNarrativeToolHandlers(deps: {
     },
 
     async narrative_page_update(ctx, args) {
+      const applyPageUpdate = async (
+        update: PendingPageUpdate,
+      ): Promise<{ chapterAppended: boolean; chapterDroppedReason?: string }> => {
+        // Validate optional chapter; invalid chapter is dropped without blocking the page write
+        let validChapter: PageUpdateChapterArg | undefined
+        let chapterDroppedReason: string | undefined
+        if (update.chapter !== undefined) {
+          const span = update.chapter.toTurn - update.chapter.fromTurn
+          const titleTrimmed = update.chapter.title.trim()
+          const pivotTrimmed = update.chapter.pivot.trim()
+          if (
+            !Number.isInteger(update.chapter.fromTurn) ||
+            !Number.isInteger(update.chapter.toTurn) ||
+            update.chapter.fromTurn < 0 ||
+            span < 0 ||
+            span > MAX_CHAPTER_TURN_SPAN
+          ) {
+            chapterDroppedReason = `章节跨度不合法（须 0 <= fromTurn <= toTurn 且 <= ${String(MAX_CHAPTER_TURN_SPAN)} 轮），已丢弃章节行`
+          } else if (
+            titleTrimmed.length === 0 ||
+            pivotTrimmed.length === 0 ||
+            titleTrimmed.length > MAX_CHAPTER_FIELD_CHARS ||
+            pivotTrimmed.length > MAX_CHAPTER_FIELD_CHARS
+          ) {
+            chapterDroppedReason = `章节标题或转折超过 ${String(MAX_CHAPTER_FIELD_CHARS)} 字或为空，已丢弃章节行`
+          } else {
+            validChapter = update.chapter
+          }
+        }
+
+        const patch: Partial<{ now: string; facts: string; open: string }> = {}
+        if (update.now !== undefined) patch.now = redactSecrets(update.now)
+        if (update.facts !== undefined) patch.facts = redactSecrets(update.facts)
+        if (update.open !== undefined) patch.open = redactSecrets(update.open)
+
+        if (Object.keys(patch).length > 0) {
+          await deps.sessionStore.updatePage(ctx.sessionId, patch, {
+            turn: ctx.turn,
+            ...(ctx.sealedSnippets === undefined ? {} : { sealedSnippets: ctx.sealedSnippets }),
+          })
+        }
+
+        let chapterAppended = false
+        if (validChapter !== undefined) {
+          const safeTitle = redactSecrets(validChapter.title)
+          const safePivot = redactSecrets(validChapter.pivot)
+          const titleLeak = detectSealedLeak(safeTitle, ctx.sealedSnippets)
+          const pivotLeak = detectSealedLeak(safePivot, ctx.sealedSnippets)
+          if (titleLeak !== null || pivotLeak !== null) {
+            throw new SealedLeakError('sessionPage', titleLeak ?? pivotLeak ?? 'Sealed leak in chapter')
+          }
+          await deps.sessionStore.appendChapter(ctx.sessionId, {
+            fromTurn: validChapter.fromTurn,
+            toTurn: validChapter.toTurn,
+            title: safeTitle,
+            pivot: safePivot,
+            ...(validChapter.claimIds === undefined ? {} : { claimIds: validChapter.claimIds }),
+          })
+          chapterAppended = true
+        }
+
+        lastPageUpdateTurn.set(ctx.sessionId, ctx.turn)
+        if (Object.keys(patch).length > 0 && deps.onPageUpdated !== undefined) {
+          await deps.onPageUpdated(ctx.sessionId, ctx.turn)
+        }
+
+        return {
+          chapterAppended,
+          ...(chapterDroppedReason === undefined ? {} : { chapterDroppedReason }),
+        }
+      }
+
       const lastTurn = lastPageUpdateTurn.get(ctx.sessionId)
       if (lastTurn !== undefined && ctx.turn - lastTurn < PAGE_UPDATE_MIN_TURN_INTERVAL) {
+        const merged: PendingPageUpdate = { ...(pendingPageUpdates.get(ctx.sessionId) ?? {}) }
+        if (args.now !== undefined) merged.now = args.now
+        if (args.facts !== undefined) merged.facts = args.facts
+        if (args.open !== undefined) merged.open = args.open
+        if (args.chapter !== undefined) merged.chapter = args.chapter
+        pendingPageUpdates.set(ctx.sessionId, merged)
         return {
           ok: true,
           deferred: true,
           chapterAppended: false,
-          message: `已记下，距上次更新不足 ${String(PAGE_UPDATE_MIN_TURN_INTERVAL)} 轮，稍后合并`,
+          message: `已暂存待合并：距上次更新不足 ${String(PAGE_UPDATE_MIN_TURN_INTERVAL)} 轮，本次内容尚未写入工作页，将在后续调用时合并落盘`,
         }
       }
 
-      // Validate optional chapter; invalid chapter is dropped without blocking the page write
-      let validChapter: PageUpdateChapterArg | undefined
-      let chapterDroppedReason: string | undefined
-      if (args.chapter !== undefined) {
-        const span = args.chapter.toTurn - args.chapter.fromTurn
-        const titleTrimmed = args.chapter.title.trim()
-        const pivotTrimmed = args.chapter.pivot.trim()
-        if (
-          !Number.isInteger(args.chapter.fromTurn) ||
-          !Number.isInteger(args.chapter.toTurn) ||
-          args.chapter.fromTurn < 0 ||
-          span < 0 ||
-          span > MAX_CHAPTER_TURN_SPAN
-        ) {
-          chapterDroppedReason = `章节跨度不合法（须 0 <= fromTurn <= toTurn 且 <= ${String(MAX_CHAPTER_TURN_SPAN)} 轮），已丢弃章节行`
-        } else if (
-          titleTrimmed.length === 0 ||
-          pivotTrimmed.length === 0 ||
-          titleTrimmed.length > MAX_CHAPTER_FIELD_CHARS ||
-          pivotTrimmed.length > MAX_CHAPTER_FIELD_CHARS
-        ) {
-          chapterDroppedReason = `章节标题或转折超过 ${String(MAX_CHAPTER_FIELD_CHARS)} 字或为空，已丢弃章节行`
-        } else {
-          validChapter = args.chapter
-        }
+      // Window passed: merge any buffered update with this call into one write
+      // (current fields win), so buffered content is never lost or left a step behind.
+      const pending = pendingPageUpdates.get(ctx.sessionId)
+      let effectiveArgs: PendingPageUpdate = args
+      if (pending !== undefined) {
+        pendingPageUpdates.delete(ctx.sessionId)
+        const merged: PendingPageUpdate = { ...pending }
+        if (args.now !== undefined) merged.now = args.now
+        if (args.facts !== undefined) merged.facts = args.facts
+        if (args.open !== undefined) merged.open = args.open
+        if (args.chapter !== undefined) merged.chapter = args.chapter
+        effectiveArgs = merged
       }
 
-      const patch: Partial<{ now: string; facts: string; open: string }> = {}
-      if (args.now !== undefined) patch.now = redactSecrets(args.now)
-      if (args.facts !== undefined) patch.facts = redactSecrets(args.facts)
-      if (args.open !== undefined) patch.open = redactSecrets(args.open)
-
-      if (Object.keys(patch).length > 0) {
-        await deps.sessionStore.updatePage(ctx.sessionId, patch, {
-          turn: ctx.turn,
-          ...(ctx.sealedSnippets === undefined ? {} : { sealedSnippets: ctx.sealedSnippets }),
-        })
-      }
-
-      let chapterAppended = false
-      if (validChapter !== undefined) {
-        const safeTitle = redactSecrets(validChapter.title)
-        const safePivot = redactSecrets(validChapter.pivot)
-        const titleLeak = detectSealedLeak(safeTitle, ctx.sealedSnippets)
-        const pivotLeak = detectSealedLeak(safePivot, ctx.sealedSnippets)
-        if (titleLeak !== null || pivotLeak !== null) {
-          throw new SealedLeakError('sessionPage', titleLeak ?? pivotLeak ?? 'Sealed leak in chapter')
-        }
-        await deps.sessionStore.appendChapter(ctx.sessionId, {
-          fromTurn: validChapter.fromTurn,
-          toTurn: validChapter.toTurn,
-          title: safeTitle,
-          pivot: safePivot,
-          ...(validChapter.claimIds === undefined ? {} : { claimIds: validChapter.claimIds }),
-        })
-        chapterAppended = true
-      }
-
-      lastPageUpdateTurn.set(ctx.sessionId, ctx.turn)
-      if (Object.keys(patch).length > 0 && deps.onPageUpdated !== undefined) {
-        await deps.onPageUpdated(ctx.sessionId, ctx.turn)
-      }
+      const { chapterAppended, chapterDroppedReason } = await applyPageUpdate(effectiveArgs)
 
       return {
         ok: true,
@@ -449,8 +485,18 @@ export function createNarrativeToolHandlers(deps: {
           }
         }
 
-        const [meta, page, scenes] = await Promise.all([
-          deps.sessionStore.getSessionMeta(targetId),
+        const meta = await deps.sessionStore.getSessionMeta(targetId)
+        // Track isolation: a work session must never borrow a companion session's
+        // page/scenes. Refuse with the same not-found text so existence is not leaked.
+        if (!visibleTracksForPreset(ctx.preset).includes(trackForPreset(meta.preset))) {
+          return {
+            ok: true,
+            text: `未找到可借阅的历史会话 "${targetId}"。${tailReminder}`,
+            includedCount: 0,
+            omittedCount: 0,
+          }
+        }
+        const [page, scenes] = await Promise.all([
           deps.sessionStore.readPage(targetId),
           deps.sessionStore.listScenes(targetId),
         ])

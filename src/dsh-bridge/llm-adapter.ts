@@ -179,10 +179,11 @@ export function createDshHostLlmAdapter(
         return
       }
       reason = undefined
+      initialized = true
     } catch (error) {
       reason = `无法动态加载宿主 LLM 工具：${error instanceof Error ? error.message : String(error)}`
-    } finally {
-      initialized = true
+      // Stay uninitialized: the next call retries probing instead of pinning a
+      // transient host-not-ready failure for the whole process lifetime.
     }
   }
 

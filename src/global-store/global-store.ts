@@ -315,6 +315,22 @@ export class GlobalStore {
       .sort((a, b) => extractHistorySortKey(a).localeCompare(extractHistorySortKey(b)))
   }
 
+  /**
+   * Delete history snapshots that did not exist in `before`. Used by Stage B
+   * rollback: a failed transaction must not leave orphan rewrite backups
+   * behind (they would also misleadingly look like successful generations).
+   */
+  async discardHistorySnapshotsCreatedSince(before: ReadonlySet<string>): Promise<void> {
+    const current = await this.listHistorySnapshots().catch(() => [] as string[])
+    for (const name of current) {
+      if (!before.has(name)) {
+        await unlink(join(this.paths.globalHistoryRoot(), name)).catch(() => {
+          /* best-effort cleanup */
+        })
+      }
+    }
+  }
+
   // ── Global Narrative Style (`Global/narrative-persona.json`, Phase 2.10) ──
 
   /**
@@ -1113,7 +1129,13 @@ export class GlobalStore {
       updatedAt: now.toISOString(),
       body: `${target.body}\n\n${heading}\n\n${input.text.trim()}`,
     }
-    await writeFileAtomic(target.filePath, serializeMemoryDoc(updated))
+    // Byte-level append: the previous file content is written back untouched
+    // (preserving CRLF, frontmatter order and any human-added keys); only the
+    // new section is added at the end. Re-serializing would silently rewrite
+    // the original, which this feature promises never to do.
+    const separator = previousRaw.endsWith('\n\n') ? '' : previousRaw.endsWith('\n') ? '\n' : '\n\n'
+    const nextRaw = `${previousRaw}${separator}${heading}\n\n${input.text.trim()}\n`
+    await writeFileAtomic(target.filePath, nextRaw)
     return { memory: updated, previousRaw }
   }
 

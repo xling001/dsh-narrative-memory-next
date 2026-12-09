@@ -56,7 +56,8 @@ export function serializeFrontmatterDoc(frontmatter: FrontmatterMap, body: strin
 
 /** Parse YAML-subset frontmatter from a markdown document (handles `\n---` at EOF too). */
 export function parseFrontmatterDoc(markdown: string): ParsedMarkdownDoc {
-  const normalized = markdown.replace(/\r\n/g, '\n')
+  // Tolerate a UTF-8 BOM from Windows editors/Obsidian write-back.
+  const normalized = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
   if (!normalized.startsWith('---\n')) {
     return { frontmatter: {}, body: normalized }
   }

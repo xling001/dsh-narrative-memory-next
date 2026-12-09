@@ -266,14 +266,28 @@ describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressu
     )
     expect(u2.ok).toBe(true)
     expect(u2.deferred).toBe(true)
+    // Deferred means buffered, not dropped: the page still shows turn 2 for now.
+    expect((await runtime.sessionStore.readPage(meta.id)).sections.now).toContain('第 2 轮更新主线')
 
+    // Turn 6 call merges the buffered turn-4 update with its own payload into
+    // one write (current fields win), so nothing buffered is lost.
     const u3 = await runtime.toolHandlers.narrative_page_update(
       { sessionId: meta.id, turn: 6 },
       { now: '第 6 轮合法更新主线' },
     )
     expect(u3.ok).toBe(true)
     expect(u3.deferred).toBe(false)
+    expect((await runtime.sessionStore.readPage(meta.id)).sections.now).toContain('第 6 轮合法更新主线')
     expect((await runtime.sessionStore.getSessionMeta(meta.id)).pageUpdatedAtTurn).toBe(6)
+
+    const u4 = await runtime.toolHandlers.narrative_page_update(
+      { sessionId: meta.id, turn: 10 },
+      { now: '第 10 轮最终主线' },
+    )
+    expect(u4.ok).toBe(true)
+    expect(u4.deferred).toBe(false)
+    expect((await runtime.sessionStore.readPage(meta.id)).sections.now).toContain('第 10 轮最终主线')
+    expect((await runtime.sessionStore.getSessionMeta(meta.id)).pageUpdatedAtTurn).toBe(10)
 
     // Phase 2.10: Strict KV Cache preservation — mid-session `narrative_page_update`
     // stays in conversation tool history and NEVER invalidates `systemPrompt.section`!
@@ -458,16 +472,27 @@ describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressu
     expect(factsRecall.ok).toBe(true)
     expect(factsRecall.text).toContain('确认 UUID 已自动映射到 ns 会话并落盘')
 
-    // P1-2: Cross-session read-only borrowing (`query: "session:<nsId>"`) from a second session
+    // Track isolation: the second session resolves to the work track, so borrowing
+    // the companion session above must be refused (not-found, no content leak).
     const secondUuid = 'session-99999999-aaaa-bbbb-cccc-000000000001'
     const borrowRes = (await registeredTools.get('memory_recall')!.execute(
       { query: `session:${nsId!}` },
       { agent: { session: { id: secondUuid } }, turn: 1 },
     )) as { ok: boolean; text: string; includedCount: number }
     expect(borrowRes.ok).toBe(true)
-    expect(borrowRes.text).toContain('跨会话借阅（只读）')
-    expect(borrowRes.text).toContain('确认不会漏掉真实原话')
-    expect(borrowRes.includedCount).toBeGreaterThanOrEqual(2)
+    expect(borrowRes.text).not.toContain('跨会话借阅（只读）')
+    expect(borrowRes.text).not.toContain('确认不会漏掉真实原话')
+    expect(borrowRes.includedCount).toBe(0)
+
+    // The companion session itself may still borrow its own page/scenes.
+    const companionBorrowRes = (await registeredTools.get('memory_recall')!.execute(
+      { query: `session:${nsId!}` },
+      { agent: { session: hostSession }, turn: 6 },
+    )) as { ok: boolean; text: string; includedCount: number }
+    expect(companionBorrowRes.ok).toBe(true)
+    expect(companionBorrowRes.text).toContain('跨会话借阅（只读）')
+    expect(companionBorrowRes.text).toContain('确认不会漏掉真实原话')
+    expect(companionBorrowRes.includedCount).toBeGreaterThanOrEqual(2)
 
     // Unresolved second session honestly recorded `unknown` + logged warning (never `default-project`)
     const secondNsId = runtime.hostSessionMap.getNsIdSync(secondUuid)!

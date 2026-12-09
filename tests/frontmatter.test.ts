@@ -15,6 +15,13 @@ describe('frontmatter — tolerates what Obsidian writes back', () => {
     expect(parsed.body).toBe('正文\n')
   })
 
+  it('tolerates a UTF-8 BOM before the opening fence (Windows editor write-back)', () => {
+    const doc = '\uFEFF---\nid: "note-20261209-bc97-x"\n---\n\n正文'
+    const parsed = parseFrontmatterDoc(doc)
+    expect(parsed.frontmatter['id']).toBe('note-20261209-bc97-x')
+    expect(parsed.body).toBe('正文')
+  })
+
   it('reads block lists, unquoted flow lists and unquoted links', () => {
     const raw = [
       '---',

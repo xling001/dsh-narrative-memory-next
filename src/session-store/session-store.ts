@@ -18,6 +18,7 @@ import { ensureVaultReadme } from '../vault-readme.js'
 import {
   doesQuoteMatchRawText,
   formatCrossSessionMonthAnchor,
+  normalizeForQuoteMatch,
 } from '../linguistics/constitution.js'
 import { detectSealedLeak } from '../linguistics/lint.js'
 import type { MemoryProvenance, OriginVerifier, ScenePreset } from '../linguistics/types.js'
@@ -348,6 +349,10 @@ function matchRawTurnToolRef(turn: RawTurnLike, toolRef: string): boolean {
   if (turn.sealed === true || turn.synthetic === true) return false
   const actions = turn.actions ?? []
   if (actions.length === 0) return false
+  // A toolRef must be a substantive fragment of a real action (or contain it,
+  // e.g. a recorded exit status): 1-2 character fragments like "ls" must not
+  // be able to impersonate a tool receipt.
+  if (normalizeForQuoteMatch(toolRef).length < 8) return false
   return actions.some(
     (action) =>
       doesQuoteMatchRawText(action, toolRef) || doesQuoteMatchRawText(toolRef, action),
@@ -367,12 +372,21 @@ export function evaluateTurnRetention(
   const retentionDays =
     meta.mode === 'local-only'
       ? LOCAL_ONLY_RETENTION_DAYS
-      : standardRetentionDays !== undefined && standardRetentionDays > 0
+      : standardRetentionDays !== undefined
         ? standardRetentionDays
-        : meta.turnsRetentionDays || retentionDaysForMode(meta.mode)
+        : meta.turnsRetentionDays ?? retentionDaysForMode(meta.mode)
   const meetsDensityGate =
     meta.mode !== 'local-only' &&
     (meta.turnCount >= GAP_DENSITY_MIN_TURNS || meta.sceneCount >= 1 || meta.tinted)
+
+  if (retentionDays === 0) {
+    return {
+      action: 'keep',
+      retentionDays,
+      meetsDensityGate,
+      reason: '保留期配置为 0（永不清理），保留 turns.jsonl',
+    }
+  }
 
   // R5: a session counts as finished when it was archived, or — since many people never
   // archive in the host — when it is fully consolidated (`promoted`) and has been idle.
@@ -566,6 +580,24 @@ export class SessionStore {
         await writeJsonFile(this.paths.sessionMetaFile(ref), meta)
       }
       return meta
+    })
+  }
+
+  /**
+   * Restore a previously captured `meta.json` snapshot verbatim. Used by the
+   * consolidator's Stage B rollback so a failed commit also reverts session
+   * status and the promotedThroughTurn cursor advanced in B5 — the
+   * "three-nos" guarantee (no disk write, no cursor advance, no status change)
+   * must hold for session state too, not only for global documents.
+   */
+  async restoreMetaSnapshot(meta: SessionMeta): Promise<void> {
+    const ref: SessionPathRef = {
+      dateStamp: meta.dateStamp,
+      shortId: meta.shortId,
+      monthBucket: meta.monthBucket,
+    }
+    await this.withSessionLock(meta.id, async () => {
+      await writeJsonFile(this.paths.sessionMetaFile(ref), meta)
     })
   }
 
@@ -1266,18 +1298,35 @@ export class SessionStore {
       await writeFileAtomic(scene.filePath, tombstoneDoc)
     }
 
-    // Collect sensitive sealed raw strings (longest-first) to scrub page.md & chapters.jsonl
+    // Collect sensitive sealed raw strings (longest-first) to scrub page.md & chapters.jsonl.
+    // Both whole texts and sentence-level fragments are collected: a page or scene
+    // usually quotes a single sentence, which whole-turn matching alone would miss.
+    // Honest boundary: this scrubs the origin session's own page/chapters/meta title
+    // and Evidence rows. Already-consolidated global derivatives (memories, Horizon,
+    // claims, journal full-text copies) are NOT rewritten here — seal before
+    // consolidation, or supersede the derived memories afterwards.
     const scrubCandidates = new Set<string>()
+    const addScrubText = (text: string | undefined): void => {
+      if (text === undefined || text.trim().length < 4) return
+      scrubCandidates.add(text.trim())
+      for (const part of text.split(/(?<=[。！？.!?])\s*|\n+/)) {
+        const frag = part.trim()
+        if (frag.length >= 4) scrubCandidates.add(frag)
+      }
+    }
     for (const scene of scenesToSeal) {
-      if (scene.quote !== undefined && scene.quote.trim().length >= 4) scrubCandidates.add(scene.quote.trim())
-      if (scene.body.trim().length >= 4) scrubCandidates.add(scene.body.trim())
+      addScrubText(scene.quote)
+      addScrubText(scene.body)
+      addScrubText(scene.title)
+      addScrubText(scene.toolRef)
+      addScrubText(scene.emotionCue)
     }
     for (const turn of turnsToSeal) {
-      if (turn.userText.trim().length >= 4) scrubCandidates.add(turn.userText.trim())
+      addScrubText(turn.userText)
+      addScrubText(turn.assistantText)
+      if (turn.actions !== undefined) addScrubText(turn.actions.join('\n'))
     }
-    for (const extra of input.extraScrubSnippets ?? []) {
-      if (extra.trim().length >= 4) scrubCandidates.add(extra.trim())
-    }
+    for (const extra of input.extraScrubSnippets ?? []) addScrubText(extra)
     const scrubList = [...scrubCandidates].sort((a, b) => b.length - a.length)
 
     // Replace sealed turn lines with zero-text tombstones
@@ -1346,6 +1395,14 @@ export class SessionStore {
       }
     }
 
+    // Scrub the session title in meta.json (it is derived from the first utterance)
+    if (scrubList.length > 0) {
+      const titleScrub = scrubStrings(meta.title, scrubList)
+      if (titleScrub.changed) {
+        await writeJsonFile(this.paths.sessionMetaFile(ref), { ...meta, title: titleScrub.text })
+      }
+    }
+
     // Write zero-text audit log inside Global/Sealed/
     const auditRecord = {
       sealId,
@@ -1388,12 +1445,41 @@ export class SessionStore {
     now: Date = new Date(),
     options?: { citedTurnIds?: ReadonlySet<string>; retentionDays?: number },
   ): Promise<PruneTurnsResult> {
+    // Hold the per-session lock so a concurrent appendTurn cannot be unlinked mid-write.
+    return this.withSessionLock(refOrId, async () =>
+      this.pruneExpiredTurnsLocked(refOrId, now, options),
+    )
+  }
+
+  private async pruneExpiredTurnsLocked(
+    refOrId: SessionRefInput,
+    now: Date = new Date(),
+    options?: { citedTurnIds?: ReadonlySet<string>; retentionDays?: number },
+  ): Promise<PruneTurnsResult> {
     const ref = normalizeRef(refOrId)
     const meta = await this.getSessionMeta(ref)
     const decision = evaluateTurnRetention(meta, now, options?.retentionDays)
 
     if (decision.action === 'keep') {
       return { decision, purged: false, preservedEvidenceCount: 0 }
+    }
+
+    // A `promoted` status alone is not proof every turn was consolidated:
+    // never delete turns past the promotedThroughTurn cursor.
+    if (meta.status === 'promoted') {
+      const allTurns = await this.listTurns(ref, { includeTombstones: true, includeSynthetic: true })
+      const maxTurn = allTurns.reduce((max, t) => Math.max(max, t.turn), 0)
+      if (meta.promotedThroughTurn < maxTurn) {
+        return {
+          decision: {
+            ...decision,
+            action: 'keep',
+            reason: '仍有未整理轮次（promotedThroughTurn 未覆盖全部轮次），保留 turns.jsonl',
+          },
+          purged: false,
+          preservedEvidenceCount: 0,
+        }
+      }
     }
 
     let preservedEvidenceCount = 0

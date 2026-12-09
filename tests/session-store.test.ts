@@ -382,6 +382,53 @@ describe('M2 session-store & project-climate', () => {
     )
     expect(localDecision.action).toBe('silent_purge')
     expect(localDecision.retentionDays).toBe(7)
+
+    // retentionDays: 0 means never prune (store-level contract, not only bridge-level)
+    const forever = await store.createSession({
+      title: '要长期保留的会话',
+      projectSlug: 'dsh-narrative-memory',
+      date: start,
+      shortId: 'ff66aa',
+    })
+    await store.appendTurn(forever.id, {
+      turnId: 'keep-1',
+      turn: 1,
+      userText: '这轮要留着',
+      assistantText: '好的',
+    })
+    await store.archiveSession(forever.id, new Date('2026-11-02T00:00:00.000Z'))
+    const foreverPrune = await store.pruneExpiredTurns(
+      forever.id,
+      new Date('2027-06-01T00:00:00.000Z'),
+      { retentionDays: 0 },
+    )
+    expect(foreverPrune.decision.action).toBe('keep')
+    expect(foreverPrune.purged).toBe(false)
+    expect((await store.listTurns(forever.id)).length).toBe(1)
+
+    // promoted status with the cursor behind the last turn must never delete
+    // the unconsolidated tail.
+    const partial = await store.createSession({
+      title: '只整理了一半的会话',
+      projectSlug: 'dsh-narrative-memory',
+      date: start,
+      shortId: 'ab77bb',
+    })
+    for (const n of [1, 2, 3]) {
+      await store.appendTurn(partial.id, {
+        turnId: `part-${String(n)}`,
+        turn: n,
+        userText: `第 ${String(n)} 轮原文`,
+        assistantText: '回应',
+      })
+    }
+    await store.advancePromotedThroughTurn(partial.id, 2)
+    await store.transitionStatus(partial.id, 'captured')
+    await store.transitionStatus(partial.id, 'promoted')
+    const partialPrune = await store.pruneExpiredTurns(partial.id, new Date('2027-06-01T00:00:00.000Z'))
+    expect(partialPrune.decision.action).toBe('keep')
+    expect(partialPrune.purged).toBe(false)
+    expect((await store.listTurns(partial.id)).length).toBe(3)
   })
 
   it('parses frontmatter ending at EOF, strips harness runtime blocks, clips at sentence boundary without mid-ellipsis (P0-3), and keeps turnCount exact under concurrent writes (P0-4)', async () => {
