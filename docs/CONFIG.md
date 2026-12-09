@@ -36,7 +36,7 @@
 
 1. 预设在 `companionPresets` 里；
 2. 会话开在 `companionWorkspaces` 里；
-3. 预设名里带 `companion`（插件自己的猜测，比如「陪伴写作 · CC-Flash」）。
+3. 预设名兜底猜测（插件自己的猜测，容易把含 `chat` 的名字如含 wechat 的预设误判成陪伴，写了前两项配置就以配置为准）：名字里带 `companion` / `chat` / `friend` / `care` / `diary` 之一。
 
 都不命中就是工作会话。两项配置都不写，就只有第 3 条在起作用。
 
@@ -81,7 +81,7 @@
 
 | 数字 | 值 | 在哪 |
 |---|---|---|
-| 开场注入总预算 | 1,500 token | `src/injector/index.ts` |
+| 开场注入总预算 | 2,000 token | `src/injector/index.ts` |
 | Horizon 本季主线 / Portrait / 近况 / 后来再看 | 300 / 300 / 120 / 200 字 | `src/linguistics/constitution.ts` |
 | 每次整理可写的手记条数 | 工作轨 note 3 条；陪伴轨见 `TRACK_QUOTAS` | `src/linguistics/persona.ts` |
 | `_history/` 保留代数 | 20 | `src/global-store/global-store.ts` |

@@ -143,7 +143,7 @@ model: "deepseek-account/deepseek-flash" # 哪个模型写的
 
 `systemPrompt.section` 在同一会话里逐字节不变（SHA-256），只在三个时刻刷新：会话开始、整理完成后、上下文压缩后。会话中途写此刻页、滞后提醒、跨会话借阅，全部只出现在工具返回的尾部，所以整段对话的 KV Cache 不会被击穿。
 
-**预算 1,500 token。** 各块的上限加起来要小于预算，正常情况下没有哪一块会被整块挤掉（工作会话写满约 1,460，陪伴会话约 1,300；工作会话的情形有测试）。
+**预算 2,000 token。** 各块按宪法上限写满时工作会话约 1,954 token，没有哪一块会被整块挤掉（有测试按真上限填充）。个别块本身超限时按下面的保留顺序整块省略，并在桥接日志里记一行被省略的块名。
 
 | 留谁的顺序（先保 → 先丢） | 拼接顺序（静 → 动） |
 |---|---|
@@ -182,7 +182,7 @@ model: "deepseek-account/deepseek-flash" # 哪个模型写的
 ## 九、原始对话与封存
 
 - **原始对话** `turns.jsonl`：零 LLM 记录，先剥掉宿主的运行时提示块，按句末自然截断，代码块和表格不截断在中间。会话结束（归档，或已全部整理且之后没再动）满 `turnsRetentionDays` 天后删除；被 original 记忆或判断引用的轮次先存进 `Global/Evidence/`。还有未整理的轮次时永不删除。
-- **封存**：`sealSessionContent()` 把原文移入 `Global/Sealed/`，原位置留一个零正文墓碑，同时清洗此刻页、章节和证据存档。从此 0 字节进入检索和提示词。**诚实边界**：封存之前已经发给模型 API 的内容无法撤回。
+- **封存**：`sealSessionContent()` 把原文移入 `Global/Sealed/`，原位置留一个零正文墓碑，同时清洗此刻页、章节、会话标题和证据存档里的命中片段（整段与句子级）。清洗后，原会话范围内 0 字节进入检索和提示词。**诚实边界**：已经整理出去的全局衍生物（手记、Horizon、claims、journal 全文）不会被回溯改写，请在整理前封存，或事后把衍生物标作废；封存之前已经发给模型 API 的内容也无法撤回。
 
 ---
 
@@ -191,7 +191,7 @@ model: "deepseek-account/deepseek-flash" # 哪个模型写的
 - 入口 `apply(ctx, config)`；所有宿主服务都通过 `ctx.get` / `ctx.inject` 探测，探测不到就降级；源码和测试里**零静态** `@deepseek-ai/*` 导入（`npm run lint` 检查）。
 - 4 个工具：`narrative_capture`（抓第一现场，可校验当轮原话）、`narrative_page_update`（写此刻页，≥ 4 轮一次）、`memory_recall`（借阅）、`narrative_consolidate`（手动整理）。描述合计 ≤ 320 token（现为 173），都提供 DSH 要求的 `output: { schema, render }`。
 - 工作区、预设、标题优先问宿主服务；取不到时诚实地记为 `unknown`。
-- 所有落盘内容先经 `redactSecrets()` 脱敏；所有覆写走原子写（临时文件 + rename，Windows 上对 `EPERM` / `EBUSY` 退避重试）；同一会话的写盘串行。
+- 会话捕获、此刻页与章节的落盘内容先经 `redactSecrets()` 脱敏（整理器产物不逐字脱敏，密钥原文不要交模型复写进记忆）；所有覆写走原子写（临时文件 + rename，Windows 上对 `EPERM` / `EBUSY` 退避重试，窗口较短、锁久了会失败但原文件完好）；同一会话的写盘串行。
 - 只读体检：`node scripts/vault-doctor.mjs <库路径>`。
 
 ---
@@ -204,7 +204,7 @@ model: "deepseek-account/deepseek-flash" # 哪个模型写的
 | 原话真实率 | 抽查 original，能否在原始对话 / Evidence 中逐字命中用户原话 | 100%（代码保证） |
 | 回声复燃 | 事故用例 01 | 0 |
 | 过度产出 | 平淡工程会话的产出条数；Horizon 合法「不必改」；无新内容时 0 次模型调用 | 平淡会话 ≤ 1 条 |
-| 封存零泄露 | 事故用例 04 | `Sealed/` 之外 0 字节 |
+| 封存清洗（原会话范围） | 事故用例 04 | 原会话 page/章节/meta 标题/Evidence 清洗后 0 字节；已沉淀的全局衍生物不在清洗范围 |
 | KV Cache 稳定 | 同会话第 1..N 轮 section 哈希变化次数 | 只在三个刷新时刻变化 |
 | 注入不丢块 | 各块写满时的开场 | 无整块丢失 |
 | 分轨隔离 | 工作会话的召回、置顶、提示词里是否出现陪伴手记 | 0 |

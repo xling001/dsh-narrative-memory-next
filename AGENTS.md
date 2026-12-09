@@ -1,7 +1,7 @@
 # dsh-narrative-memory (v2) — Agent Working Rules
 
 Cross-session narrative memory plugin for DeepSeek Harness (DSH).
-Branch `claude/refactor` (v2.1, independent direction from main@957ba3a). Structure: `docs/ARCHITECTURE.md`. Changes: `docs/PROGRESS.md`. Plans, rejected ideas and module rules: `docs/ROADMAP.md`. Settings: `docs/CONFIG.md`.
+Branch `maintenance/backend-20261210` (v2.1 maintenance round, cut from `claude/refactor` @1eff2f8 — that version is preserved as branch `backup/claude-refactor-20261210` and tag `claude-backup-20261210`; independent direction from main@957ba3a). Structure: `docs/ARCHITECTURE.md`. Changes: `docs/PROGRESS.md`. Plans, rejected ideas and module rules: `docs/ROADMAP.md`. Settings: `docs/CONFIG.md`.
 Never mutate a live user vault outside explicitly configured test temp directories.
 
 ## Module Boundaries
@@ -10,7 +10,7 @@ Never mutate a live user vault outside explicitly configured test temp directori
 - `src/linguistics/` (M1) — Sentence-level constitution (session / climate / global), affirmative `GlobalNarrativeStyle` (`writingFloor` + 3 contrast examples + `userReferenceLabel`), scene quotas, normalized quote match, Portrait `<!-- seen:YYYY-MM-DD -->` TTL, deterministic `Hard Gate` / `Soft Warning` lint.
 - `src/session-store/` (M2) — `Sessions/` CRUD, anchor partial overwrite on `*-page.md`, append-only `scenes/` (`wx`; sole audited exception `sealSessionContent()`), `chapters.jsonl`, zero-LLM Markdown-safe raw `turns.jsonl` + fork-safe `countTurnsAfter()` + scoped `buildOriginVerifier(sessionIds)`, optional `climate-<slug>.md`.
 - `src/global-store/` (M3) — Dual-anchor `Horizon` (`standing` human-only + `season` model-updatable) + `Global/_history/` 20-gen backups + `journal.jsonl`, `Portrait`, `Global/style.json`, native memories (`verbatim/note/habit/motif`), bitemporal `ClaimsStore` (dedup, no transient `*_status`, `evidenceRef` gate, bilingual recall).
-- `src/injector/` — 1,500-token standing snapshot (sum of block limits must stay under it) (no cascade-kill; preset-filtered `pinned`), `createStandingSnapshotManager()` (SHA-256 byte-stable across turns for full-conversation KV Cache), and 900-token tool-tail `assembleRecallPayload`.
+- `src/injector/` — 2,000-token standing snapshot (sum of block limits at constitution maxes measures ~1,954, guarded by the at-limits test; oversized blocks are omitted whole and logged) (no cascade-kill; preset-filtered `pinned`), `createStandingSnapshotManager()` (SHA-256 byte-stable across turns for full-conversation KV Cache), and 900-token tool-tail `assembleRecallPayload`.
 - `src/consolidator/` (M5) & `src/dsh-bridge/` (M7) — 3-step focused LLM consolidator (0-delta exit, full Stage B rollback incl. Horizon/Portrait/digested/B5) + Cordis bridge (4 tools <= 320 tokens with `output: { schema, render }`, multi-trigger rhythms, `session/archived` cascade). Defer `dream`/`gap` active generation, M4 graph, Derived Navigation Index, and Phase 3 UI.
 
 ## DSH Platform 10-Line Cheat Sheet
@@ -24,7 +24,7 @@ Never mutate a live user vault outside explicitly configured test temp directori
 7. Always throttle background LLM calls: `reasoningEffort: 'low'`, `thinkingBudget <= 1024`, `maxOutputTokens >= 12_000`.
 8. Keep 4 model-facing tool descriptions ≤ 320 tokens total (`narrative_capture`, `narrative_page_update`, `memory_recall`, `narrative_consolidate`); rate-limit `page_update` (≥ 4 turns apart).
 9. LLM failure obeys three-nos: never write disk, never consume raw turns, never mutate status.
-10. Keep `Sealed/` physically isolated (0-byte leak outside `Sealed/`); document honestly that past API calls aren't erased.
+10. Keep `Sealed/` physically isolated (origin session scrubbed to 0 bytes; already-consolidated global derivatives are not rewritten — seal before consolidation); document honestly that past API calls aren't erased.
 
 ## Naming, Anchors & Core Invariants
 
@@ -42,7 +42,7 @@ Never mutate a live user vault outside explicitly configured test temp directori
 
 ## Verification & Hygiene
 
-- Two tracks (R2): `companion` preset → companion track (Step 3 only; never claims / Horizon / Portrait); every other preset → work track (no motif / dream / metaphor). Work sessions read only work-track memories.
+- Two tracks (R2): resolved `companion` preset → companion track (Step 3 only; never claims / Horizon / Portrait); every other resolved preset → work track (no motif / dream / metaphor). Work sessions read only work-track memories. User rules (`companionPresets` / `companionWorkspaces`, R3.4) fold into the resolved preset at session creation and are stored in meta; workspace declaration wins over any preset name.
 - Track rules are user configuration (R3.2): `companionPresets` / `companionWorkspaces` in the plugin config; built-in preset guessing is only the fallback.
 - 「我们」 (`Us.md`, R3): `us-standing` is human-only and injected in every session; `us-season` (≤120 chars) is written only by companion-track consolidation and injected only in companion sessions.
 - 后来再看 (R4): re-readings are appended as `## 后来再看 · date · 来自 [[ns-…-page]]`; never edit the original text; ≤1 per consolidation, only for memories shown in the Step 3 prompt.
