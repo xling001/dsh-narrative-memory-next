@@ -1,0 +1,86 @@
+/**
+ * The panel's only host-side surface. These tests pin the envelope and the id
+ * mapping, because the client branches on `ok` and falls back to the raw host
+ * UUID when no mapping exists — both are easy to break silently.
+ */
+import { describe, expect, it } from 'vitest'
+
+import { createNarrativeApiHandler, NARRATIVE_API_PREFIX } from '../src/dsh-bridge/http.js'
+import type { HostSessionMap } from '../src/dsh-bridge/host-session-map.js'
+import type { SessionPageData } from '../src/session-store/types.js'
+
+interface Captured {
+  status?: number
+  body: unknown
+}
+
+function call(
+  handler: (req: never, res: never) => Promise<void>,
+  url: string,
+  method = 'GET',
+): Promise<Captured> {
+  const captured: Captured = { body: undefined }
+  const res = {
+    set statusCode(value: number) {
+      captured.status = value
+    },
+    get statusCode() {
+      return captured.status ?? 0
+    },
+    setHeader: () => undefined,
+    end: (text: string) => {
+      captured.body = JSON.parse(text) as unknown
+    },
+  }
+  return handler({ url, method } as never, res as never).then(() => captured)
+}
+
+const page: SessionPageData = {
+  id: 'ns-20261210-abcd',
+  title: '前端探针',
+  projectSlug: 'dshproject',
+  preset: 'general',
+  updatedAt: '2026-12-10T11:00:00.000Z',
+  sections: { now: '在接数据', facts: '', open: '等重启' },
+  raw: '',
+}
+
+function deps(mapped: Record<string, string>) {
+  return {
+    hostSessionMap: {
+      getNsIdSync: (hostId: string) => mapped[hostId],
+    } as unknown as HostSessionMap,
+    readPage: (nsId: string) =>
+      Promise.resolve(nsId === page.id ? page : null),
+  }
+}
+
+describe('panel api', () => {
+  it('maps a host session id to its canonical ns id and returns the page', async () => {
+    const handler = createNarrativeApiHandler(deps({ 'host-uuid': page.id }))
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/session-page?hostId=host-uuid`)
+    expect(result.status).toBe(200)
+    expect(result.body).toMatchObject({
+      ok: true,
+      value: { hostId: 'host-uuid', nsId: page.id, page: { id: page.id } },
+    })
+  })
+
+  it('falls back to the raw id when no mapping exists, and reports a missing page honestly', async () => {
+    const handler = createNarrativeApiHandler(deps({}))
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/session-page?hostId=unmapped`)
+    expect(result.status).toBe(200)
+    expect(result.body).toMatchObject({ ok: true, value: { nsId: 'unmapped', page: null } })
+  })
+
+  it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
+    const handler = createNarrativeApiHandler(deps({}))
+    const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)
+    expect(missing.status).toBe(400)
+    expect(missing.body).toMatchObject({ ok: false, error: 'MISSING_HOST_ID' })
+
+    const unknown = await call(handler, `${NARRATIVE_API_PREFIX}/nope`)
+    expect(unknown.status).toBe(404)
+    expect(unknown.body).toMatchObject({ ok: false, error: 'NOT_FOUND' })
+  })
+})

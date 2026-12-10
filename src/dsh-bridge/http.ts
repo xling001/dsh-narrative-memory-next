@@ -1,0 +1,81 @@
+/**
+ * Read-only HTTP face for the panel.
+ *
+ * The panel never reads vault files itself: it asks this host-side route, which
+ * wraps the same store readers the agent tools use. One route for now —
+ * `GET /session-page?hostId=…` — because the first panel slice is read-only and
+ * the session page is all it shows.
+ *
+ * Envelope is the reading-companion convention: `{ ok: true, value }` or
+ * `{ ok: false, error, message }`, so the client can branch on one field.
+ */
+import type { IncomingMessage, ServerResponse } from 'node:http'
+
+import type { SessionPageData } from '../session-store/types.js'
+
+import type { HostSessionMap } from './host-session-map.js'
+
+/** Must match the client half's fetch prefix exactly. */
+export const NARRATIVE_API_PREFIX = '/dsh-narrative-memory/api'
+
+export interface NarrativeHttpDeps {
+  readonly hostSessionMap: HostSessionMap
+  /** Resolves a canonical `ns-…` id to its page; null when the id is unknown. */
+  readonly readPage: (nsId: string) => Promise<SessionPageData | null>
+}
+
+type Envelope = { ok: true; value: unknown } | { ok: false; error: string; message?: string }
+
+function sendJson(res: ServerResponse, status: number, body: Envelope): void {
+  const text = JSON.stringify(body)
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.setHeader('cache-control', 'no-store')
+  res.end(text)
+}
+
+export function createNarrativeApiHandler(
+  deps: NarrativeHttpDeps,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    let url: URL
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost')
+    } catch {
+      sendJson(res, 400, { ok: false, error: 'BAD_URL' })
+      return
+    }
+
+    const suffix = url.pathname.startsWith(NARRATIVE_API_PREFIX)
+      ? url.pathname.slice(NARRATIVE_API_PREFIX.length)
+      : url.pathname
+    const route = suffix === '' ? '/' : suffix
+
+    if (route !== '/session-page') {
+      sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
+      return
+    }
+    if ((req.method ?? 'GET') !== 'GET') {
+      sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
+      return
+    }
+
+    const hostId = url.searchParams.get('hostId')?.trim() ?? ''
+    if (hostId.length === 0) {
+      sendJson(res, 400, { ok: false, error: 'MISSING_HOST_ID' })
+      return
+    }
+
+    try {
+      const nsId = deps.hostSessionMap.getNsIdSync(hostId) ?? hostId
+      const page = await deps.readPage(nsId)
+      sendJson(res, 200, { ok: true, value: { hostId, nsId, page } })
+    } catch (error) {
+      sendJson(res, 500, {
+        ok: false,
+        error: 'INTERNAL',
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+}

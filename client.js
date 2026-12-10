@@ -86,37 +86,125 @@ window.__ModuleLoader__.load({
       return h('span', { className: 'nm-tabtitle' }, '本场记忆');
     }
 
-    function TabBody() {
+    const API_ROOT = '/dsh-narrative-memory/api';
+
+    async function callApi(path) {
+      const res = await fetch(API_ROOT + path);
+      const text = await res.text();
+      let parsed = null;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        throw new Error('bad-json-' + String(res.status));
+      }
+      if (!res.ok || !parsed || parsed.ok !== true) {
+        throw new Error((parsed && (parsed.message || parsed.error)) || 'HTTP ' + String(res.status));
+      }
+      return parsed.value;
+    }
+
+    function sessionIdFromProps(props) {
+      const candidates = [
+        props && props.scope ? props.scope.sessionId : undefined,
+        props && props.params ? props.params.sessionId : undefined,
+        props && props.tab && props.tab.params ? props.tab.params.sessionId : undefined,
+        props && props.tab && props.tab.meta ? props.tab.meta.sessionId : undefined,
+        props ? props.sessionId : undefined,
+      ];
+      return candidates.find((v) => typeof v === 'string' && v.length > 0);
+    }
+
+    function TabSection(props) {
+      const text = typeof props.text === 'string' ? props.text.trim() : '';
+      return h(
+        'section',
+        { className: 'nm-tabsec' },
+        h('h2', { className: 'nm-h2' }, props.title),
+        text.length > 0
+          ? text.split('\n').map((line, i) =>
+              line.trim().length > 0
+                ? h('p', { className: 'nm-line', key: String(i) }, line)
+                : null,
+            )
+          : h('p', { className: 'nm-line nm-dim' }, props.emptyHint),
+      );
+    }
+
+    function TabBody(props) {
+      const hostId = sessionIdFromProps(props);
+      const [state, setState] = React.useState({ phase: hostId ? 'loading' : 'nosession' });
+
+      React.useEffect(() => {
+        if (!hostId) {
+          setState({ phase: 'nosession' });
+          return undefined;
+        }
+        let alive = true;
+        setState({ phase: 'loading' });
+        callApi('/session-page?hostId=' + encodeURIComponent(hostId))
+          .then((value) => {
+            if (!alive) return;
+            setState({ phase: 'ok', page: value ? value.page : null, nsId: value ? value.nsId : '' });
+          })
+          .catch((error) => {
+            if (!alive) return;
+            setState({ phase: 'error', message: String((error && error.message) || error) });
+          });
+        return () => {
+          alive = false;
+        };
+      }, [hostId]);
+
+      const head = h(
+        'div',
+        { className: 'nm-tabhead' },
+        h('span', { className: 'nm-mark' }),
+        h('span', { className: 'nm-tabname' }, '本场记忆'),
+        state.phase === 'ok' && state.page
+          ? h('span', { className: 'nm-chip' }, state.page.preset || '')
+          : null,
+      );
+
+      if (state.phase === 'nosession') {
+        return h(
+          'div',
+          { className: 'nm-tab' },
+          head,
+          h('p', { className: 'nm-line nm-dim' }, '还没有会话上下文，切到一场会话再看。'),
+        );
+      }
+      if (state.phase === 'loading') {
+        return h('div', { className: 'nm-tab' }, head, h('p', { className: 'nm-line nm-dim' }, '正在读这一场……'));
+      }
+      if (state.phase === 'error') {
+        return h(
+          'div',
+          { className: 'nm-tab' },
+          head,
+          h('p', { className: 'nm-line' }, '读不到这一场。'),
+          h('p', { className: 'nm-line nm-dim' }, state.message),
+        );
+      }
+      if (!state.page) {
+        return h(
+          'div',
+          { className: 'nm-tab' },
+          head,
+          h('p', { className: 'nm-line nm-dim' }, '这一场还没有此刻页——空白是合法的。'),
+          h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
+        );
+      }
+
+      const sections = state.page.sections || {};
       return h(
         'div',
         { className: 'nm-tab' },
-        h(
-          'div',
-          { className: 'nm-tabhead' },
-          h('span', { className: 'nm-mark' }),
-          h('span', { className: 'nm-tabname' }, '本场记忆'),
-          h('span', { className: 'nm-chip' }, '探针'),
-        ),
-        h(
-          'section',
-          { className: 'nm-tabsec' },
-          h('h2', { className: 'nm-h2' }, '此刻在场'),
-          h('p', { className: 'nm-line' }, '这一场还没接数据，先看骨架。'),
-          h('p', { className: 'nm-line nm-dim' }, '回头这里放主线 / 分岔 / 搁置三行。'),
-        ),
-        h(
-          'section',
-          { className: 'nm-tabsec' },
-          h('h2', { className: 'nm-h2' }, '决定账本'),
-          h('p', { className: 'nm-line' }, '现行决定、悬而未决、已推翻，一屏扫完。'),
-        ),
-        h(
-          'section',
-          { className: 'nm-tabsec' },
-          h('h2', { className: 'nm-h2' }, '第一现场'),
-          h('p', { className: 'nm-line nm-dim' }, '点一条能回到原话。'),
-        ),
-        h('div', { className: 'nm-tabfoot' }, 'probe-2'),
+        head,
+        h('p', { className: 'nm-line nm-dim nm-sessiontitle' }, state.page.title || '未命名'),
+        h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
+        h(TabSection, { title: '本场事实与更正', text: sections.facts, emptyHint: '还没有更正。' }),
+        h(TabSection, { title: '本场未完', text: sections.open, emptyHint: '没有悬着的事。' }),
+        h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
       );
     }
 
@@ -223,6 +311,7 @@ window.__ModuleLoader__.load({
       .nm-headerbtn{padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);
         background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
+      .nm-sessiontitle{margin:-6px 0 10px;font-size:12px}
     `;
 
     return {
