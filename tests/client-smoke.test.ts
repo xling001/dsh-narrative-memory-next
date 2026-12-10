@@ -303,6 +303,11 @@ describe('client half', () => {
     await loadClient([])
     expect(lastStyle).toContain('.nm-tab{')
     expect(lastStyle).not.toContain('${')
+    // One encode: `#` must arrive as %23, never %2523, or the SVG resolves to nothing
+    // and the paper grain silently does not draw.
+    expect(lastStyle).toContain('background-image:url("data:image/svg+xml,')
+    expect(lastStyle).toContain('%23g')
+    expect(lastStyle).not.toContain('%2523')
   })
 
   it('folds a whole section from its heading', async () => {

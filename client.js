@@ -918,6 +918,15 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // Paper grain: filtered noise, tiled. Soft-light against the pane's own tint so
+    // the texture rides on the host's light or dark theme instead of assuming one.
+    const PAPER_SVG =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'>" +
+      "<filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/>" +
+      "<feColorMatrix type='saturate' values='0'/></filter>" +
+      "<rect width='220' height='220' filter='url(#g)' opacity='0.5'/></svg>";
+    const PAPER = 'data:image/svg+xml,' + encodeURIComponent(PAPER_SVG);
+
     const CSS = `
       .nm-page{
         --nm-accent:#8F83B8;
@@ -963,7 +972,9 @@ window.__ModuleLoader__.load({
         --nm-hover:color-mix(in srgb, #A79BC7 22%, var(--dsw-alias-label-primary));
         box-sizing:border-box;height:100%;overflow:auto;padding:16px 18px 24px;
         color:var(--nm-ink);
-        background:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+        background-color:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+        background-image:url("${PAPER}");
+        background-repeat:repeat;background-size:220px 220px;background-blend-mode:soft-light;
         font:400 13.5px/1.75 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
       .nm-tab *{box-sizing:border-box}
       /* The report is long; a strip of section names beats hiding anything behind
