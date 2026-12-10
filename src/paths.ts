@@ -132,6 +132,8 @@ export interface VaultPaths {
   sessionDir(ref: SessionPathRef): string
   sessionMetaFile(ref: SessionPathRef): string
   sessionPageFile(ref: SessionPathRef): string
+  /** The session's mailbox: an append-only event log of her notes to the model. */
+  sessionMailboxFile(ref: SessionPathRef): string
   sessionChaptersFile(ref: SessionPathRef): string
   sessionTurnsFile(ref: SessionPathRef): string
   sessionScenesDir(ref: SessionPathRef): string
@@ -374,6 +376,9 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
     return join(sessionDir(ref), `ns-${dateStamp}-${shortId}-page.md`)
   }
 
+  const sessionMailboxFile = (ref: SessionPathRef): string =>
+    join(sessionDir(ref), 'mailbox.jsonl')
+
   const sessionChaptersFile = (ref: SessionPathRef): string => {
     const { shortId } = resolveSession(ref)
     return join(sessionDir(ref), 'chapters.jsonl')
@@ -488,6 +493,7 @@ export function createVaultPaths(vaultRoot: string): VaultPaths {
     sessionDir,
     sessionMetaFile,
     sessionPageFile,
+    sessionMailboxFile,
     sessionChaptersFile,
     sessionTurnsFile,
     sessionScenesDir,

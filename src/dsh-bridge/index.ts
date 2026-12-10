@@ -30,6 +30,7 @@ import {
 } from '../paths.js'
 import type { VaultPaths } from '../paths.js'
 import { ProjectClimateStore } from '../session-store/climate-store.js'
+import { SessionMailbox } from '../session-store/mailbox.js'
 import {
   isSyntheticHarnessMessage,
   SessionStore,
@@ -247,6 +248,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
   const paths = createVaultPaths(vaultRoot)
 
   const sessionStore = new SessionStore(paths)
+  const mailbox = new SessionMailbox(paths)
   const climateStore = new ProjectClimateStore(paths)
   const globalStore = new GlobalStore(paths)
   const claimsStore = new ClaimsStore(paths)
@@ -306,9 +308,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         globalStore
           .listMemories({ originSessionId: nsId, includeCold: true, includeDigested: true })
           .catch(() => []),
-      readAnnotation: (nsId) =>
-        isCanonicalNsSessionId(nsId) ? sessionStore.readAnnotation(nsId) : Promise.resolve(''),
-      writeAnnotation: (nsId, text) => sessionStore.writeAnnotation(nsId, text),
+      readMailbox: (nsId) =>
+        isCanonicalNsSessionId(nsId) ? mailbox.list(nsId) : Promise.resolve([]),
+      appendMail: (nsId, input) => mailbox.append(nsId, input),
+      withdrawMail: (nsId, id) => mailbox.withdraw(nsId, id),
       // Renames never reach the vault, so the panel asks the host for the title it
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {
@@ -570,6 +573,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     globalStore,
     claimsStore,
     consolidator,
+    mailbox,
     workRecallIncludeCompanion: config.workRecallIncludeCompanion === true,
     // Phase 2.10: Strict KV Cache preservation — mid-session `narrative_page_update`
     // stays in conversation tool history and NEVER invalidates `systemPrompt.section`!

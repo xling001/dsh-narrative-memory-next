@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createNarrativeToolHandlers } from '../src/dsh-bridge/tools.js'
+import { SessionMailbox } from '../src/session-store/mailbox.js'
 import { GlobalStore } from '../src/global-store/index.js'
 import { createVaultPaths } from '../src/paths.js'
 import { SessionStore } from '../src/session-store/index.js'
@@ -18,14 +19,17 @@ describe('recall carries the note box', () => {
   let tempDir: string
   let sessionStore: SessionStore
   let handlers: ReturnType<typeof createNarrativeToolHandlers>
+  let mailbox: SessionMailbox
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'dsh-nm-recall-note-'))
     const paths = createVaultPaths(join(tempDir, 'NarrativeVault'))
     sessionStore = new SessionStore(paths)
+    mailbox = new SessionMailbox(paths)
     handlers = createNarrativeToolHandlers({
       sessionStore,
       globalStore: new GlobalStore(paths),
+      mailbox,
     })
   })
 
@@ -42,7 +46,7 @@ describe('recall carries the note box', () => {
       shortId: 'recall',
     })
     await sessionStore.updatePage(meta.id, { facts: '（第 3 轮：改对了）' })
-    await sessionStore.writeAnnotation(meta.id, '你看一下第一条，我觉得它记反了。')
+    await mailbox.append(meta.id, { text: '你看一下第一条，我觉得它记反了。', target: 'memory:note-1' })
 
     const result = await handlers.memory_recall(
       { sessionId: meta.id, turn: 3, preset: 'engineering', projectSlug: 'dshproject' } as never,
@@ -52,6 +56,7 @@ describe('recall carries the note box', () => {
     expect(result.text).toContain('第 3 轮：改对了')
     expect(result.text).toContain('她留的话')
     expect(result.text).toContain('你看一下第一条')
+    expect(result.text).toContain('memory:note-1')
   })
 
   it('still delivers the note when facts are empty', async () => {
@@ -62,7 +67,7 @@ describe('recall carries the note box', () => {
       date: new Date('2026-12-10T09:05:00.000Z'),
       shortId: 'empty1',
     })
-    await sessionStore.writeAnnotation(meta.id, '先别按昨天那条决定做。')
+    await mailbox.append(meta.id, { text: '先别按昨天那条决定做。' })
 
     const result = await handlers.memory_recall(
       { sessionId: meta.id, turn: 1, preset: 'engineering', projectSlug: 'dshproject' } as never,

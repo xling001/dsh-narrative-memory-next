@@ -103,11 +103,11 @@ window.__ModuleLoader__.load({
       return parsed.value;
     }
 
-    async function postAnnotation(hostId, text) {
-      const res = await fetch(API_ROOT + '/annotation', {
+    async function postJson(path, body) {
+      const res = await fetch(API_ROOT + path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ hostId: hostId, text: text }),
+        body: JSON.stringify(body),
       });
       const raw = await res.text();
       let parsed = null;
@@ -218,7 +218,8 @@ window.__ModuleLoader__.load({
       const hostId = sessionIdFromProps(props);
       const [state, setState] = React.useState({ phase: hostId ? 'loading' : 'nosession' });
       const [expanded, setExpanded] = React.useState('');
-      const [annotation, setAnnotation] = React.useState('');
+      const [mailbox, setMailbox] = React.useState([]);
+      const [showAcked, setShowAcked] = React.useState(false);
       const [draft, setDraft] = React.useState('');
       const [editing, setEditing] = React.useState(false);
       const [saving, setSaving] = React.useState(false);
@@ -250,7 +251,7 @@ window.__ModuleLoader__.load({
               memories: (memoriesValue && memoriesValue.memories) || [],
               displayTitle: (pageValue && pageValue.displayTitle) || '',
             });
-            setAnnotation((pageValue && pageValue.annotation) || '');
+            setMailbox((pageValue && pageValue.mailbox) || []);
           })
           .catch((error) => {
             if (!alive) return;
@@ -307,27 +308,51 @@ window.__ModuleLoader__.load({
       const totals = state.totals || { active: 0, superseded: 0 };
       const memories = state.memories || [];
 
-      const saveAnnotation = (text) => {
+      const saveMail = (text) => {
         const next = typeof text === 'string' ? text : draft;
+        if (next.trim().length === 0) return;
         setSaving(true);
         setNotice('');
-        postAnnotation(hostId, next)
-          .then((value) => {
-            const saved = (value && value.annotation) || '';
-            setAnnotation(saved);
-            setDraft(saved);
+        postJson('/mail', { hostId: hostId, text: next, target: 'page' })
+          .then(() => {
+            const entry = {
+              id: 'pending-' + String(Date.now()),
+              at: new Date().toISOString(),
+              target: 'page',
+              text: next.trim(),
+              state: 'open',
+            };
+            setMailbox((current) => [...current, entry]);
+            setDraft('');
             setEditing(false);
-            setNotice(saved.length > 0 ? '已放下 · 模型下次读这一场时会看到' : '已撤下');
+            setNotice('已放下 · 模型下次读这一场时会看到');
           })
           .catch((error) => {
             const raw = String((error && error.message) || error);
-            const hint = /^POST \/annotation$/.test(raw)
+            const hint = /^POST \/mail/.test(raw)
               ? '宿主还没加载这条写入路由，重启 DSH 后再试'
               : raw;
             setNotice('没写进去：' + hint);
           })
           .finally(() => setSaving(false));
       };
+
+      const withdrawMail = (id) => {
+        setSaving(true);
+        postJson('/mail/withdraw', { hostId: hostId, id: id })
+          .then(() => {
+            setMailbox((current) =>
+              current.map((entry) => (entry.id === id ? { ...entry, state: 'withdrawn' } : entry)),
+            );
+            setNotice('已撤回');
+          })
+          .catch((error) => setNotice('没撤下来：' + String((error && error.message) || error)))
+          .finally(() => setSaving(false));
+      };
+
+      const openMail = (mailbox || []).filter((entry) => entry.state === 'open');
+      const answeredMail = (mailbox || []).filter((entry) => entry.state === 'acked');
+
       return h(
         'div',
         { className: 'nm-tab' },
@@ -339,7 +364,20 @@ window.__ModuleLoader__.load({
         h(
           'section',
           { className: 'nm-tabsec' },
-          h('h2', { className: 'nm-h2' }, '信箱', annotation ? h('span', { className: 'nm-count' }, '已留') : null),
+          h('h2', { className: 'nm-h2' }, '信箱', h('span', { className: 'nm-count' }, openMail.length > 0 ? '未收 ' + openMail.length : '')),
+          openMail.map((entry) =>
+            h(
+              'div',
+              { className: 'nm-noteedit', key: entry.id },
+              h('p', { className: 'nm-note' }, entry.text),
+              h(
+                'div',
+                { className: 'nm-boxrow' },
+                h('span', { className: 'nm-mailat' }, entry.at ? entry.at.slice(0, 10) : ''),
+                h('button', { className: 'nm-btn nm-ghost', type: 'button', disabled: saving, onClick: () => withdrawMail(entry.id) }, '撤下'),
+              ),
+            ),
+          ),
           editing
             ? h(
                 'div',
@@ -354,27 +392,32 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'nm-boxrow' },
-                  h('button', { className: 'nm-btn', type: 'button', disabled: saving, onClick: () => saveAnnotation(draft) }, saving ? '放下中…' : '放下'),
+                  h('button', { className: 'nm-btn', type: 'button', disabled: saving, onClick: () => saveMail(draft) }, saving ? '放下中…' : '放下'),
                   h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: () => setEditing(false) }, '取消'),
                 ),
               )
-            : annotation
-              ? h(
+            : h(
+                'button',
+                { className: 'nm-noteempty', type: 'button', onClick: () => { setDraft(''); setEditing(true); } },
+                openMail.length > 0 ? '再留一句……' : '给她留一句话……',
+              ),
+          answeredMail.length > 0
+            ? h(
+                'button',
+                { className: 'nm-ackedtoggle', type: 'button', onClick: () => setShowAcked(!showAcked) },
+                (showAcked ? '收起已收的 ' : '已收 ' + answeredMail.length + ' 封 · 展开'),
+              )
+            : null,
+          showAcked
+            ? answeredMail.map((entry) =>
+                h(
                   'div',
-                  { className: 'nm-noteedit' },
-                  h('p', { className: 'nm-note' }, annotation),
-                  h(
-                    'div',
-                    { className: 'nm-boxrow' },
-                    h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: () => { setDraft(annotation); setEditing(true); } }, '改'),
-                    h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: () => saveAnnotation('') }, '撤下'),
-                  ),
-                )
-              : h(
-                  'button',
-                  { className: 'nm-noteempty', type: 'button', onClick: () => { setDraft(''); setEditing(true); } },
-                  '给她留一句话……',
+                  { className: 'nm-acked', key: entry.id },
+                  h('p', { className: 'nm-note' }, entry.text),
+                  entry.receipt ? h('p', { className: 'nm-receipt' }, '它：' + entry.receipt) : null,
                 ),
+              )
+            : null,
           notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
         ),
         h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
@@ -561,6 +604,14 @@ window.__ModuleLoader__.load({
       .nm-btn.nm-ghost{border-color:var(--nm-rule);background:transparent;color:var(--nm-ink2)}
       .nm-btn.nm-ghost:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
       .nm-saved{font-size:10.5px;margin-top:6px}
+      .nm-mailat{color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
+      .nm-ackedtoggle{align-self:flex-start;margin-top:8px;padding:2px 0;background:none;border:none;cursor:pointer;
+        color:var(--nm-ink2);font:400 10.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em;
+        border-bottom:1px dotted var(--nm-rule)}
+      .nm-ackedtoggle:hover{color:var(--nm-hover)}
+      .nm-acked{margin-top:8px;padding-left:10px;border-left:1px solid var(--nm-rule);opacity:.75}
+      .nm-acked .nm-note{padding:0;border:none;background:none;font-size:12px;color:var(--nm-ink2)}
+      .nm-receipt{margin:3px 0 0;color:var(--nm-ink2);font:400 10.5px/1.7 ui-monospace,Consolas,monospace}
       .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
       .nm-scene{border-top:1px dotted var(--nm-rule)}
       .nm-scene:first-of-type{border-top:none}

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { lintNarrativeCandidate } from '../src/linguistics/index.js'
 import { createVaultPaths } from '../src/paths.js'
+import { SessionMailbox } from '../src/session-store/mailbox.js'
 import { ensureVaultReadme } from '../src/vault-readme.js'
 import {
   clipRawText,
@@ -81,30 +82,23 @@ describe('M2 session-store & project-climate', () => {
     expect(store.paths.sessionPageFile(updatedMeta)).toBe(pageFileBefore)
   })
 
-  it('writes one annotation box that survives page rewrites and clears to empty', async () => {
+  it('keeps the page sections untouched when the mailbox grows', async () => {
     const meta = await store.createSession({
-      title: '信箱测试',
+      title: '信箱隔离测试',
       projectSlug: 'dsh-narrative-memory',
       preset: 'engineering',
       date: new Date('2026-12-10T08:00:00.000Z'),
       shortId: 'mail01',
     })
-    expect(await store.readAnnotation(meta.id)).toBe('')
-
-    await store.writeAnnotation(meta.id, '你看一下第一条，我觉得它记反了。')
-    expect(await store.readAnnotation(meta.id)).toBe('你看一下第一条，我觉得它记反了。')
-
-    // Rewriting the three page sections must leave the note box untouched.
     await store.updatePage(meta.id, { now: '我在改前端。' })
-    expect(await store.readAnnotation(meta.id)).toBe('你看一下第一条，我觉得它记反了。')
-    const page = await store.readPage(meta.id)
-    expect(page.sections.now).toContain('我在改前端')
+    const pageFile = store.paths.sessionPageFile(meta)
+    const before = await readFile(pageFile, 'utf8')
 
-    // One version only: a second write replaces, an empty write clears.
-    await store.writeAnnotation(meta.id, '改成：你先别动第二条。')
-    expect(await store.readAnnotation(meta.id)).toBe('改成：你先别动第二条。')
-    await store.writeAnnotation(meta.id, '')
-    expect(await store.readAnnotation(meta.id)).toBe('')
+    // The mailbox lives in its own file; page.md must not change at all.
+    const mailbox = new SessionMailbox(store.paths)
+    await mailbox.append(meta.id, { text: '你看一下第一条，我觉得它记反了。' })
+    expect(await readFile(pageFile, 'utf8')).toBe(before)
+    expect((await store.readPage(meta.id)).sections.now).toContain('我在改前端')
   })
 
   it('partially overwrites anchored page sections even after human rewrites visible Chinese headings', async () => {

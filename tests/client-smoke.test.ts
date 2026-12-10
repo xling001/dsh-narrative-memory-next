@@ -127,7 +127,7 @@ describe('client half', () => {
         memories: [{ id: 'note-1', kind: 'note', title: '错误边界接住渲染崩溃', body: '她把红卡片看成了坏事。', provenance: 'derived', status: 'active' }],
       },
       '',
-      '你看一下第一条，我觉得它记反了。',
+      [{ id: 'mail-1', at: '2026-12-10T12:00:00.000Z', target: 'page', text: '你看一下第一条，我觉得它记反了。', state: 'open' }],
     ])
     const tab = registrations.find((entry) => entry.slot === 'sidebar.right.pane.tab')
     expect(tab).toBeTruthy()
@@ -141,6 +141,7 @@ describe('client half', () => {
     expect(text).toContain('错误边界接住渲染崩溃')
     expect(text).toContain('信箱')
     expect(text).toContain('你看一下第一条')
+    expect(text).toContain('撤下')
   })
 
   it('registers the panel icon, page and tab title seats', async () => {

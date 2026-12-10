@@ -12,6 +12,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { ClaimRecord, GlobalMemoryRecord } from '../global-store/types.js'
+import type { MailboxEntry } from '../session-store/mailbox.js'
 import type { SceneRecord, SessionPageData } from '../session-store/types.js'
 
 import type { HostSessionMap } from './host-session-map.js'
@@ -73,10 +74,12 @@ export interface NarrativeHttpDeps {
    * for the title it should display now.
    */
   readonly resolveHostTitle?: (hostId: string) => Promise<string | undefined>
-  /** The human's note box for one session. */
-  readonly readAnnotation?: (nsId: string) => Promise<string>
-  /** Replaces the note box; an empty string clears it. */
-  readonly writeAnnotation?: (nsId: string, text: string) => Promise<string>
+  /** Her letters to the model, folded from the event log. */
+  readonly readMailbox?: (nsId: string) => Promise<MailboxEntry[]>
+  /** Appends one letter; returns the folded entry. */
+  readonly appendMail?: (nsId: string, input: { text: string; target?: string }) => Promise<MailboxEntry>
+  /** Withdraws one unanswered letter. */
+  readonly withdrawMail?: (nsId: string, id: string) => Promise<boolean>
 }
 
 /** Small JSON body reader; refuses anything oversized instead of buffering it. */
@@ -144,14 +147,15 @@ export function createNarrativeApiHandler(
       route !== '/scenes' &&
       route !== '/claims' &&
       route !== '/memories' &&
-      route !== '/annotation'
+      route !== '/mail' &&
+      route !== '/mail/withdraw'
     ) {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
       return
     }
 
-    // The note box is the panel's only write. Anything else stays read-only.
-    if (route === '/annotation') {
+    // The mailbox is the panel's only write. Everything else stays read-only.
+    if (route === '/mail' || route === '/mail/withdraw') {
       if ((req.method ?? 'GET') !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
         return
@@ -162,15 +166,29 @@ export function createNarrativeApiHandler(
         sendJson(res, 400, { ok: false, error: 'MISSING_HOST_ID' })
         return
       }
-      if (deps.writeAnnotation === undefined) {
-        sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
-        return
-      }
-      const text = typeof body?.text === 'string' ? body.text : ''
       try {
         const nsId = resolveNsId(deps.hostSessionMap, hostId) ?? hostId
-        const saved = await deps.writeAnnotation(nsId, text)
-        sendJson(res, 200, { ok: true, value: { hostId, nsId, annotation: saved } })
+        if (route === '/mail') {
+          if (deps.appendMail === undefined) {
+            sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+            return
+          }
+          const text = typeof body?.text === 'string' ? body.text : ''
+          const target = typeof body?.target === 'string' ? body.target : undefined
+          const entry = await deps.appendMail(nsId, {
+            text,
+            ...(target === undefined ? {} : { target }),
+          })
+          sendJson(res, 200, { ok: true, value: { hostId, nsId, entry } })
+          return
+        }
+        if (deps.withdrawMail === undefined) {
+          sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+          return
+        }
+        const id = typeof body?.id === 'string' ? body.id : ''
+        const withdrawn = await deps.withdrawMail(nsId, id)
+        sendJson(res, 200, { ok: true, value: { hostId, nsId, withdrawn } })
       } catch (error) {
         sendJson(res, 500, {
           ok: false,
@@ -202,11 +220,11 @@ export function createNarrativeApiHandler(
         } catch {
           hostTitle = undefined
         }
-        let annotation = ''
+        let mailbox: MailboxEntry[] = []
         try {
-          annotation = deps.readAnnotation === undefined ? '' : await deps.readAnnotation(nsId)
+          mailbox = deps.readMailbox === undefined ? [] : await deps.readMailbox(nsId)
         } catch {
-          annotation = ''
+          mailbox = []
         }
         sendJson(res, 200, {
           ok: true,
@@ -214,7 +232,7 @@ export function createNarrativeApiHandler(
             hostId,
             nsId,
             page,
-            annotation,
+            mailbox,
             ...(hostTitle === undefined || hostTitle.length === 0 ? {} : { displayTitle: hostTitle }),
           },
         })

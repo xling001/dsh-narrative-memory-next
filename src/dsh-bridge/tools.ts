@@ -24,6 +24,7 @@ import {
 import { detectSealedLeak } from '../linguistics/lint.js'
 import type { ScenePreset } from '../linguistics/types.js'
 import { MEMORY_TRACKS, trackForPreset, visibleTracksForPreset } from '../paths.js'
+import type { SessionMailbox } from '../session-store/mailbox.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import type { LiveTurnCandidate } from '../session-store/types.js'
 import { isCanonicalNsSessionId } from './host-session-map.js'
@@ -281,6 +282,8 @@ async function buildToolTailPageReminder(
 export function createNarrativeToolHandlers(deps: {
   sessionStore: SessionStore
   globalStore: GlobalStore
+  /** Her letters, when the mailbox module is mounted. Missing = no mailbox. */
+  mailbox?: SessionMailbox
   claimsStore?: ClaimsStore
   consolidator?: Consolidator
   /**
@@ -461,7 +464,10 @@ export function createNarrativeToolHandlers(deps: {
         const facts = page.sections.facts.trim()
         // The human's note box rides along: it is the only channel she has into the
         // model's reading, and it is never injected into the standing prompt.
-        const note = (await deps.sessionStore.readAnnotation(ctx.sessionId)).trim()
+        const note = ((await deps.mailbox?.listOpen(ctx.sessionId)) ?? [])
+          .map((entry) => (entry.target === 'page' ? entry.text : `[${entry.target}] ${entry.text}`))
+          .join('\n')
+          .trim()
         const notePart = note.length > 0 ? `\n【她留的话 · 信箱】\n${note}` : ''
         if (facts.length === 0) {
           return {
@@ -510,7 +516,10 @@ export function createNarrativeToolHandlers(deps: {
           deps.sessionStore.readPage(targetId),
           deps.sessionStore.listScenes(targetId),
         ])
-        const borrowedNote = (await deps.sessionStore.readAnnotation(targetId)).trim()
+        const borrowedNote = ((await deps.mailbox?.listOpen(targetId)) ?? [])
+          .map((entry) => (entry.target === 'page' ? entry.text : `[${entry.target}] ${entry.text}`))
+          .join('\n')
+          .trim()
 
         const lines: string[] = [
           `【跨会话借阅（只读）· ${meta.id}｜${meta.title}】`,

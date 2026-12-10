@@ -230,27 +230,51 @@ describe('panel api', () => {
     expect(value.memories[0]).not.toHaveProperty('filePath')
   })
 
-  it('writes the note box over POST and refuses GET on the same path', async () => {
-    const writes: { nsId: string; text: string }[] = []
+  it('appends a letter over POST and refuses GET on the same path', async () => {
+    const writes: { nsId: string; text: string; target?: string }[] = []
     const handler = createNarrativeApiHandler({
       ...deps({ 'host-uuid': page.id }),
-      writeAnnotation: (nsId, text) => {
-        writes.push({ nsId, text })
-        return Promise.resolve(text.trim())
+      appendMail: (nsId, input) => {
+        writes.push({ nsId, text: input.text, ...(input.target === undefined ? {} : { target: input.target }) })
+        return Promise.resolve({
+          id: 'mail-1',
+          at: '2026-12-10T12:00:00.000Z',
+          target: input.target ?? 'page',
+          text: input.text.trim(),
+          state: 'open' as const,
+        })
       },
     })
-    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/annotation`, {
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/mail`, {
       hostId: 'host-uuid',
       text: ' 你看一下第一条 ',
+      target: 'claim:claim-1',
     })
     expect(ok.status).toBe(200)
-    expect(ok.body).toMatchObject({ ok: true, value: { nsId: page.id, annotation: '你看一下第一条' } })
-    expect(writes).toEqual([{ nsId: page.id, text: ' 你看一下第一条 ' }])
+    expect(ok.body).toMatchObject({ ok: true, value: { nsId: page.id, entry: { id: 'mail-1', state: 'open' } } })
+    expect(writes).toEqual([{ nsId: page.id, text: ' 你看一下第一条 ', target: 'claim:claim-1' }])
 
-    const refused = await call(handler, `${NARRATIVE_API_PREFIX}/annotation`)
+    const refused = await call(handler, `${NARRATIVE_API_PREFIX}/mail`)
     expect(refused.status).toBe(405)
   })
 
+  it('withdraws a letter over POST', async () => {
+    const withdrawn: string[] = []
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      withdrawMail: (nsId, id) => {
+        withdrawn.push(`${nsId}:${id}`)
+        return Promise.resolve(true)
+      },
+    })
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/mail/withdraw`, {
+      hostId: 'host-uuid',
+      id: 'mail-1',
+    })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({ ok: true, value: { withdrawn: true } })
+    expect(withdrawn).toEqual([`${page.id}:mail-1`])
+  })
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)
