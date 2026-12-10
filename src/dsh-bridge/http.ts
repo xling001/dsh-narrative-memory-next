@@ -11,6 +11,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
+import type { ClaimRecord } from '../global-store/types.js'
 import type { SceneRecord, SessionPageData } from '../session-store/types.js'
 
 import type { HostSessionMap } from './host-session-map.js'
@@ -30,12 +31,28 @@ export interface PanelScene {
   readonly quoteVerified?: boolean
 }
 
+/** One decision, trimmed to what a reader needs to see it was decided and then overruled. */
+export interface PanelClaim {
+  readonly id: string
+  readonly statement: string
+  readonly status: string
+  readonly provenance: string
+  readonly validFrom: string
+  readonly supersededBy?: string
+  readonly correctionNote?: string
+}
+
 export interface NarrativeHttpDeps {
   readonly hostSessionMap: HostSessionMap
   /** Resolves a canonical `ns-…` id to its page; null when the id is unknown. */
   readonly readPage: (nsId: string) => Promise<SessionPageData | null>
   /** Sealed scenes are excluded by the store itself, never filtered in the browser. */
   readonly listScenes: (nsId: string) => Promise<SceneRecord[]>
+  /**
+   * Every claim in the ledger, superseded ones included. The route narrows this to
+   * the session's own decisions — the right column is not a second vault browser.
+   */
+  readonly listClaims: () => Promise<ClaimRecord[]>
 }
 
 type Envelope = { ok: true; value: unknown } | { ok: false; error: string; message?: string }
@@ -78,7 +95,7 @@ export function createNarrativeApiHandler(
       : url.pathname
     const route = suffix === '' ? '/' : suffix
 
-    if (route !== '/session-page' && route !== '/scenes') {
+    if (route !== '/session-page' && route !== '/scenes' && route !== '/claims') {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
       return
     }
@@ -98,6 +115,29 @@ export function createNarrativeApiHandler(
       if (route === '/session-page') {
         const page = await deps.readPage(nsId)
         sendJson(res, 200, { ok: true, value: { hostId, nsId, page } })
+        return
+      }
+      if (route === '/claims') {
+        const all = await deps.listClaims()
+        const mine = all
+          .filter((claim) => claim.originSessionId === nsId)
+          .map(
+            (claim): PanelClaim => ({
+              id: claim.id,
+              statement: claim.statement,
+              status: claim.status,
+              provenance: claim.provenance,
+              validFrom: claim.validFrom,
+              ...(claim.supersededBy === undefined ? {} : { supersededBy: claim.supersededBy }),
+              ...(claim.correctionNote === undefined ? {} : { correctionNote: claim.correctionNote }),
+            }),
+          )
+        const active = all.filter((claim) => claim.status !== 'superseded' && !claim.cold).length
+        const superseded = all.filter((claim) => claim.status === 'superseded').length
+        sendJson(res, 200, {
+          ok: true,
+          value: { hostId, nsId, claims: mine, totals: { active, superseded } },
+        })
         return
       }
       const scenes = await deps.listScenes(nsId)

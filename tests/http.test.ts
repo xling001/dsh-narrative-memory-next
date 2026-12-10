@@ -73,6 +73,41 @@ function deps(mapped: Record<string, string>) {
             ]
           : [],
       ),
+    listClaims: () =>
+      Promise.resolve([
+        {
+          id: 'claim-1',
+          entity: 'project:dshproject',
+          attribute: 'panel_scope',
+          subjectKey: 'project:dshproject::panel_scope',
+          value: 'session-only',
+          statement: '右栏只看本场',
+          status: 'valid' as const,
+          provenance: 'original' as const,
+          originSessionId: page.id,
+          originSceneIds: [],
+          validFrom: '2026-12-10T10:00:00.000Z',
+          recordedAt: '2026-12-10T10:00:00.000Z',
+          binding: 'session' as const,
+          cold: false,
+        },
+        {
+          id: 'claim-2',
+          entity: 'project:dshproject',
+          attribute: 'panel_scope',
+          subjectKey: 'project:dshproject::panel_scope',
+          value: 'whole-vault',
+          statement: '右栏给全库',
+          status: 'superseded' as const,
+          provenance: 'original' as const,
+          originSessionId: 'ns-other',
+          originSceneIds: [],
+          validFrom: '2026-12-09T10:00:00.000Z',
+          recordedAt: '2026-12-09T10:00:00.000Z',
+          binding: 'session' as const,
+          cold: false,
+        },
+      ]),
   }
 }
 
@@ -111,6 +146,15 @@ describe('panel api', () => {
     expect(value.scenes).toHaveLength(1)
     expect(value.scenes[0]).toMatchObject({ id: 'scene-1', turn: 7, title: '别看错时文档' })
     expect(value.scenes[0]).not.toHaveProperty('filePath')
+  })
+
+  it('returns only this session\'s decisions, plus whole-vault totals', async () => {
+    const handler = createNarrativeApiHandler(deps({ 'host-uuid': page.id }))
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/claims?hostId=host-uuid`)
+    expect(result.status).toBe(200)
+    const value = (result.body as { value: { claims: { id: string }[]; totals: { active: number; superseded: number } } }).value
+    expect(value.claims.map((claim) => claim.id)).toEqual(['claim-1'])
+    expect(value.totals).toEqual({ active: 1, superseded: 1 })
   })
 
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {

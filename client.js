@@ -130,6 +130,23 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function ClaimRow(props) {
+      const claim = props.claim || {};
+      return h(
+        'div',
+        { className: props.superseded ? 'nm-claim nm-superseded' : 'nm-claim' },
+        h('span', { className: 'nm-claimstat' }, props.superseded ? '已推翻' : '现行'),
+        h(
+          'span',
+          { className: 'nm-claimtext' },
+          claim.statement || claim.value || '',
+          props.superseded && claim.correctionNote
+            ? h('span', { className: 'nm-claimnote' }, claim.correctionNote)
+            : null,
+        ),
+      );
+    }
+
     function SceneRow(props) {
       const scene = props.scene || {};
       return h(
@@ -168,14 +185,20 @@ window.__ModuleLoader__.load({
         let alive = true;
         setState({ phase: 'loading' });
         const query = '?hostId=' + encodeURIComponent(hostId);
-        Promise.all([callApi('/session-page' + query), callApi('/scenes' + query)])
-          .then(([pageValue, scenesValue]) => {
+        Promise.all([
+          callApi('/session-page' + query),
+          callApi('/scenes' + query),
+          callApi('/claims' + query),
+        ])
+          .then(([pageValue, scenesValue, claimsValue]) => {
             if (!alive) return;
             setState({
               phase: 'ok',
               page: pageValue ? pageValue.page : null,
               nsId: (pageValue && pageValue.nsId) || (scenesValue && scenesValue.nsId) || '',
               scenes: (scenesValue && scenesValue.scenes) || [],
+              claims: (claimsValue && claimsValue.claims) || [],
+              totals: (claimsValue && claimsValue.totals) || { active: 0, superseded: 0 },
             });
           })
           .catch((error) => {
@@ -237,6 +260,23 @@ window.__ModuleLoader__.load({
         h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
         h(TabSection, { title: '本场事实与更正', text: sections.facts, emptyHint: '还没有更正。' }),
         h(TabSection, { title: '本场未完', text: sections.open, emptyHint: '没有悬着的事。' }),
+        h(
+          'section',
+          { className: 'nm-tabsec' },
+          h('h2', { className: 'nm-h2' }, '决定账本', h('span', { className: 'nm-count' }, String(claims.length))),
+          claims.length === 0
+            ? h('p', { className: 'nm-line nm-dim' }, '这一场还没落下决定。')
+            : claims.map((claim) =>
+                h(ClaimRow, { key: claim.id, claim, superseded: claim.status === 'superseded' }),
+              ),
+          totals && (totals.active > 0 || totals.superseded > 0)
+            ? h(
+                'p',
+                { className: 'nm-line nm-dim nm-totals' },
+                '全库另有 ' + String(totals.active) + ' 条现行 · ' + String(totals.superseded) + ' 条已推翻',
+              )
+            : null,
+        ),
         h(
           'section',
           { className: 'nm-tabsec' },
@@ -369,6 +409,23 @@ window.__ModuleLoader__.load({
       .nm-scenebody .nm-line{font-size:12px;line-height:1.9;margin:0 0 4px}
       .nm-quote{margin:6px 0 0;padding-left:10px;border-left:2px solid var(--dsw-alias-brand-primary);
         color:var(--nm-ink2);font:400 11.5px/1.8 "Songti SC","Source Han Serif SC",serif}
+      .nm-claim{display:flex;gap:8px;padding:5px 0;font:400 12px/1.85 "Songti SC","Source Han Serif SC",serif}
+      .nm-claimstat{flex:0 0 34px;color:var(--nm-ink2);font:400 9px/1.9 ui-monospace,Consolas,monospace}
+      .nm-claimtext{flex:1;min-width:0}
+      .nm-superseded .nm-claimtext{text-decoration:line-through;color:var(--nm-ink2);opacity:.8}
+      .nm-claimnote{display:block;text-decoration:none;font:400 10.5px/1.7 ui-monospace,Consolas,monospace;
+        color:var(--nm-ink2);opacity:.85;margin-top:2px}
+      .nm-totals{margin-top:8px;font-size:10.5px}
+      /* Reading text: one serif stack, weight pinned, line length capped. */
+      .nm-tab .nm-line,
+      .nm-tab .nm-claimtext,
+      .nm-tab .nm-scenetitle,
+      .nm-tab .nm-scenebody .nm-line{
+        font-family:"Songti SC","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif;
+        font-weight:400;
+        letter-spacing:.01em;
+        max-width:62ch;
+      }
     `;
 
     return {
