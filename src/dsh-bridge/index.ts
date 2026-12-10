@@ -286,6 +286,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         isCanonicalNsSessionId(nsId)
           ? sessionStore.readPage(nsId).catch(() => null)
           : Promise.resolve(null),
+      listScenes: (nsId) =>
+        isCanonicalNsSessionId(nsId)
+          ? sessionStore.listScenes(nsId).catch(() => [])
+          : Promise.resolve([]),
     })
     // Call as a method: the service reads its own state through `this`, so a
     // detached reference throws "Cannot read properties of undefined".

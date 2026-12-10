@@ -52,6 +52,27 @@ function deps(mapped: Record<string, string>) {
     } as unknown as HostSessionMap,
     readPage: (nsId: string) =>
       Promise.resolve(nsId === page.id ? page : null),
+    listScenes: (nsId: string) =>
+      Promise.resolve(
+        nsId === page.id
+          ? [
+              {
+                id: 'scene-1',
+                filePath: 'ignored',
+                originSessionId: page.id,
+                turn: 7,
+                dateStamp: '20261210',
+                shortId: 'wxyz',
+                slug: 'sandbox',
+                title: '别看错时文档',
+                createdAt: '2026-12-10T11:00:00.000Z',
+                provenance: 'original' as const,
+                tinted: false,
+                body: '她把旧稿摁住了。',
+              },
+            ]
+          : [],
+      ),
   }
 }
 
@@ -80,6 +101,16 @@ describe('panel api', () => {
     const result = await call(handler, `${NARRATIVE_API_PREFIX}/session-page?hostId=session-bare-uuid`)
     expect(result.status).toBe(200)
     expect(result.body).toMatchObject({ ok: true, value: { nsId: page.id, page: { id: page.id } } })
+  })
+
+  it('projects scenes without exposing host file paths', async () => {
+    const handler = createNarrativeApiHandler(deps({ 'host-uuid': page.id }))
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/scenes?hostId=host-uuid`)
+    expect(result.status).toBe(200)
+    const value = (result.body as { value: { scenes: Record<string, unknown>[] } }).value
+    expect(value.scenes).toHaveLength(1)
+    expect(value.scenes[0]).toMatchObject({ id: 'scene-1', turn: 7, title: '别看错时文档' })
+    expect(value.scenes[0]).not.toHaveProperty('filePath')
   })
 
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {

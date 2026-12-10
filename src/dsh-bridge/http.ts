@@ -11,17 +11,31 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { SessionPageData } from '../session-store/types.js'
+import type { SceneRecord, SessionPageData } from '../session-store/types.js'
 
 import type { HostSessionMap } from './host-session-map.js'
 
 /** Must match the client half's fetch prefix exactly. */
 export const NARRATIVE_API_PREFIX = '/dsh-narrative-memory/api'
 
+/** What the panel is allowed to see of one scene: the record minus host file paths. */
+export interface PanelScene {
+  readonly id: string
+  readonly title: string
+  readonly turn: number
+  readonly dateStamp: string
+  readonly provenance: string
+  readonly body: string
+  readonly quote?: string
+  readonly quoteVerified?: boolean
+}
+
 export interface NarrativeHttpDeps {
   readonly hostSessionMap: HostSessionMap
   /** Resolves a canonical `ns-…` id to its page; null when the id is unknown. */
   readonly readPage: (nsId: string) => Promise<SessionPageData | null>
+  /** Sealed scenes are excluded by the store itself, never filtered in the browser. */
+  readonly listScenes: (nsId: string) => Promise<SceneRecord[]>
 }
 
 type Envelope = { ok: true; value: unknown } | { ok: false; error: string; message?: string }
@@ -64,7 +78,7 @@ export function createNarrativeApiHandler(
       : url.pathname
     const route = suffix === '' ? '/' : suffix
 
-    if (route !== '/session-page') {
+    if (route !== '/session-page' && route !== '/scenes') {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
       return
     }
@@ -81,8 +95,26 @@ export function createNarrativeApiHandler(
 
     try {
       const nsId = resolveNsId(deps.hostSessionMap, hostId) ?? hostId
-      const page = await deps.readPage(nsId)
-      sendJson(res, 200, { ok: true, value: { hostId, nsId, page } })
+      if (route === '/session-page') {
+        const page = await deps.readPage(nsId)
+        sendJson(res, 200, { ok: true, value: { hostId, nsId, page } })
+        return
+      }
+      const scenes = await deps.listScenes(nsId)
+      const value = scenes.map((scene): PanelScene => {
+        const projection: PanelScene = {
+          id: scene.id,
+          title: scene.title,
+          turn: scene.turn,
+          dateStamp: scene.dateStamp,
+          provenance: scene.provenance,
+          body: scene.body,
+          ...(scene.quote === undefined ? {} : { quote: scene.quote }),
+          ...(scene.quoteVerified === undefined ? {} : { quoteVerified: scene.quoteVerified }),
+        }
+        return projection
+      })
+      sendJson(res, 200, { ok: true, value: { hostId, nsId, scenes: value } })
     } catch (error) {
       sendJson(res, 500, {
         ok: false,

@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
     }
 
     function TabTitle() {
-      return h('span', { className: 'nm-tabtitle' }, '本场记忆');
+      return h('span', { className: 'nm-tabtitle' }, '本场');
     }
 
     const API_ROOT = '/dsh-narrative-memory/api';
@@ -130,9 +130,35 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function SceneRow(props) {
+      const scene = props.scene || {};
+      return h(
+        'div',
+        { className: 'nm-scene' },
+        h(
+          'button',
+          { className: 'nm-scenerow', type: 'button', onClick: props.onToggle, 'aria-expanded': props.expanded },
+          h('span', { className: 'nm-turn' }, '第 ' + String(scene.turn || 0) + ' 轮'),
+          h('span', { className: 'nm-scenetitle' }, scene.title || scene.id || ''),
+          h('span', { className: 'nm-prov' }, scene.provenance || ''),
+        ),
+        props.expanded
+          ? h(
+              'div',
+              { className: 'nm-scenebody' },
+              (scene.body || '').split('\n').map((line, i) =>
+                line.trim().length > 0 ? h('p', { className: 'nm-line', key: String(i) }, line) : null,
+              ),
+              scene.quote ? h('blockquote', { className: 'nm-quote' }, scene.quote) : null,
+            )
+          : null,
+      );
+    }
+
     function TabBody(props) {
       const hostId = sessionIdFromProps(props);
       const [state, setState] = React.useState({ phase: hostId ? 'loading' : 'nosession' });
+      const [expanded, setExpanded] = React.useState('');
 
       React.useEffect(() => {
         if (!hostId) {
@@ -141,10 +167,16 @@ window.__ModuleLoader__.load({
         }
         let alive = true;
         setState({ phase: 'loading' });
-        callApi('/session-page?hostId=' + encodeURIComponent(hostId))
-          .then((value) => {
+        const query = '?hostId=' + encodeURIComponent(hostId);
+        Promise.all([callApi('/session-page' + query), callApi('/scenes' + query)])
+          .then(([pageValue, scenesValue]) => {
             if (!alive) return;
-            setState({ phase: 'ok', page: value ? value.page : null, nsId: value ? value.nsId : '' });
+            setState({
+              phase: 'ok',
+              page: pageValue ? pageValue.page : null,
+              nsId: (pageValue && pageValue.nsId) || (scenesValue && scenesValue.nsId) || '',
+              scenes: (scenesValue && scenesValue.scenes) || [],
+            });
           })
           .catch((error) => {
             if (!alive) return;
@@ -196,6 +228,7 @@ window.__ModuleLoader__.load({
       }
 
       const sections = state.page.sections || {};
+      const scenes = state.scenes || [];
       return h(
         'div',
         { className: 'nm-tab' },
@@ -204,6 +237,16 @@ window.__ModuleLoader__.load({
         h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
         h(TabSection, { title: '本场事实与更正', text: sections.facts, emptyHint: '还没有更正。' }),
         h(TabSection, { title: '本场未完', text: sections.open, emptyHint: '没有悬着的事。' }),
+        h(
+          'section',
+          { className: 'nm-tabsec' },
+          h('h2', { className: 'nm-h2' }, '第一现场', h('span', { className: 'nm-count' }, String(scenes.length))),
+          scenes.length === 0
+            ? h('p', { className: 'nm-line nm-dim' }, '这一场还没有现场。')
+            : scenes.map((scene, index) =>
+                h(SceneRow, { key: scene.id || String(index), scene, expanded: expanded === scene.id, onToggle: () => setExpanded(expanded === scene.id ? '' : scene.id) }),
+              ),
+        ),
         h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
       );
     }
@@ -220,7 +263,7 @@ window.__ModuleLoader__.load({
             if (props && typeof props.openNarrativeTab === 'function') props.openNarrativeTab();
           },
         },
-        '本场记忆',
+        '本场',
       );
     }
 
@@ -312,6 +355,20 @@ window.__ModuleLoader__.load({
         background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
       .nm-sessiontitle{margin:-6px 0 10px;font-size:12px}
+      .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
+      .nm-scene{border-top:1px dotted var(--nm-line)}
+      .nm-scene:first-of-type{border-top:none}
+      .nm-scenerow{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 0;background:none;
+        border:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
+      .nm-scenerow:hover .nm-scenetitle{color:var(--dsw-alias-brand-primary)}
+      .nm-turn{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace}
+      .nm-scenetitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+        font:400 12px/1.7 "Songti SC","Source Han Serif SC",serif}
+      .nm-prov{flex:0 0 auto;color:var(--nm-ink2);font:400 8.5px/1.6 ui-monospace,Consolas,monospace;opacity:.7}
+      .nm-scenebody{padding:2px 0 10px 2px;border-left:1px solid var(--nm-line);margin-left:2px;padding-left:10px}
+      .nm-scenebody .nm-line{font-size:12px;line-height:1.9;margin:0 0 4px}
+      .nm-quote{margin:6px 0 0;padding-left:10px;border-left:2px solid var(--dsw-alias-brand-primary);
+        color:var(--nm-ink2);font:400 11.5px/1.8 "Songti SC","Source Han Serif SC",serif}
     `;
 
     return {
@@ -335,7 +392,7 @@ window.__ModuleLoader__.load({
               ctx.inject(['sidebarRightTabs'], (injected) => {
                 const tabs = injected.get('sidebarRightTabs');
                 if (tabs && typeof tabs.register === 'function') {
-                  return tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场记忆' });
+                  return tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场' });
                 }
                 return undefined;
               }),
@@ -350,7 +407,7 @@ window.__ModuleLoader__.load({
                 if (peer && typeof peer.registerTab === 'function') {
                   return peer.registerTab({
                     id: BETTER_TAB_TYPE,
-                    title: () => '本场记忆',
+                    title: () => '本场',
                     description: () => '这一场的此刻页与第一现场',
                     icon: (size) => Icon({ size }),
                     order: 60,
