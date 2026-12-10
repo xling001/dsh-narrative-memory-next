@@ -275,6 +275,56 @@ describe('panel api', () => {
     expect(ok.body).toMatchObject({ ok: true, value: { withdrawn: true } })
     expect(withdrawn).toEqual([`${page.id}:mail-1`])
   })
+  it('takes her verdict on one entry, and refuses a verdict without a reason', async () => {
+    const seen: { id: string; voided: boolean; reason?: string }[] = []
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      setMemoryVerdict: (_nsId, input) => {
+        seen.push({ id: input.id, voided: input.voided, ...(input.reason === undefined ? {} : { reason: input.reason }) })
+        if (input.id === 'ghost') return Promise.resolve(null)
+        return Promise.resolve({
+          id: input.id,
+          status: input.voided ? 'superseded' : 'active',
+          ...(input.voided && input.reason !== undefined ? { supersededReason: input.reason } : {}),
+        })
+      },
+    })
+
+    const noReason = await callPost(handler, `${NARRATIVE_API_PREFIX}/memory-verdict`, {
+      hostId: 'host-uuid',
+      id: 'note-1',
+      voided: true,
+    })
+    expect(noReason.status).toBe(400)
+    expect(noReason.body).toMatchObject({ ok: false, error: 'MISSING_REASON' })
+    expect(seen).toEqual([])
+
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/memory-verdict`, {
+      hostId: 'host-uuid',
+      id: 'note-1',
+      voided: true,
+      reason: ' 这条把顺序记反了 ',
+    })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({
+      ok: true,
+      value: { nsId: page.id, memory: { id: 'note-1', status: 'superseded', supersededReason: '这条把顺序记反了' } },
+    })
+
+    const restored = await callPost(handler, `${NARRATIVE_API_PREFIX}/memory-verdict`, {
+      hostId: 'host-uuid',
+      id: 'note-1',
+      voided: false,
+    })
+    expect(restored.body).toMatchObject({ ok: true, value: { memory: { status: 'active' } } })
+
+    const ghost = await callPost(handler, `${NARRATIVE_API_PREFIX}/memory-verdict`, {
+      hostId: 'host-uuid',
+      id: 'ghost',
+      voided: false,
+    })
+    expect(ghost.status).toBe(404)
+  })
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)

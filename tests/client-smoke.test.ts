@@ -191,6 +191,9 @@ describe('client half', () => {
     // A wrong entry stays on the page with its verdict, not hidden.
     expect(text).toContain('旧的顺序理解')
     expect(text).toContain('已作废')
+    // And she can cast that verdict herself, or take it back.
+    expect(text).toContain('标作废')
+    expect(text).toContain('恢复')
   })
 
   it('opens the letter box on the row she pointed at, not at the top of the tab', async () => {

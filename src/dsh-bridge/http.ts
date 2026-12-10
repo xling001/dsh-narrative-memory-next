@@ -53,6 +53,8 @@ export interface PanelMemory {
   readonly status: string
   /** Present when the entry was declared wrong; points at what replaced it. */
   readonly supersededBy?: string
+  /** Why it was declared wrong — always present when a human marked it by hand. */
+  readonly supersededReason?: string
   readonly body: string
   readonly pinned: boolean
 }
@@ -82,6 +84,14 @@ export interface NarrativeHttpDeps {
   readonly appendMail?: (nsId: string, input: { text: string; target?: string }) => Promise<MailboxEntry>
   /** Withdraws one unanswered letter. */
   readonly withdrawMail?: (nsId: string, id: string) => Promise<boolean>
+  /**
+   * Her own verdict on one entry. Marking needs a reason because a status change
+   * without one is just a missing memory; restoring drops the reason with it.
+   */
+  readonly setMemoryVerdict?: (
+    nsId: string,
+    input: { id: string; voided: boolean; reason?: string },
+  ) => Promise<{ id: string; status: string; supersededReason?: string } | null>
 }
 
 /** Small JSON body reader; refuses anything oversized instead of buffering it. */
@@ -150,14 +160,16 @@ export function createNarrativeApiHandler(
       route !== '/claims' &&
       route !== '/memories' &&
       route !== '/mail' &&
-      route !== '/mail/withdraw'
+      route !== '/mail/withdraw' &&
+      route !== '/memory-verdict'
     ) {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
       return
     }
 
-    // The mailbox is the panel's only write. Everything else stays read-only.
-    if (route === '/mail' || route === '/mail/withdraw') {
+    // The panel writes in exactly two places: a letter of hers, and her verdict on
+    // one entry (status + reason only). Everything else stays read-only.
+    if (route === '/mail' || route === '/mail/withdraw' || route === '/memory-verdict') {
       if ((req.method ?? 'GET') !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
         return
@@ -170,6 +182,34 @@ export function createNarrativeApiHandler(
       }
       try {
         const nsId = resolveNsId(deps.hostSessionMap, hostId) ?? hostId
+        if (route === '/memory-verdict') {
+          if (deps.setMemoryVerdict === undefined) {
+            sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+            return
+          }
+          const id = typeof body?.id === 'string' ? body.id.trim() : ''
+          if (id.length === 0) {
+            sendJson(res, 400, { ok: false, error: 'MISSING_ID' })
+            return
+          }
+          const voided = body?.voided === true
+          const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
+          if (voided && reason.length === 0) {
+            sendJson(res, 400, { ok: false, error: 'MISSING_REASON' })
+            return
+          }
+          const updated = await deps.setMemoryVerdict(nsId, {
+            id,
+            voided,
+            ...(reason.length === 0 ? {} : { reason }),
+          })
+          if (updated === null) {
+            sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: id })
+            return
+          }
+          sendJson(res, 200, { ok: true, value: { hostId, nsId, memory: updated } })
+          return
+        }
         if (route === '/mail') {
           if (deps.appendMail === undefined) {
             sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
@@ -274,6 +314,9 @@ export function createNarrativeApiHandler(
             provenance: record.provenance,
             status: record.status,
             ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
+            ...(record.supersededReason === undefined
+              ? {}
+              : { supersededReason: record.supersededReason }),
             body: record.body,
             pinned: record.pinned === true,
           }),

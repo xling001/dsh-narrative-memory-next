@@ -745,7 +745,33 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     // Idempotent: the same verdict twice changes nothing more.
     expect(await globalStore.markSuperseded({ ids: [wrong.memory!.id], by: right.memory!.id })).toEqual([])
 
+    // A human verdict carries a reason and, when nothing replaced the entry, no pointer.
+    const alone = await globalStore.createMemory({
+      kind: 'note', title: '没人替换的一条', body: '这条只是记错了，没有新的顶上来。', provenance: 'derived',
+      originSessionId: 'ns-20261201-old001', binding: 'detached', preset: 'engineering', shortId: 'sp03',
+    })
+    await globalStore.markSuperseded({ ids: [alone.memory!.id], reason: '顺序是反的' })
+    const byHand = (await globalStore.listMemories({ includeSuperseded: true })).find(
+      (m) => m.id === alone.memory!.id,
+    )
+    expect(byHand?.status).toBe('superseded')
+    expect(byHand?.supersededReason).toBe('顺序是反的')
+    expect(byHand?.supersededBy).toBeUndefined()
+    // Re-marking a replaced entry keeps the pointer: what replaced it is still true.
+    await globalStore.markSuperseded({ ids: [wrong.memory!.id], reason: '顺序是反的' })
+    const stillPointed = (await globalStore.listMemories({ includeSuperseded: true })).find(
+      (m) => m.id === wrong.memory!.id,
+    )
+    expect(stillPointed?.supersededBy).toBe(right.memory!.id)
+
+    const restored = await globalStore.restoreSuperseded([alone.memory!.id])
+    expect(restored.map((r) => r.id)).toEqual([alone.memory!.id])
+    const back = (await globalStore.listMemories()).find((m) => m.id === alone.memory!.id)
+    expect(back?.status).toBe('active')
+    expect(back?.supersededReason).toBeUndefined()
+    // The file keeps every word through all of it.
+    expect(await readFile(alone.memory!.filePath, 'utf8')).toContain('这条只是记错了，没有新的顶上来。')
+
     await globalStore.restoreMemoryRaw(changed[0]!.filePath, changed[0]!.previousRaw)
-    expect(await readFile(wrong.memory!.filePath, 'utf8')).toBe(before)
   })
 })

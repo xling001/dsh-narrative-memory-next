@@ -94,7 +94,7 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
    界面拿到 `ref` 后**按名字显示它指向的那一条**（那条就是本场产出的，已在屏上），不是甩一个 id。
    **指向怎么给**：决定账本、本场手记每一行右边一个很淡的「留给它」，点下去那一刻写信框就长在那一行下面（不跳到页顶），信记成 `claim:<id>` / `memory:<id>`；页顶那个写信框给「这一段 / Horizon」两个选项。未收列表里会标出每条指向哪儿。信放出去后指向自动回到「这一段」。
 2. ~~手记「被推翻」语义~~ **已完成**：状态加 `superseded`，`supersededBy` 有了写手（`GlobalStore.markSuperseded`），整理 Step 3 允许模型在写新条时带 `supersedes: [旧 id]`。硬门：**只能标这次 prompt 里给它看过的条目**（和「后来再看」同一条规则），旧条正文一字不改，只加状态与指针。`listMemories` 默认把作废的滤掉，要看得传 `includeSuperseded`。形状照 `ROADMAP.md:103` 的 curator 三件事，没有新增模块。
-3. **界面「标作废」**：人改状态、不碰正文、`journal` 记 `actor: human`。后端 `markSuperseded` 已经有了，缺的只是那个按钮。
+3. ~~界面「标作废」~~ **已完成**：本场手记每行多一个「标作废」（已作废的行变成「恢复」）。点标作废 → 该行下面长出理由框，理由必填（`ROADMAP.md:21` 的要求），写进 frontmatter `supersededReason`；只改状态，正文一字不动。恢复把状态、理由、指针一起清掉。路由 `POST /memory-verdict`（`{hostId, id, voided, reason?}`），不传理由直接 400 `MISSING_REASON`，未知 id 404。
 4. **项目气候写入**：`ProjectClimateStore.updateClimate` 目前**零调用者**，气候只有空模板、从没被写过。建议整理 Step 3 顺手写一次；放第 3 步还是单开一步待作者定。
 5. **左栏全局面板**：仍是占位页。
 6. **审美收尾**：紫罗兰面积、字号、暗色观感，以作者眼睛为准。

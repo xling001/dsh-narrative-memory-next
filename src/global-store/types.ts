@@ -107,6 +107,8 @@ export interface GlobalMemoryRecord {
   readonly originTurnIds: readonly string[]
   readonly digestedIds: readonly string[]
   readonly supersededBy?: string
+  /** Why the entry was declared wrong. Required when a human marks one by hand. */
+  readonly supersededReason?: string
   readonly tinted: boolean
   readonly tones: readonly string[]
   readonly pinned?: boolean

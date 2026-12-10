@@ -318,6 +318,31 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         isCanonicalNsSessionId(nsId) ? mailbox.list(nsId) : Promise.resolve([]),
       appendMail: (nsId, input) => mailbox.append(nsId, input),
       withdrawMail: (nsId, id) => mailbox.withdraw(nsId, id),
+      // Her own verdict on one entry: status + reason only, never the body.
+      setMemoryVerdict: async (nsId, input) => {
+        if (!isCanonicalNsSessionId(nsId)) return null
+        const current = async (): Promise<
+          { id: string; status: string; supersededReason?: string } | undefined
+        > => {
+          const found = (
+            await globalStore.listMemories({ includeSuperseded: true, includeDigested: true })
+          ).find((memory) => memory.id === input.id)
+          if (found === undefined) return undefined
+          return {
+            id: found.id,
+            status: found.status,
+            ...(found.supersededReason === undefined ? {} : { supersededReason: found.supersededReason }),
+          }
+        }
+        if (input.voided) {
+          const reason = input.reason?.trim() ?? ''
+          if (reason.length === 0) throw new Error('marking an entry wrong needs a reason')
+          await globalStore.markSuperseded({ ids: [input.id], reason })
+          return (await current()) ?? null
+        }
+        await globalStore.restoreSuperseded([input.id])
+        return (await current()) ?? null
+      },
       // Renames never reach the vault, so the panel asks the host for the title it
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {

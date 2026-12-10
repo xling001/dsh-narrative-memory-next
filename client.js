@@ -195,6 +195,16 @@ window.__ModuleLoader__.load({
             { className: 'nm-leave', type: 'button', onClick: props.onPoint, title: '指着这一条给模型留话' },
             '留给它',
           ),
+          h(
+            'button',
+            {
+              className: 'nm-leave',
+              type: 'button',
+              onClick: props.onVerdict,
+              title: voided ? '撤销作废，回到现行' : '标作废：只改状态，不动正文，要写一句理由',
+            },
+            voided ? '恢复' : '标作废',
+          ),
         ),
         props.expanded
           ? h(
@@ -205,6 +215,9 @@ window.__ModuleLoader__.load({
               ),
               voided && memory.supersededBy
                 ? h('p', { className: 'nm-line nm-dim nm-voidnote' }, '这条被标作废，换成了 ' + props.refLabel(memory.supersededBy))
+                : null,
+              voided && memory.supersededReason
+                ? h('p', { className: 'nm-line nm-dim nm-voidnote' }, '作废理由：' + memory.supersededReason)
                 : null,
             )
           : null,
@@ -250,6 +263,9 @@ window.__ModuleLoader__.load({
       // looking at. Only the last two can ever be answered automatically, so the
       // choice has to be hers, made while she is looking at the thing itself.
       const [mailTarget, setMailTarget] = React.useState('page');
+      // Her verdict: which entry is waiting for a reason, and what she typed.
+      const [voiding, setVoiding] = React.useState('');
+      const [voidReason, setVoidReason] = React.useState('');
 
       React.useEffect(() => {
         if (!hostId) {
@@ -392,10 +408,48 @@ window.__ModuleLoader__.load({
           .finally(() => setSaving(false));
       };
 
+      const patchMemory = (id, patch) => {
+        setState((current) => ({
+          ...current,
+          memories: (current.memories || []).map((memory) =>
+            memory.id === id ? { ...memory, ...patch } : memory,
+          ),
+        }));
+      };
+
+      // Her verdict is a status change with a reason, never an edit to the text.
+      const submitVerdict = (memory, voided) => {
+        const reason = voidReason.trim();
+        if (voided && reason.length === 0) return;
+        setSaving(true);
+        setNotice('');
+        postJson('/memory-verdict', {
+          hostId: hostId,
+          id: memory.id,
+          voided: voided,
+          ...(voided ? { reason: reason } : {}),
+        })
+          .then((value) => {
+            const updated = (value && value.memory) || {};
+            patchMemory(memory.id, {
+              status: updated.status || (voided ? 'superseded' : 'active'),
+              ...(voided ? { supersededReason: reason } : { supersededReason: undefined }),
+            });
+            setVoiding('');
+            setVoidReason('');
+            setNotice(voided ? '已标作废 · 正文没动，召回不再带它' : '已恢复 · 它回到现行');
+          })
+          .catch((error) => {
+            setNotice('没改成：' + String((error && error.message) || error));
+          })
+          .finally(() => setSaving(false));
+      };
+
       const openMailAt = (target) => {
         setMailTarget(target);
         setDraft('');
         setEditing(true);
+        setVoiding('');
         setNotice('');
       };
 
@@ -595,9 +649,57 @@ window.__ModuleLoader__.load({
                     expanded: expanded === memory.id,
                     onToggle: () => setExpanded(expanded === memory.id ? '' : memory.id),
                     onPoint: () => openMailAt('memory:' + memory.id),
+                    onVerdict: () => {
+                      setNotice('');
+                      if (memory.status === 'superseded') {
+                        submitVerdict(memory, false);
+                      } else {
+                        setEditing(false);
+                        setVoidReason('');
+                        setVoiding(memory.id);
+                      }
+                    },
                     refLabel: refLabel,
                   }),
                   editing && mailTarget === 'memory:' + memory.id ? mailEditor(false) : null,
+                  voiding === memory.id
+                    ? h(
+                        'div',
+                        { className: 'nm-noteedit' },
+                        h(
+                          'div',
+                          { className: 'nm-pointrow' },
+                          h('span', { className: 'nm-pointlab' }, '作废理由'),
+                          h('span', { className: 'nm-pointcue' }, '只改状态，不动正文'),
+                        ),
+                        h('textarea', {
+                          className: 'nm-textarea',
+                          rows: 2,
+                          value: voidReason,
+                          placeholder: '这条为什么不能再用……',
+                          onChange: (event) => setVoidReason(event.target.value),
+                        }),
+                        h(
+                          'div',
+                          { className: 'nm-boxrow' },
+                          h(
+                            'button',
+                            {
+                              className: 'nm-btn',
+                              type: 'button',
+                              disabled: saving || voidReason.trim().length === 0,
+                              onClick: () => submitVerdict(memory, true),
+                            },
+                            saving ? '标记中…' : '标作废',
+                          ),
+                          h(
+                            'button',
+                            { className: 'nm-btn nm-ghost', type: 'button', onClick: () => setVoiding('') },
+                            '取消',
+                          ),
+                        ),
+                      )
+                    : null,
                 ),
               ),
         ),

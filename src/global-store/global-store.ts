@@ -132,7 +132,7 @@ export function sessionIdFromLink(value: string): string {
 const OWNED_MEMORY_KEYS: ReadonlySet<string> = new Set([
   'id', 'kind', 'track', 'title', 'createdAt', 'updatedAt', 'provenance', 'origin', 'turns', 'scenes',
   'project', 'binding', 'status', 'model', 'quote', 'toolRef', 'tones', 'tinted', 'pinned', 'digested',
-  'supersededBy',
+  'supersededBy', 'supersededReason',
 ])
 
 const MEMORY_ID_RE = /^([a-z]+)-(\d{8})-([a-z0-9][a-z0-9-]{2,15}?)-(.+)$/
@@ -166,6 +166,9 @@ function serializeMemoryDoc(mem: GlobalMemoryRecord): string {
   if (mem.pinned === true) fm['pinned'] = true
   if (mem.digestedIds.length > 0) fm['digested'] = [...mem.digestedIds]
   if (mem.supersededBy !== undefined && mem.supersededBy.length > 0) fm['supersededBy'] = mem.supersededBy
+  if (mem.supersededReason !== undefined && mem.supersededReason.length > 0) {
+    fm['supersededReason'] = mem.supersededReason
+  }
   for (const [key, value] of Object.entries(mem.extraFrontmatter ?? {})) {
     if (!(key in fm) && !OWNED_MEMORY_KEYS.has(key)) fm[key] = value
   }
@@ -180,6 +183,7 @@ function parseMemoryDoc(filePath: string, raw: string): GlobalMemoryRecord {
   const kind = readFrontmatterString(fm, 'kind', idMatch?.[1] ?? 'note') as MemoryKind
   const createdAt = readFrontmatterString(fm, 'createdAt')
   const supersededBy = readFrontmatterString(fm, 'supersededBy')
+  const supersededReason = readFrontmatterString(fm, 'supersededReason')
   const projectSlug = readFrontmatterString(fm, 'project')
   const quote = readFrontmatterString(fm, 'quote')
   const toolRef = readFrontmatterString(fm, 'toolRef')
@@ -213,6 +217,7 @@ function parseMemoryDoc(filePath: string, raw: string): GlobalMemoryRecord {
     originTurnIds: readStringArray(fm, 'turns'),
     digestedIds: readStringArray(fm, 'digested'),
     ...(supersededBy.length === 0 ? {} : { supersededBy }),
+    ...(supersededReason.length === 0 ? {} : { supersededReason }),
     tinted: readFrontmatterBoolean(fm, 'tinted', false),
     tones: readStringArray(fm, 'tones'),
     pinned: readFrontmatterBoolean(fm, 'pinned', false),
@@ -427,31 +432,69 @@ export class GlobalStore {
    * fields change — the body is never rewritten, because a memory is a record of
    * what was thought at the time, not a document to be corrected in place.
    *
-   * Returns the previous raw text per changed file so a caller inside a transaction
-   * can put it back.
+   * `by` is the replacement entry when consolidation produced one; a human marking
+   * an entry by hand has no replacement, so it may be omitted and only `reason` is
+   * kept. Returns the previous raw text per changed file so a caller inside a
+   * transaction can put it back.
    */
   async markSuperseded(input: {
     ids: readonly string[]
-    by: string
+    by?: string
+    reason?: string
     now?: Date
   }): Promise<{ id: string; filePath: string; previousRaw: string }[]> {
     if (input.ids.length === 0) return []
     const wanted = new Set(input.ids)
     const all = await this.listMemories({ includeCold: true, includeDigested: true, includeSuperseded: true })
     const isoNow = (input.now ?? new Date()).toISOString()
+    const by = input.by?.trim() ?? ''
+    const reason = input.reason?.trim() ?? ''
     const changed: { id: string; filePath: string; previousRaw: string }[] = []
     for (const mem of all) {
       if (!wanted.has(mem.id)) continue
-      if (mem.status === 'superseded' && mem.supersededBy === input.by) continue
+      const already =
+        mem.status === 'superseded' &&
+        (mem.supersededBy ?? '') === by &&
+        (mem.supersededReason ?? '') === reason
+      if (already) continue
       const previousRaw = await readFile(mem.filePath, 'utf8')
       await writeFileAtomic(
         mem.filePath,
         serializeMemoryDoc({
           ...mem,
           status: 'superseded',
-          supersededBy: input.by,
+          ...(by.length === 0 ? {} : { supersededBy: by }),
+          ...(reason.length === 0 ? {} : { supersededReason: reason }),
           updatedAt: isoNow,
         }),
+      )
+      changed.push({ id: mem.id, filePath: mem.filePath, previousRaw })
+    }
+    return changed
+  }
+
+  /**
+   * Undo a verdict: back to `active`, pointer and reason dropped. Bodies are never
+   * involved, so this is as safe as the verdict was.
+   */
+  async restoreSuperseded(
+    memoryIds: readonly string[],
+    now: Date = new Date(),
+  ): Promise<{ id: string; filePath: string; previousRaw: string }[]> {
+    if (memoryIds.length === 0) return []
+    const wanted = new Set(memoryIds)
+    const all = await this.listMemories({ includeCold: true, includeDigested: true, includeSuperseded: true })
+    const isoNow = now.toISOString()
+    const changed: { id: string; filePath: string; previousRaw: string }[] = []
+    for (const mem of all) {
+      if (!wanted.has(mem.id) || mem.status !== 'superseded') continue
+      const previousRaw = await readFile(mem.filePath, 'utf8')
+      // Drop the verdict itself, not merely its status: a restored entry is active
+      // again and must not keep a stale reason or a pointer to something else.
+      const { supersededBy, supersededReason, ...rest } = mem
+      await writeFileAtomic(
+        mem.filePath,
+        serializeMemoryDoc({ ...rest, status: 'active', updatedAt: isoNow }),
       )
       changed.push({ id: mem.id, filePath: mem.filePath, previousRaw })
     }
