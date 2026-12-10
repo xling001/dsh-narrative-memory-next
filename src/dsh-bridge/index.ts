@@ -266,6 +266,17 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
   const hostSessionMap = new HostSessionMap(paths)
   const idleConsolidationMs = config.idleConsolidationMs ?? DEFAULT_IDLE_CONSOLIDATION_MS
 
+  // Same lesson as `webServer`: an undeclared service reads as undefined. Declare
+  // `agents` so the live session directory is actually reachable for title lookup.
+  let agentsFace: { get?: (id: string) => { session?: unknown } | undefined } | undefined
+  try {
+    ctx.inject(['agents'], (scoped) => {
+      agentsFace = scoped.get('agents') as typeof agentsFace
+    })
+  } catch {
+    /* optional service */
+  }
+
   // Read-only panel API. `ctx.get` alone is not enough: Cordis only materialises
   // declared services, so an undeclared read returns undefined and the route
   // silently never registers (observed: "webServer unavailable" in the host log).
@@ -299,16 +310,13 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {
         try {
-          const agents = ctx.get('agents') as
-            | { get?: (id: string) => { session?: unknown } | undefined }
-            | undefined
-          const lookup = agents?.get
+          const lookup = agentsFace?.get
           if (typeof lookup !== 'function') return undefined
           const bare = hostId.startsWith('session-') ? hostId.slice('session-'.length) : hostId
           const agent =
-            lookup.call(agents, hostId) ??
-            lookup.call(agents, `session-${bare}`) ??
-            lookup.call(agents, bare)
+            lookup.call(agentsFace, hostId) ??
+            lookup.call(agentsFace, `session-${bare}`) ??
+            lookup.call(agentsFace, bare)
           if (agent === undefined) return undefined
           const meta = await queryHostServicesMetadata(ctx, agent.session ?? agent)
           return meta.title
