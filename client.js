@@ -147,6 +147,30 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function MemoryRow(props) {
+      const memory = props.memory || {};
+      return h(
+        'div',
+        { className: 'nm-scene' },
+        h(
+          'button',
+          { className: 'nm-scenerow', type: 'button', onClick: props.onToggle, 'aria-expanded': props.expanded },
+          h('span', { className: 'nm-kind' }, memory.kind || ''),
+          h('span', { className: 'nm-scenetitle' }, memory.title || memory.id || ''),
+          h('span', { className: 'nm-prov' }, memory.pinned ? '置顶' : memory.provenance || ''),
+        ),
+        props.expanded
+          ? h(
+              'div',
+              { className: 'nm-scenebody' },
+              (memory.body || '').split('\n').map((line, i) =>
+                line.trim().length > 0 ? h('p', { className: 'nm-line', key: String(i) }, line) : null,
+              ),
+            )
+          : null,
+      );
+    }
+
     function SceneRow(props) {
       const scene = props.scene || {};
       return h(
@@ -189,8 +213,9 @@ window.__ModuleLoader__.load({
           callApi('/session-page' + query),
           callApi('/scenes' + query),
           callApi('/claims' + query),
+          callApi('/memories' + query),
         ])
-          .then(([pageValue, scenesValue, claimsValue]) => {
+          .then(([pageValue, scenesValue, claimsValue, memoriesValue]) => {
             if (!alive) return;
             setState({
               phase: 'ok',
@@ -199,6 +224,7 @@ window.__ModuleLoader__.load({
               scenes: (scenesValue && scenesValue.scenes) || [],
               claims: (claimsValue && claimsValue.claims) || [],
               totals: (claimsValue && claimsValue.totals) || { active: 0, superseded: 0 },
+              memories: (memoriesValue && memoriesValue.memories) || [],
             });
           })
           .catch((error) => {
@@ -254,6 +280,7 @@ window.__ModuleLoader__.load({
       const scenes = state.scenes || [];
       const claims = state.claims || [];
       const totals = state.totals || { active: 0, superseded: 0 };
+      const memories = state.memories || [];
       return h(
         'div',
         { className: 'nm-tab' },
@@ -287,6 +314,21 @@ window.__ModuleLoader__.load({
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没有现场。')
             : scenes.map((scene, index) =>
                 h(SceneRow, { key: scene.id || String(index), scene, expanded: expanded === scene.id, onToggle: () => setExpanded(expanded === scene.id ? '' : scene.id) }),
+              ),
+        ),
+        h(
+          'section',
+          { className: 'nm-tabsec' },
+          h('h2', { className: 'nm-h2' }, '本场手记', h('span', { className: 'nm-count' }, String(memories.length))),
+          memories.length === 0
+            ? h('p', { className: 'nm-line nm-dim' }, '这一场还没写出记忆。')
+            : memories.map((memory, index) =>
+                h(MemoryRow, {
+                  key: memory.id || String(index),
+                  memory,
+                  expanded: expanded === memory.id,
+                  onToggle: () => setExpanded(expanded === memory.id ? '' : memory.id),
+                }),
               ),
         ),
         h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
@@ -381,22 +423,22 @@ window.__ModuleLoader__.load({
         --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
         box-sizing:border-box;height:100%;overflow:auto;padding:14px 16px 20px;
         color:var(--nm-ink);background:var(--dsw-alias-bg-base);
-        font:400 12.5px/1.7 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+        font:400 13.5px/1.75 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
       .nm-tab *{box-sizing:border-box}
       .nm-tabhead{display:flex;align-items:center;gap:8px;margin-bottom:14px}
-      .nm-tabname{font:600 13px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.1em}
+      .nm-tabname{font:600 15px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.1em}
       .nm-tabsec{padding:10px 0 4px;border-top:1px solid var(--nm-line)}
       .nm-tabsec:first-of-type{border-top:none;padding-top:2px}
-      .nm-tabsec .nm-h2{font-size:11.5px;margin-bottom:6px}
-      .nm-tabsec .nm-line{font-size:12.5px;line-height:1.85;margin:0 0 4px}
+      .nm-tabsec .nm-h2{font-size:13px;margin-bottom:8px}
+      .nm-tabsec .nm-line{font-size:13.5px;line-height:1.95;margin:0 0 6px}
       .nm-dim{color:var(--nm-ink2)}
       .nm-tabfoot{margin-top:14px;padding-top:8px;border-top:1px solid var(--nm-line);
-        color:var(--nm-ink2);font:400 10px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.08em}
+        color:var(--nm-ink2);font:400 10.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.08em}
       .nm-tabtitle{font:400 12px/1.4 system-ui,sans-serif}
       .nm-headerbtn{padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);
         background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
-      .nm-sessiontitle{margin:-6px 0 10px;font-size:12px}
+      .nm-sessiontitle{margin:-6px 0 12px;font-size:13px}
       .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
       .nm-scene{border-top:1px dotted var(--nm-line)}
       .nm-scene:first-of-type{border-top:none}
@@ -405,17 +447,18 @@ window.__ModuleLoader__.load({
       .nm-scenerow:hover .nm-scenetitle{color:var(--dsw-alias-brand-primary)}
       .nm-turn{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace}
       .nm-scenetitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-        font:400 12px/1.7 "Songti SC","Source Han Serif SC",serif}
+        font:400 13px/1.7 "Songti SC","Source Han Serif SC",serif}
+      .nm-kind{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.06em;opacity:.8}
       .nm-prov{flex:0 0 auto;color:var(--nm-ink2);font:400 8.5px/1.6 ui-monospace,Consolas,monospace;opacity:.7}
       .nm-scenebody{padding:2px 0 10px 2px;border-left:1px solid var(--nm-line);margin-left:2px;padding-left:10px}
-      .nm-scenebody .nm-line{font-size:12px;line-height:1.9;margin:0 0 4px}
+      .nm-scenebody .nm-line{font-size:13px;line-height:1.95;margin:0 0 5px}
       .nm-quote{margin:6px 0 0;padding-left:10px;border-left:2px solid var(--dsw-alias-brand-primary);
-        color:var(--nm-ink2);font:400 11.5px/1.8 "Songti SC","Source Han Serif SC",serif}
-      .nm-claim{display:flex;gap:8px;padding:5px 0;font:400 12px/1.85 "Songti SC","Source Han Serif SC",serif}
+        color:var(--nm-ink2);font:400 12.5px/1.85 "Songti SC","Source Han Serif SC",serif}
+      .nm-claim{display:flex;gap:8px;padding:6px 0;font:400 13px/1.9 "Songti SC","Source Han Serif SC",serif}
       .nm-claimstat{flex:0 0 34px;color:var(--nm-ink2);font:400 9px/1.9 ui-monospace,Consolas,monospace}
       .nm-claimtext{flex:1;min-width:0}
       .nm-superseded .nm-claimtext{text-decoration:line-through;color:var(--nm-ink2);opacity:.8}
-      .nm-claimnote{display:block;text-decoration:none;font:400 10.5px/1.7 ui-monospace,Consolas,monospace;
+      .nm-claimnote{display:block;text-decoration:none;font:400 11.5px/1.8 ui-monospace,Consolas,monospace;
         color:var(--nm-ink2);opacity:.85;margin-top:2px}
       .nm-totals{margin-top:8px;font-size:10.5px}
       /* Reading text: one serif stack, weight pinned, line length capped. */

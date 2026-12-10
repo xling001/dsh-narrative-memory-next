@@ -124,6 +124,7 @@ describe('client half', () => {
         ],
         claims: [{ id: 'claim-1', statement: '右栏只看本场', status: 'valid', provenance: 'original', validFrom: '2026-12-10' }],
         totals: { active: 3, superseded: 1 },
+        memories: [{ id: 'note-1', kind: 'note', title: '错误边界接住渲染崩溃', body: '她把红卡片看成了坏事。', provenance: 'derived', status: 'active' }],
       },
       '',
     ])
@@ -135,6 +136,8 @@ describe('client half', () => {
     expect(text).toContain('第一现场')
     expect(text).toContain('别看错时文档')
     expect(text).toContain('全库另有')
+    expect(text).toContain('本场手记')
+    expect(text).toContain('错误边界接住渲染崩溃')
   })
 
   it('registers the panel icon, page and tab title seats', async () => {

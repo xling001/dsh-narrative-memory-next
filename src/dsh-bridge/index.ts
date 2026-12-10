@@ -291,6 +291,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
           ? sessionStore.listScenes(nsId).catch(() => [])
           : Promise.resolve([]),
       listClaims: () => claimsStore.listClaims({ includeSuperseded: true, includeCold: true }),
+      listMemories: (nsId) =>
+        globalStore
+          .listMemories({ originSessionId: nsId, includeCold: true, includeDigested: true })
+          .catch(() => []),
     })
     // Call as a method: the service reads its own state through `this`, so a
     // detached reference throws "Cannot read properties of undefined".

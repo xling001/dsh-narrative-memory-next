@@ -11,7 +11,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { ClaimRecord } from '../global-store/types.js'
+import type { ClaimRecord, GlobalMemoryRecord } from '../global-store/types.js'
 import type { SceneRecord, SessionPageData } from '../session-store/types.js'
 
 import type { HostSessionMap } from './host-session-map.js'
@@ -42,6 +42,18 @@ export interface PanelClaim {
   readonly correctionNote?: string
 }
 
+/** One hand-written memory this session produced, as the panel reads it. */
+export interface PanelMemory {
+  readonly id: string
+  readonly kind: string
+  readonly title: string
+  readonly track: string
+  readonly provenance: string
+  readonly status: string
+  readonly body: string
+  readonly pinned: boolean
+}
+
 export interface NarrativeHttpDeps {
   readonly hostSessionMap: HostSessionMap
   /** Resolves a canonical `ns-…` id to its page; null when the id is unknown. */
@@ -53,6 +65,8 @@ export interface NarrativeHttpDeps {
    * the session's own decisions — the right column is not a second vault browser.
    */
   readonly listClaims: () => Promise<ClaimRecord[]>
+  /** Memories this session gave birth to, whatever track or lifecycle state. */
+  readonly listMemories: (nsId: string) => Promise<GlobalMemoryRecord[]>
 }
 
 type Envelope = { ok: true; value: unknown } | { ok: false; error: string; message?: string }
@@ -95,7 +109,12 @@ export function createNarrativeApiHandler(
       : url.pathname
     const route = suffix === '' ? '/' : suffix
 
-    if (route !== '/session-page' && route !== '/scenes' && route !== '/claims') {
+    if (
+      route !== '/session-page' &&
+      route !== '/scenes' &&
+      route !== '/claims' &&
+      route !== '/memories'
+    ) {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
       return
     }
@@ -138,6 +157,23 @@ export function createNarrativeApiHandler(
           ok: true,
           value: { hostId, nsId, claims: mine, totals: { active, superseded } },
         })
+        return
+      }
+      if (route === '/memories') {
+        const records = await deps.listMemories(nsId)
+        const value = records.map(
+          (record): PanelMemory => ({
+            id: record.id,
+            kind: record.kind,
+            title: record.title,
+            track: record.track,
+            provenance: record.provenance,
+            status: record.status,
+            body: record.body,
+            pinned: record.pinned === true,
+          }),
+        )
+        sendJson(res, 200, { ok: true, value: { hostId, nsId, memories: value } })
         return
       }
       const scenes = await deps.listScenes(nsId)

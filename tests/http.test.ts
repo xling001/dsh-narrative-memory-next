@@ -76,8 +76,7 @@ function deps(mapped: Record<string, string>) {
     listClaims: () =>
       Promise.resolve([
         {
-          id: 'claim-1',
-          entity: 'project:dshproject',
+          id: 'claim-1',          entity: 'project:dshproject',
           attribute: 'panel_scope',
           subjectKey: 'project:dshproject::panel_scope',
           value: 'session-only',
@@ -106,6 +105,31 @@ function deps(mapped: Record<string, string>) {
           recordedAt: '2026-12-09T10:00:00.000Z',
           binding: 'session' as const,
           cold: false,
+        },
+      ]),
+    listMemories: () =>
+      Promise.resolve([
+        {
+          id: 'note-1',
+          kind: 'note' as const,
+          track: 'work' as const,
+          title: '错误边界接住渲染崩溃',
+          slug: 'boundary',
+          dateStamp: '20261210',
+          shortId: '1a12',
+          filePath: 'ignored',
+          createdAt: '2026-12-10T11:00:00.000Z',
+          updatedAt: '2026-12-10T11:00:00.000Z',
+          provenance: 'derived' as const,
+          originSessionId: page.id,
+          originSceneIds: [],
+          originTurnIds: [],
+          digestedIds: [],
+          tinted: false,
+          tones: [],
+          binding: 'session' as const,
+          status: 'active' as const,
+          body: '她把红卡片看成了坏事。',
         },
       ]),
   }
@@ -155,6 +179,16 @@ describe('panel api', () => {
     const value = (result.body as { value: { claims: { id: string }[]; totals: { active: number; superseded: number } } }).value
     expect(value.claims.map((claim) => claim.id)).toEqual(['claim-1'])
     expect(value.totals).toEqual({ active: 1, superseded: 1 })
+  })
+
+  it('projects this session\'s memories without leaking file paths', async () => {
+    const handler = createNarrativeApiHandler(deps({ 'host-uuid': page.id }))
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/memories?hostId=host-uuid`)
+    expect(result.status).toBe(200)
+    const value = (result.body as { value: { memories: Record<string, unknown>[] } }).value
+    expect(value.memories).toHaveLength(1)
+    expect(value.memories[0]).toMatchObject({ id: 'note-1', kind: 'note', title: '错误边界接住渲染崩溃' })
+    expect(value.memories[0]).not.toHaveProperty('filePath')
   })
 
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
