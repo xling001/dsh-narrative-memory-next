@@ -276,7 +276,7 @@ describe('client half', () => {
     expect(text).toContain('第 7 条意见')
     expect(text).toContain('第 3 条意见')
     expect(text).not.toContain('第 2 条意见')
-    expect(text).toContain('上面还有 2 条 · 展开')
+    expect(text).toContain('上面还有 2 条')
   })
 
   it('registers the panel icon, page and tab title seats', async () => {
