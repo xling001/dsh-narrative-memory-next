@@ -34,6 +34,19 @@ function sendJson(res: ServerResponse, status: number, body: Envelope): void {
   res.end(text)
 }
 
+/**
+ * Host ids arrive both as `session-<uuid>` and as the bare `<uuid>`
+ * (see `Sessions/host-session-map.json`, which holds both shapes). The map is an
+ * exact-key table, so the route tries the shape it was given and the other one.
+ */
+function resolveNsId(map: HostSessionMap, hostId: string): string | undefined {
+  const exact = map.getNsIdSync(hostId)
+  if (exact !== undefined) return exact
+  const bare = hostId.startsWith('session-') ? hostId.slice('session-'.length) : hostId
+  const withPrefix = `session-${bare}`
+  return map.getNsIdSync(bare) ?? map.getNsIdSync(withPrefix)
+}
+
 export function createNarrativeApiHandler(
   deps: NarrativeHttpDeps,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
@@ -67,7 +80,7 @@ export function createNarrativeApiHandler(
     }
 
     try {
-      const nsId = deps.hostSessionMap.getNsIdSync(hostId) ?? hostId
+      const nsId = resolveNsId(deps.hostSessionMap, hostId) ?? hostId
       const page = await deps.readPage(nsId)
       sendJson(res, 200, { ok: true, value: { hostId, nsId, page } })
     } catch (error) {

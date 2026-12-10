@@ -73,6 +73,15 @@ describe('panel api', () => {
     expect(result.body).toMatchObject({ ok: true, value: { nsId: 'unmapped', page: null } })
   })
 
+  it('tolerates the two host id shapes stored in the map', async () => {
+    // The map holds bare UUIDs for some sessions and `session-` prefixed ids for
+    // others; the route must not depend on which shape the renderer sends.
+    const handler = createNarrativeApiHandler(deps({ 'bare-uuid': page.id }))
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/session-page?hostId=session-bare-uuid`)
+    expect(result.status).toBe(200)
+    expect(result.body).toMatchObject({ ok: true, value: { nsId: page.id, page: { id: page.id } } })
+  })
+
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)

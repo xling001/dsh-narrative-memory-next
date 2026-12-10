@@ -266,13 +266,20 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
   const hostSessionMap = new HostSessionMap(paths)
   const idleConsolidationMs = config.idleConsolidationMs ?? DEFAULT_IDLE_CONSOLIDATION_MS
 
-  // Read-only panel API. Probed, never assumed: without a host web server the
-  // panel simply has no data to show, and the plugin keeps working.
-  const webServer = ctx.get('webServer') as
-    | { register?: (route: { kind: 'prefix'; path: string; handler: unknown }) => () => void }
-    | undefined
-  const registerRoute = webServer?.register
-  if (registerRoute !== undefined) {
+  // Read-only panel API. `ctx.get` alone is not enough: Cordis only materialises
+  // declared services, so an undeclared read returns undefined and the route
+  // silently never registers (observed: "webServer unavailable" in the host log).
+  // Declaring the dependency here keeps it optional — if the host never offers a
+  // web server, the callback simply never runs and the panel shows its empty state.
+  ctx.inject(['webServer'], (scoped) => {
+    const server = scoped.get('webServer') as
+      | { register?: (route: { kind: 'prefix'; path: string; handler: unknown }) => () => void }
+      | undefined
+    const registerRoute = server?.register
+    if (registerRoute === undefined) {
+      scoped.logger?.warn('dsh-narrative-memory: webServer has no register() — panel api skipped')
+      return
+    }
     const apiHandler = createNarrativeApiHandler({
       hostSessionMap,
       readPage: (nsId) =>
@@ -280,14 +287,12 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
           ? sessionStore.readPage(nsId).catch(() => null)
           : Promise.resolve(null),
     })
-    ctx.effect(
+    scoped.effect(
       () => registerRoute({ kind: 'prefix', path: NARRATIVE_API_PREFIX, handler: apiHandler }),
       'dsh-narrative-memory: panel api routes',
     )
-    ctx.logger?.info('dsh-narrative-memory: panel api registered at %s', NARRATIVE_API_PREFIX)
-  } else {
-    ctx.logger?.warn('dsh-narrative-memory: webServer unavailable — panel api not registered')
-  }
+    scoped.logger?.info('dsh-narrative-memory: panel api registered at %s', NARRATIVE_API_PREFIX)
+  })
 
   const capabilities: DshBridgeCapabilities = {
     systemPrompt: false,
