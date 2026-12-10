@@ -80,7 +80,17 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 
 ### 待做
 
-1. ~~信箱改造~~ **已完成**（`fbd990d`）：`Sessions/<月>/<ns>/mailbox.jsonl` 事件流、`SessionMailbox` 独立模块、`GET /session-page` 带 mailbox、`POST /mail`、`POST /mail/withdraw`、界面"未收 + 已收折叠"。**模型侧回执还没有通路**：`acknowledge()` 已实现、折叠与界面也支持，但没有工具能让模型调用它——"已收"区现在恒空。接法二选一：给现有工具加一个回执参数（会占工具描述 token），或让整理时按出处自动回执（确定性，但要先定判定规则）。
+1. ~~信箱改造~~ **已完成**（`fbd990d`）：`Sessions/<月>/<ns>/mailbox.jsonl` 事件流、`SessionMailbox` 独立模块、`GET /session-page` 带 mailbox、`POST /mail`、`POST /mail/withdraw`、界面"未收 + 已收折叠"。
+   **回执走"整理时按出处自动回执"**（作者 2026-12-10 定，二选一里选了这条）：`planReceipts()` 是纯函数，判定规则只有四条，全部以"这次整理真的动了什么"为据，不读模型自述：
+   | 信指向 | 回执条件 | 回执文字 |
+   |---|---|---|
+   | `horizon` | 这次改写了季节段 | Horizon 的季节那一段改过一版了 |
+   | `claim:<id>` | 这条判断被 supercede | 你指的这条结论被更正了 |
+   | `memory:<id>` | 这条被整理进新记忆（digest） | 你指的这条记忆被整理进新的记忆了 |
+   | `memory:<id>` | 这次"后来再看"了它 | 你指的这条记忆后来又看过一遍 |
+   **`page` / `none` 永不自动回执**：整理步骤不碰那一页，替她回执等于把一封没被处理的信从模型视野里悄悄拿掉。这类信留在未收，由她撤下。
+   回执在事务提交**之后**写，写挂了只加一条警告、不回滚——回执是派生记录，缺一条只是信多留一轮。
+   **未接的口子**：界面写信时 `target` 仍硬编码 `page`，所以这四条规则现在只能从接口（`POST /mail` 带 `target`）触发。要么在写信框加指向选择，要么让 `narrative_page_update` 成功时回执 `page` 那批信——**后者要先由作者定"已收"是否等于"模型动过这一页"**。
 2. **项目气候写入**：`ProjectClimateStore.updateClimate` 目前**零调用者**，气候只有空模板、从没被写过。建议整理 Step 3 顺手写一次；放第 3 步还是单开一步待作者定。
 3. **手记「被推翻」语义**：`supersededBy` 字段存在但**没有写手**，状态枚举只有 `active/cold/digested`，所以"这条记错了"没有状态可放。若要补：状态加 `superseded`，整理时写指针，召回与界面各改一处。**动手前先查 `ROADMAP.md` 的已否决/已放下。**
 4. **界面「标作废」**：人改状态、不碰正文、`journal` 记 `actor: human`。依赖第 3 条的状态。

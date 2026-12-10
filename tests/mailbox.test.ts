@@ -10,7 +10,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createVaultPaths } from '../src/paths.js'
-import { foldMailbox, SessionMailbox } from '../src/session-store/mailbox.js'
+import { foldMailbox, planReceipts, SessionMailbox } from '../src/session-store/mailbox.js'
+import type { MailboxEntry } from '../src/session-store/mailbox.js'
 import { SessionStore } from '../src/session-store/session-store.js'
 
 describe('session mailbox', () => {
@@ -100,5 +101,73 @@ describe('session mailbox', () => {
     ])
     expect(folded.map((entry) => entry.id)).toEqual(['a', 'b'])
     expect(folded[1]?.state).toBe('open')
+  })
+})
+
+/**
+ * Receipts are the only thing standing between "she wrote a note" and "the note
+ * stopped reaching the model", so what counts as answered is pinned here rather
+ * than inferred from whatever the consolidation run feels like it did.
+ */
+describe('mailbox receipts', () => {
+  const letter = (id: string, target: string, state: MailboxEntry['state'] = 'open'): MailboxEntry => ({
+    id,
+    at: '2026-12-10T09:00:00.000Z',
+    target,
+    text: id,
+    state,
+  })
+  const nothing = {
+    horizonRewritten: false,
+    supersededClaimIds: [],
+    digestedMemoryIds: [],
+    revisitedMemoryIds: [],
+  } as const
+
+  it('answers a Horizon letter only when the season was actually rewritten', () => {
+    const letters = [letter('m1', 'horizon')]
+    expect(planReceipts(letters, nothing)).toEqual([])
+    expect(planReceipts(letters, { ...nothing, horizonRewritten: true })).toEqual([
+      { id: 'm1', receipt: 'Horizon 的季节那一段改过一版了' },
+    ])
+  })
+
+  it('answers a letter pointed at a claim only when that claim was superseded', () => {
+    const letters = [letter('m1', 'claim:claim-1')]
+    expect(planReceipts(letters, { ...nothing, supersededClaimIds: ['claim-2'] })).toEqual([])
+    expect(planReceipts(letters, { ...nothing, supersededClaimIds: ['claim-1'] })).toEqual([
+      { id: 'm1', receipt: '你指的这条结论被更正了' },
+    ])
+  })
+
+  it('answers a letter pointed at a memory when it was digested or re-read', () => {
+    const letters = [letter('m1', 'memory:note-1')]
+    expect(planReceipts(letters, nothing)).toEqual([])
+    expect(planReceipts(letters, { ...nothing, digestedMemoryIds: ['note-1'] })).toHaveLength(1)
+    expect(planReceipts(letters, { ...nothing, revisitedMemoryIds: ['note-1'] })).toEqual([
+      { id: 'm1', receipt: '你指的这条记忆后来又看过一遍' },
+    ])
+  })
+
+  it('leaves page letters open, because consolidation does not touch that page', () => {
+    const busy = {
+      horizonRewritten: true,
+      supersededClaimIds: ['c1'],
+      digestedMemoryIds: ['n1'],
+      revisitedMemoryIds: ['n1'],
+    } as const
+    // Answering these would drop an unanswered note out of the model's view.
+    expect(planReceipts([letter('m1', 'page'), letter('m2', 'none')], busy)).toEqual([])
+  })
+
+  it('never re-answers a letter that is already answered or withdrawn', () => {
+    const letters = [
+      letter('m1', 'horizon', 'acked'),
+      letter('m2', 'horizon', 'withdrawn'),
+      letter('m3', 'horizon'),
+    ]
+    expect(planReceipts(letters, { ...nothing, horizonRewritten: true })).toEqual([
+      { id: 'm3', receipt: 'Horizon 的季节那一段改过一版了' },
+    ])
   })
 })

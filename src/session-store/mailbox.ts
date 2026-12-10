@@ -78,6 +78,64 @@ export function foldMailbox(events: readonly MailboxEvent[]): MailboxEntry[] {
   return [...entries.values()]
 }
 
+/**
+ * What a finished consolidation actually changed. A receipt may stand on nothing
+ * else: the model has no way to *say* it answered a letter, so the only honest
+ * evidence that it did is that the thing the letter points at moved in this run.
+ */
+export interface ConsolidationOutcome {
+  readonly horizonRewritten: boolean
+  readonly supersededClaimIds: readonly string[]
+  readonly digestedMemoryIds: readonly string[]
+  readonly revisitedMemoryIds: readonly string[]
+}
+
+export interface PlannedReceipt {
+  readonly id: string
+  readonly receipt: string
+}
+
+/**
+ * Which open letters this run can answer, and in what words.
+ *
+ * Deliberately conservative. A letter to `page` or `none` is never auto-answered,
+ * because consolidation does not touch either — answering it here would silently
+ * drop an unanswered note out of the model's view, which is worse than leaving it
+ * open for her to withdraw.
+ */
+export function planReceipts(
+  letters: readonly MailboxEntry[],
+  outcome: ConsolidationOutcome,
+): PlannedReceipt[] {
+  const superseded = new Set(outcome.supersededClaimIds)
+  const digested = new Set(outcome.digestedMemoryIds)
+  const revisited = new Set(outcome.revisitedMemoryIds)
+  const receipts: PlannedReceipt[] = []
+
+  for (const letter of letters) {
+    if (letter.state !== 'open') continue
+    const target = letter.target.trim()
+    if (target === 'horizon') {
+      if (outcome.horizonRewritten) {
+        receipts.push({ id: letter.id, receipt: 'Horizon 的季节那一段改过一版了' })
+      }
+      continue
+    }
+    const [kind, ...rest] = target.split(':')
+    const pointedId = rest.join(':').trim()
+    if (pointedId.length === 0) continue
+    if (kind === 'claim' && superseded.has(pointedId)) {
+      receipts.push({ id: letter.id, receipt: '你指的这条结论被更正了' })
+    } else if (kind === 'memory' && digested.has(pointedId)) {
+      receipts.push({ id: letter.id, receipt: '你指的这条记忆被整理进新的记忆了' })
+    } else if (kind === 'memory' && revisited.has(pointedId)) {
+      receipts.push({ id: letter.id, receipt: '你指的这条记忆后来又看过一遍' })
+    }
+  }
+
+  return receipts
+}
+
 /** `ns-YYYYMMDD-shortId`, or an already-split path ref. */
 export type MailboxRef = SessionPathRef | string
 

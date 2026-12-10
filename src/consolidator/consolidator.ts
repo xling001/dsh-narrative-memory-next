@@ -31,6 +31,8 @@ import {
 } from '../linguistics/persona.js'
 import { MEMORY_KINDS, trackForPreset, visibleTracksForPreset } from '../paths.js'
 import type { MemoryKind } from '../paths.js'
+import { planReceipts } from '../session-store/mailbox.js'
+import type { SessionMailbox } from '../session-store/mailbox.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import {
   buildStep1ClaimsPrompt,
@@ -131,6 +133,8 @@ export interface ConsolidatorDeps {
   readonly globalStore: GlobalStore
   readonly claimsStore: ClaimsStore
   readonly llm: ConsolidationLlmClient
+  /** Optional: when mounted, a run answers the letters it actually acted on. */
+  readonly mailbox?: SessionMailbox
 }
 
 export class Consolidator {
@@ -138,6 +142,7 @@ export class Consolidator {
   private readonly globalStore: GlobalStore
   private readonly claimsStore: ClaimsStore
   private readonly llm: ConsolidationLlmClient
+  private readonly mailbox: SessionMailbox | undefined
 
   private readonly runningSessions = new Set<string>()
   private runningGlobal = false
@@ -148,6 +153,7 @@ export class Consolidator {
     this.globalStore = deps.globalStore
     this.claimsStore = deps.claimsStore
     this.llm = deps.llm
+    this.mailbox = deps.mailbox
   }
 
   /** Inspect current circuit-breaker failure count. */
@@ -861,6 +867,27 @@ export class Consolidator {
       }
 
       this.consecutiveFailures = 0
+
+      // 回执: answer only the letters whose target this run actually moved. Best-effort
+      // on purpose — a receipt that fails to land leaves the letter open, which costs
+      // her one more turn of visibility; failing the run over it would cost the run.
+      if (this.mailbox !== undefined) {
+        try {
+          const receipts = planReceipts(await this.mailbox.listOpen(sessionId), {
+            horizonRewritten: horizonDecision === 'rewrite',
+            supersededClaimIds: claimsSuperseded,
+            digestedMemoryIds: motifDigestedIds,
+            revisitedMemoryIds: revisitedIds,
+          })
+          for (const planned of receipts) {
+            await this.mailbox.acknowledge(sessionId, planned.id, planned.receipt, now)
+          }
+        } catch (error) {
+          warnings.push(
+            `信箱回执没写成（信件仍留作未收）：${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
+      }
 
       const overallStatus =
         horizonDecision !== 'rewrite' &&

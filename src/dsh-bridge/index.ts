@@ -258,6 +258,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     globalStore,
     claimsStore,
     llm: llmAdapter,
+    mailbox,
   })
   const snapshotManager = createStandingSnapshotManager()
   const pressureGuard = new ContextPressureGuard({
