@@ -227,6 +227,7 @@ describe('client half', () => {
       'nm-sec-claims',
       'nm-sec-scenes',
       'nm-sec-memories',
+      'nm-sec-climate',
     ])
     // Every row she can point a note at carries the affordance.
     expect(text).toContain('留给它')

@@ -266,6 +266,32 @@ describe('panel api', () => {
     expect(refused.status).toBe(405)
   })
 
+  it('carries the workspace climate as read-only context, and null when there is none', async () => {
+    const without = await call(
+      createNarrativeApiHandler(deps({ 'host-uuid': page.id })),
+      `${NARRATIVE_API_PREFIX}/session-page?hostId=host-uuid`,
+    )
+    expect((without.body as { value: { climate: unknown } }).value.climate).toBeNull()
+
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      readClimate: () =>
+        Promise.resolve({
+          projectSlug: 'dshproject',
+          userReferenceLabel: '她',
+          pitfalls: '这个工作区的构建要跑两次才稳。',
+          rhythm: '她习惯先说结论再补理由。',
+          tone: '直说，别绕。',
+          updatedAt: '2026-12-09T20:29:21.963Z',
+        }),
+    })
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/session-page?hostId=host-uuid`)
+    expect((result.body as { value: { climate: unknown } }).value.climate).toMatchObject({
+      projectSlug: 'dshproject',
+      pitfalls: '这个工作区的构建要跑两次才稳。',
+    })
+  })
+
   it('takes her verdict on one entry, and refuses a verdict without a reason', async () => {
     const seen: { id: string; voided: boolean; reason?: string }[] = []
     const handler = createNarrativeApiHandler({

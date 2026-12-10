@@ -43,6 +43,21 @@ export interface PanelClaim {
   readonly correctionNote?: string
 }
 
+/**
+ * The workspace's climate sheet: how things usually go in this workspace, in three
+ * columns. Read-only here on purpose — it spans every session of the workspace, so
+ * this panel shows it and does not own it.
+ */
+export interface PanelClimate {
+  readonly projectSlug: string
+  /** How the human is called in the middle column's heading ('她' by default). */
+  readonly userReferenceLabel: string
+  readonly pitfalls: string
+  readonly rhythm: string
+  readonly tone: string
+  readonly updatedAt: string
+}
+
 /** One hand-written memory this session produced, as the panel reads it. */
 export interface PanelMemory {
   readonly id: string
@@ -84,6 +99,8 @@ export interface NarrativeHttpDeps {
   readonly appendNote?: (nsId: string, input: { text: string; target?: string }) => Promise<NoteEntry>
   /** Deletes one note and its answers, the way she would delete the lines. */
   readonly removeNote?: (nsId: string, index: number) => Promise<boolean>
+  /** This session's workspace climate, read-only. Null when the session has none. */
+  readonly readClimate?: (nsId: string) => Promise<PanelClimate | null>
   /**
    * Her own verdict on one entry. Marking needs a reason because a status change
    * without one is just a missing memory; restoring drops the reason with it.
@@ -273,6 +290,12 @@ export function createNarrativeApiHandler(
         } catch {
           notes = []
         }
+        let climate: PanelClimate | null = null
+        try {
+          climate = deps.readClimate === undefined ? null : await deps.readClimate(nsId)
+        } catch {
+          climate = null
+        }
         sendJson(res, 200, {
           ok: true,
           value: {
@@ -280,6 +303,7 @@ export function createNarrativeApiHandler(
             nsId,
             page,
             notes,
+            climate,
             ...(hostTitle === undefined || hostTitle.length === 0 ? {} : { displayTitle: hostTitle }),
           },
         })

@@ -365,6 +365,7 @@ window.__ModuleLoader__.load({
               claims: (claimsValue && claimsValue.claims) || [],
               totals: (claimsValue && claimsValue.totals) || { active: 0, superseded: 0 },
               memories: (memoriesValue && memoriesValue.memories) || [],
+              climate: (pageValue && pageValue.climate) || null,
               displayTitle: (pageValue && pageValue.displayTitle) || '',
             });
             setNotes((pageValue && pageValue.notes) || []);
@@ -423,6 +424,16 @@ window.__ModuleLoader__.load({
       const claims = state.claims || [];
       const totals = state.totals || { active: 0, superseded: 0 };
       const memories = state.memories || [];
+      const climate = state.climate || null;
+      // The climate belongs to the whole workspace, not to this session: three
+      // columns she writes by hand, shown here so it is not invisible.
+      const climateRows = climate
+        ? [
+            { label: '这里的坑', text: climate.pitfalls },
+            { label: (climate.userReferenceLabel || '她') + '的节奏', text: climate.rhythm },
+            { label: '我的语气', text: climate.tone },
+          ]
+        : [];
 
       const mailTargetName = (target) => {
         if (!target || target === 'page') return '这一段';
@@ -623,6 +634,7 @@ window.__ModuleLoader__.load({
             { anchor: 'nm-sec-claims', label: '账本' },
             { anchor: 'nm-sec-scenes', label: '现场' },
             { anchor: 'nm-sec-memories', label: '手记' },
+            { anchor: 'nm-sec-climate', label: '气候' },
           ],
         }),
         h(
@@ -868,6 +880,54 @@ window.__ModuleLoader__.load({
             onToggle: () => toggleAll('memories'),
           }),
         ),
+        h(
+          'section',
+          {
+            className: foldOf('climate') ? 'nm-tabsec nm-off' : 'nm-tabsec',
+            id: 'nm-sec-climate',
+          },
+          h(
+            'h2',
+            { className: 'nm-h2' },
+            h(
+              'button',
+              {
+                className: 'nm-h2btn',
+                type: 'button',
+                onClick: () => toggleFold('climate'),
+                'aria-expanded': !foldOf('climate'),
+              },
+              h('span', { className: 'nm-caret' }, '▸'),
+              '工作区气候',
+            ),
+            climate ? h('span', { className: 'nm-count' }, climate.projectSlug) : null,
+          ),
+          climate === null
+            ? h('p', { className: 'nm-line nm-dim' }, '这个工作区还没有气候文件。')
+            : [
+                h(
+                  'p',
+                  { className: 'nm-line nm-dim nm-climatenote', key: 'note' },
+                  '属于整个工作区，不属于这一场；要改只能改文件：Projects/' +
+                    climate.projectSlug +
+                    '/climate-' +
+                    climate.projectSlug +
+                    '.md',
+                ),
+                ...climateRows.map((row) =>
+                  h(
+                    'div',
+                    { className: 'nm-row', key: row.label },
+                    h('span', { className: 'nm-lab' }, row.label),
+                    h(
+                      'span',
+                      { className: 'nm-val' },
+                      row.text.trim().length > 0 ? row.text : h('span', { className: 'nm-dim' }, '（还空着）'),
+                    ),
+                  ),
+                ),
+              ],
+        ),
         h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
       );
     }
@@ -989,6 +1049,7 @@ window.__ModuleLoader__.load({
       .nm-tocitem:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
         outline-offset:2px;border-radius:3px}
       .nm-tabsec{scroll-margin-top:42px}
+      .nm-climatenote{font-size:11px;line-height:1.7;margin-bottom:8px;max-width:62ch}
       /* A section folds from its own heading: the report is walkable as a list of
          headings first, then opened piece by piece. */
       .nm-h2btn{display:inline-flex;align-items:center;gap:6px;padding:0;border:none;background:none;

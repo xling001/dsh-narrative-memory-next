@@ -317,6 +317,28 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         isCanonicalNsSessionId(nsId) ? notes.read(nsId) : Promise.resolve([]),
       appendNote: (nsId, input) => notes.append(nsId, input),
       removeNote: (nsId, index) => notes.remove(nsId, index),
+      // The workspace climate is older and wider than this session: shown here so it
+      // can be seen, never edited here.
+      readClimate: async (nsId) => {
+        if (!isCanonicalNsSessionId(nsId)) return null
+        try {
+          const meta = await sessionStore.getSessionMeta(nsId)
+          const slug = meta.projectSlug
+          if (slug.length === 0 || slug === 'unknown' || slug === 'default-project') return null
+          const climate = await climateStore.readClimateOrNull(slug)
+          if (climate === null) return null
+          return {
+            projectSlug: climate.projectSlug,
+            userReferenceLabel: climate.userReferenceLabel,
+            pitfalls: climate.sections.pitfalls,
+            rhythm: climate.sections.rhythm,
+            tone: climate.sections.tone,
+            updatedAt: climate.updatedAt,
+          }
+        } catch {
+          return null
+        }
+      },
       // Her own verdict on one entry: status + reason only, never the body.
       setMemoryVerdict: async (nsId, input) => {
         if (!isCanonicalNsSessionId(nsId)) return null
