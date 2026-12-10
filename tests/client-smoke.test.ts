@@ -29,6 +29,8 @@ function isNode(value: unknown): value is Node {
  * see exhausted defaults. Rewind before each walk that asserts anything.
  */
 let resetHooks: () => void = () => undefined
+/** The stylesheet the client half injected during the last load. */
+let lastStyle = ''
 
 async function loadClient(seed: unknown[]): Promise<Registration[]> {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -58,6 +60,9 @@ async function loadClient(seed: unknown[]): Promise<Registration[]> {
   }
 
   let definition: { id: string; factory: (r: (n: string) => unknown) => unknown } | undefined
+  // The injected stylesheet is captured so a broken CSS literal (a double-encoded
+  // data URI, an unbalanced brace) fails here instead of silently drawing nothing.
+  let styleText = ''
   const sandbox = {
     window: {
       __ModuleLoader__: {
@@ -67,7 +72,17 @@ async function loadClient(seed: unknown[]): Promise<Registration[]> {
       },
     },
     document: {
-      createElement: () => ({ setAttribute: () => undefined, remove: () => undefined, textContent: '', style: {} }),
+      createElement: () => ({
+        setAttribute: () => undefined,
+        remove: () => undefined,
+        style: {},
+        set textContent(value: string) {
+          styleText += value
+        },
+        get textContent() {
+          return styleText
+        },
+      }),
       head: { appendChild: () => undefined },
     },
     console: { log: () => undefined, warn: () => undefined, error: () => undefined },
@@ -86,7 +101,11 @@ async function loadClient(seed: unknown[]): Promise<Registration[]> {
     },
   }
   const ctx = {
-    effect: () => () => undefined,
+    // Run the effect body: that is how the stylesheet actually reaches the page.
+    effect: (callback: () => unknown) => {
+      callback()
+      return () => undefined
+    },
     inject: (_names: string[], callback: (scoped: unknown) => unknown) =>
       callback({ get: () => undefined, logger: {} }),
     get: () => undefined,
@@ -96,6 +115,7 @@ async function loadClient(seed: unknown[]): Promise<Registration[]> {
 
   const module = definition?.factory(requireModule) as { apply: (context: unknown) => void }
   module.apply(ctx)
+  lastStyle = styleText
   return registrations
 }
 
@@ -277,6 +297,47 @@ describe('client half', () => {
     expect(text).toContain('第 3 条意见')
     expect(text).not.toContain('第 2 条意见')
     expect(text).toContain('上面还有 2 条')
+  })
+
+  it('ships the margin vine as a once-encoded data URI', async () => {
+    await loadClient([])
+    expect(lastStyle).toContain('background-image:url("data:image/svg+xml,')
+    // `#` must become %23 exactly once. Encoding it by hand and then running the
+    // whole SVG through encodeURIComponent gives %2523, the stroke colour stops
+    // being a colour, and the vine silently draws nothing.
+    expect(lastStyle).toContain('%23A79BC7')
+    expect(lastStyle).not.toContain('%2523')
+  })
+
+  it('folds a whole section from its heading', async () => {
+    const registrations = await loadClient([
+      {
+        phase: 'ok',
+        page,
+        nsId: 'ns-20261210-abcd',
+        scenes: [],
+        claims: [],
+        totals: { active: 0, superseded: 0 },
+        memories: [],
+      },
+      '',
+      [],
+      '',
+      false,
+      false,
+      '',
+      'page',
+      '',
+      '',
+      {},
+      { now: true },
+    ])
+    const tab = registrations.find((entry) => entry.slot === 'sidebar.right.pane.tab')
+    const tree = { type: tab?.component as never, props: { params: { sessionId: 'session-1' } }, children: [] }
+    resetHooks()
+    const folded = findNodes(tree, (node) => String(node.props.className || '') === 'nm-tabsec nm-off')
+    expect(folded).toHaveLength(1)
+    expect(folded[0]?.props.id).toBe('nm-sec-now')
   })
 
   it('registers the panel icon, page and tab title seats', async () => {

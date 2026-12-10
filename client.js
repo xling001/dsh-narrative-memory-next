@@ -153,8 +153,25 @@ window.__ModuleLoader__.load({
       const text = typeof props.text === 'string' ? props.text.trim() : '';
       return h(
         'section',
-        { className: 'nm-tabsec', id: props.anchor },
-        h('h2', { className: 'nm-h2' }, props.title),
+        {
+          className: props.collapsed === true ? 'nm-tabsec nm-off' : 'nm-tabsec',
+          id: props.anchor,
+        },
+        h(
+          'h2',
+          { className: 'nm-h2' },
+          h(
+            'button',
+            {
+              className: 'nm-h2btn',
+              type: 'button',
+              onClick: props.onToggle,
+              'aria-expanded': props.collapsed !== true,
+            },
+            h('span', { className: 'nm-caret' }, '▸'),
+            props.title,
+          ),
+        ),
         text.length > 0
           ? text.split('\n').map((line, i) =>
               line.trim().length > 0
@@ -316,6 +333,12 @@ window.__ModuleLoader__.load({
         showAll[key] === true || items.length <= LIST_LIMIT ? 0 : items.length - LIST_LIMIT;
       const toggleAll = (key) => {
         setShowAll((current) => ({ ...current, [key]: current[key] !== true }));
+      };
+      // Whole sections fold, so a long report can be walked as headings first.
+      const [collapsed, setCollapsed] = React.useState({});
+      const foldOf = (key) => collapsed[key] === true;
+      const toggleFold = (key) => {
+        setCollapsed((current) => ({ ...current, [key]: current[key] !== true }));
       };
 
       React.useEffect(() => {
@@ -604,11 +627,24 @@ window.__ModuleLoader__.load({
         }),
         h(
           'section',
-          { className: 'nm-tabsec', id: 'nm-sec-notes' },
+          {
+            className: foldOf('notes') ? 'nm-tabsec nm-off' : 'nm-tabsec',
+            id: 'nm-sec-notes',
+          },
           h(
             'h2',
             { className: 'nm-h2' },
-            '工作记录',
+            h(
+              'button',
+              {
+                className: 'nm-h2btn',
+                type: 'button',
+                onClick: () => toggleFold('notes'),
+                'aria-expanded': !foldOf('notes'),
+              },
+              h('span', { className: 'nm-caret' }, '▸'),
+              '工作记录',
+            ),
             h('span', { className: 'nm-count' }, openMail.length > 0 ? '未回 ' + openMail.length : ''),
           ),
           notes.length === 0
@@ -655,13 +691,31 @@ window.__ModuleLoader__.load({
               ),
           notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
         ),
-        h(TabSection, { title: '此刻在场', anchor: 'nm-sec-now', text: sections.now, emptyHint: '这一节还空着。' }),
-        h(TabSection, { title: '本场事实与更正', anchor: 'nm-sec-facts', text: sections.facts, emptyHint: '还没有更正。' }),
-        h(TabSection, { title: '本场未完', anchor: 'nm-sec-open', text: sections.open, emptyHint: '没有悬着的事。' }),
+        h(TabSection, { title: '此刻在场', anchor: 'nm-sec-now', text: sections.now, emptyHint: '这一节还空着。', collapsed: foldOf('now'), onToggle: () => toggleFold('now') }),
+        h(TabSection, { title: '本场事实与更正', anchor: 'nm-sec-facts', text: sections.facts, emptyHint: '还没有更正。', collapsed: foldOf('facts'), onToggle: () => toggleFold('facts') }),
+        h(TabSection, { title: '本场未完', anchor: 'nm-sec-open', text: sections.open, emptyHint: '没有悬着的事。', collapsed: foldOf('open'), onToggle: () => toggleFold('open') }),
         h(
           'section',
-          { className: 'nm-tabsec', id: 'nm-sec-claims' },
-          h('h2', { className: 'nm-h2' }, '决定账本', h('span', { className: 'nm-count' }, String(claims.length))),
+          {
+            className: foldOf('claims') ? 'nm-tabsec nm-off' : 'nm-tabsec',
+            id: 'nm-sec-claims',
+          },
+          h(
+            'h2',
+            { className: 'nm-h2' },
+            h(
+              'button',
+              {
+                className: 'nm-h2btn',
+                type: 'button',
+                onClick: () => toggleFold('claims'),
+                'aria-expanded': !foldOf('claims'),
+              },
+              h('span', { className: 'nm-caret' }, '▸'),
+              '决定账本',
+            ),
+            h('span', { className: 'nm-count' }, String(claims.length)),
+          ),
           claims.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没落下决定。')
             : sliceOf('claims', claims).map((claim) =>
@@ -691,8 +745,26 @@ window.__ModuleLoader__.load({
         ),
         h(
           'section',
-          { className: 'nm-tabsec', id: 'nm-sec-scenes' },
-          h('h2', { className: 'nm-h2' }, '第一现场', h('span', { className: 'nm-count' }, String(scenes.length))),
+          {
+            className: foldOf('scenes') ? 'nm-tabsec nm-off' : 'nm-tabsec',
+            id: 'nm-sec-scenes',
+          },
+          h(
+            'h2',
+            { className: 'nm-h2' },
+            h(
+              'button',
+              {
+                className: 'nm-h2btn',
+                type: 'button',
+                onClick: () => toggleFold('scenes'),
+                'aria-expanded': !foldOf('scenes'),
+              },
+              h('span', { className: 'nm-caret' }, '▸'),
+              '第一现场',
+            ),
+            h('span', { className: 'nm-count' }, String(scenes.length)),
+          ),
           scenes.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没有现场。')
             : sliceOf('scenes', scenes).map((scene, index) =>
@@ -706,8 +778,26 @@ window.__ModuleLoader__.load({
         ),
         h(
           'section',
-          { className: 'nm-tabsec', id: 'nm-sec-memories' },
-          h('h2', { className: 'nm-h2' }, '本场手记', h('span', { className: 'nm-count' }, String(memories.length))),
+          {
+            className: foldOf('memories') ? 'nm-tabsec nm-off' : 'nm-tabsec',
+            id: 'nm-sec-memories',
+          },
+          h(
+            'h2',
+            { className: 'nm-h2' },
+            h(
+              'button',
+              {
+                className: 'nm-h2btn',
+                type: 'button',
+                onClick: () => toggleFold('memories'),
+                'aria-expanded': !foldOf('memories'),
+              },
+              h('span', { className: 'nm-caret' }, '▸'),
+              '本场手记',
+            ),
+            h('span', { className: 'nm-count' }, String(memories.length)),
+          ),
           memories.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没写出记忆。')
             : sliceOf('memories', memories).map((memory, index) =>
@@ -829,16 +919,18 @@ window.__ModuleLoader__.load({
     }
 
     // A line-drawn vine running down the right margin — the panel's own paper,
-    // not an icon set. Kept very faint so it never competes with the reading text.
+    // not an icon set. Raw `#` here: encodeURIComponent below turns it into %23
+    // exactly once. Writing %23 by hand double-encodes it and the stroke silently
+    // resolves to nothing, which is the failure this comment exists to prevent.
     const VINE_SVG =
       "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='260' viewBox='0 0 48 260'>" +
-      "<g fill='none' stroke='%23A79BC7' stroke-opacity='0.42' stroke-width='1.05' stroke-linecap='round'>" +
+      "<g fill='none' stroke='#A79BC7' stroke-opacity='0.42' stroke-width='1.05' stroke-linecap='round'>" +
       "<path d='M32 -8C24 34 40 60 32 96S22 138 32 176s6 60 0 96'/>" +
       "<path d='M32 96c-8-2-13-8-12-16 8 2 12 8 12 16z'/>" +
       "<path d='M32 176c9-2 13-8 12-16-8 2-12 8-12 16z'/>" +
       "<path d='M24 34c-7-3-9-9-7-15 6 3 8 9 7 15z'/>" +
       "</g>" +
-      "<g fill='none' stroke='%23A79BC7' stroke-opacity='0.5' stroke-width='0.95'>" +
+      "<g fill='none' stroke='#A79BC7' stroke-opacity='0.5' stroke-width='0.95'>" +
       "<circle cx='35' cy='58' r='3.1'/>" +
       "<circle cx='35' cy='52' r='1.9'/><circle cx='41' cy='55' r='1.9'/><circle cx='39' cy='62' r='1.9'/>" +
       "<circle cx='31' cy='62' r='1.9'/><circle cx='29' cy='55' r='1.9'/>" +
@@ -910,6 +1002,18 @@ window.__ModuleLoader__.load({
       .nm-tocitem:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
         outline-offset:2px;border-radius:3px}
       .nm-tabsec{scroll-margin-top:42px}
+      /* A section folds from its own heading: the report is walkable as a list of
+         headings first, then opened piece by piece. */
+      .nm-h2btn{display:inline-flex;align-items:center;gap:6px;padding:0;border:none;background:none;
+        cursor:pointer;color:inherit;font:inherit;letter-spacing:inherit;text-align:left}
+      .nm-h2btn:hover{color:var(--nm-hover)}
+      .nm-h2btn:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
+        outline-offset:2px;border-radius:3px}
+      .nm-caret{display:inline-block;font-size:9px;line-height:1;color:var(--nm-ink2);
+        transform:rotate(90deg);transition:transform .16s ease;opacity:.8}
+      .nm-off .nm-caret{transform:rotate(0)}
+      .nm-off>.nm-h2{margin-bottom:0;opacity:.75}
+      .nm-off>*:not(.nm-h2){display:none}
       .nm-tabhead{display:flex;align-items:center;gap:10px;margin-bottom:18px}
       .nm-tabname{font:600 15px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.1em}
       .nm-tabsec{padding:16px 0 6px;border-top:1px solid var(--nm-rule)}
