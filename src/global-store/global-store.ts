@@ -422,6 +422,42 @@ export class GlobalStore {
     void truncate
   }
 
+  /**
+   * Declare existing entries wrong, pointing at what replaced them. Only the status
+   * fields change — the body is never rewritten, because a memory is a record of
+   * what was thought at the time, not a document to be corrected in place.
+   *
+   * Returns the previous raw text per changed file so a caller inside a transaction
+   * can put it back.
+   */
+  async markSuperseded(input: {
+    ids: readonly string[]
+    by: string
+    now?: Date
+  }): Promise<{ id: string; filePath: string; previousRaw: string }[]> {
+    if (input.ids.length === 0) return []
+    const wanted = new Set(input.ids)
+    const all = await this.listMemories({ includeCold: true, includeDigested: true, includeSuperseded: true })
+    const isoNow = (input.now ?? new Date()).toISOString()
+    const changed: { id: string; filePath: string; previousRaw: string }[] = []
+    for (const mem of all) {
+      if (!wanted.has(mem.id)) continue
+      if (mem.status === 'superseded' && mem.supersededBy === input.by) continue
+      const previousRaw = await readFile(mem.filePath, 'utf8')
+      await writeFileAtomic(
+        mem.filePath,
+        serializeMemoryDoc({
+          ...mem,
+          status: 'superseded',
+          supersededBy: input.by,
+          updatedAt: isoNow,
+        }),
+      )
+      changed.push({ id: mem.id, filePath: mem.filePath, previousRaw })
+    }
+    return changed
+  }
+
   /** Revert memories that were marked `digested` during an aborted Stage B commit. */
   async revertDigestedMemories(memoryIds: readonly string[], now: Date = new Date()): Promise<void> {
     if (memoryIds.length === 0) return
@@ -1058,6 +1094,7 @@ export class GlobalStore {
     binding?: MemoryBinding
     includeCold?: boolean
     includeDigested?: boolean
+    includeSuperseded?: boolean
   }): Promise<GlobalMemoryRecord[]> {
     const tracksToScan: readonly MemoryTrack[] =
       filter?.track !== undefined ? [filter.track] : (filter?.tracks ?? MEMORY_TRACKS)
@@ -1083,6 +1120,7 @@ export class GlobalStore {
         if (filter?.kind !== undefined && mem.kind !== filter.kind) continue
         if (mem.status === 'cold' && filter?.includeCold !== true) continue
         if (mem.status === 'digested' && filter?.includeDigested !== true) continue
+        if (mem.status === 'superseded' && filter?.includeSuperseded !== true) continue
         if (filter?.originSessionId !== undefined && mem.originSessionId !== filter.originSessionId) {
           continue
         }
@@ -1162,7 +1200,7 @@ export class GlobalStore {
     pinned: boolean,
     now: Date = new Date(),
   ): Promise<GlobalMemoryRecord | null> {
-    const all = await this.listMemories({ includeCold: true, includeDigested: true })
+    const all = await this.listMemories({ includeCold: true, includeDigested: true, includeSuperseded: true })
     const target = all.find((m) => m.id === memoryId)
     if (target === undefined) return null
     const updated: GlobalMemoryRecord = {

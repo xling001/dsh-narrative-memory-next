@@ -32,7 +32,7 @@ import {
 import { MEMORY_KINDS, trackForPreset, visibleTracksForPreset } from '../paths.js'
 import type { MemoryKind } from '../paths.js'
 import { planReceipts } from '../session-store/mailbox.js'
-import type { SessionMailbox } from '../session-store/mailbox.js'
+import type { EntryOutcome, SessionMailbox } from '../session-store/mailbox.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import {
   buildStep1ClaimsPrompt,
@@ -449,6 +449,8 @@ export class Consolidator {
       let promotedThroughTurnFinal = sessionMetaBefore.promotedThroughTurn
       const createdMemoryPaths: string[] = []
       const revisitRollback: { filePath: string; raw: string }[] = []
+      /** Entries whose status this run changed, for rollback. */
+      const statusRollback: { filePath: string; raw: string }[] = []
       const revisitedIds: string[] = []
       const digestedIdsToRevert: string[] = []
 
@@ -522,6 +524,11 @@ export class Consolidator {
       const motifDigestedIds: string[] = []
       let portraitUpdated = false
       let usUpdated = false
+      // What this run did to a specific entry, one line each: the mailbox answer is a
+      // projection of these, never a second account of the same event.
+      const entryOutcomes: EntryOutcome[] = []
+      // Only entries this run was shown may be acted on, same rule as revisits.
+      const shownIds = new Set(dynamicExistingMemories.map((m) => m.id))
 
       // R3: pre-lint the 「我们」 近况 (companion track only) before any disk mutation.
       let validatedUsSeason: string | undefined
@@ -652,6 +659,14 @@ export class Consolidator {
             )
             claimsUpdated += 1
             claimsSuperseded.push(...res.supersededIds)
+            for (const oldClaimId of res.supersededIds) {
+              entryOutcomes.push({
+                kind: 'claim',
+                id: oldClaimId,
+                receipt: '这条结论被更正了',
+                ref: `claim:${res.claim.id}`,
+              })
+            }
             for (const w of res.warnings) warnings.push(w)
             if (res.conflict.kind === 'soft_candidate') {
               warnings.push(
@@ -763,6 +778,43 @@ export class Consolidator {
             )
           }
           motifDigestedIds.push(...created.digestedIds)
+          for (const sourceId of created.digestedIds) {
+            entryOutcomes.push({
+              kind: 'memory',
+              id: sourceId,
+              receipt: '这条被整理进新的一条了',
+              ref: `memory:${created.memory.id}`,
+            })
+          }
+
+          // 「标旧的」: the old entry keeps its words and only gains a verdict plus a
+          // pointer to this new one. Same rule as revisits — only what this run saw.
+          const supersedeTargets: string[] = []
+          for (const raw of cand.supersedes ?? []) {
+            const oldId = coerceClaimText(raw as unknown, 'supersede.id').text.trim()
+            if (oldId.length === 0) continue
+            if (!shownIds.has(oldId)) {
+              hardGateRejections.push(`supersede(${oldId}): not among the memories shown to this step`)
+              continue
+            }
+            supersedeTargets.push(oldId)
+          }
+          if (supersedeTargets.length > 0) {
+            const changed = await this.globalStore.markSuperseded({
+              ids: supersedeTargets,
+              by: created.memory.id,
+              now,
+            })
+            for (const entry of changed) {
+              statusRollback.push({ filePath: entry.filePath, raw: entry.previousRaw })
+              entryOutcomes.push({
+                kind: 'memory',
+                id: entry.id,
+                receipt: '这条被标作废了',
+                ref: `memory:${created.memory.id}`,
+              })
+            }
+          }
         }
 
         // B4. Commit Portrait update if changed and passed Hard Gate
@@ -793,7 +845,6 @@ export class Consolidator {
         }
 
         // B4c. R4 「后来再看」: at most one re-reading, only of a memory that was shown in the prompt
-        const shownIds = new Set(dynamicExistingMemories.map((m) => m.id))
         for (const rv of (step3Parsed.revisits ?? []).slice(0, MAX_REVISITS_PER_CONSOLIDATION)) {
           const memoryId = coerceClaimText(rv.memoryId as unknown, 'revisit.memoryId').text.trim()
           const text = coerceClaimText(rv.text as unknown, 'revisit.text').text.trim()
@@ -812,6 +863,7 @@ export class Consolidator {
             })
             revisitRollback.push({ filePath: res.memory.filePath, raw: res.previousRaw })
             revisitedIds.push(memoryId)
+            entryOutcomes.push({ kind: 'memory', id: memoryId, receipt: '后来又看过一遍' })
           } catch (error) {
             if (error instanceof Error && error.message.startsWith('后来再看:')) {
               hardGateRejections.push(`revisit(${memoryId}): ${error.message}`)
@@ -858,6 +910,11 @@ export class Consolidator {
             /* best-effort rollback */
           })
         }
+        for (const st of statusRollback) {
+          await this.globalStore.restoreMemoryRaw(st.filePath, st.raw).catch(() => {
+            /* best-effort rollback */
+          })
+        }
         for (const memPath of createdMemoryPaths) {
           await unlink(memPath).catch(() => {
             /* best-effort rollback */
@@ -875,12 +932,13 @@ export class Consolidator {
         try {
           const receipts = planReceipts(await this.mailbox.listOpen(sessionId), {
             horizonRewritten: horizonDecision === 'rewrite',
-            supersededClaimIds: claimsSuperseded,
-            digestedMemoryIds: motifDigestedIds,
-            revisitedMemoryIds: revisitedIds,
+            entries: entryOutcomes,
           })
           for (const planned of receipts) {
-            await this.mailbox.acknowledge(sessionId, planned.id, planned.receipt, now)
+            await this.mailbox.acknowledge(sessionId, planned.id, planned.receipt, {
+              ...(planned.ref === undefined ? {} : { ref: planned.ref }),
+              now,
+            })
           }
         } catch (error) {
           warnings.push(
@@ -946,7 +1004,11 @@ export class Consolidator {
   ): Promise<{ checked: number; purged: number; preservedEvidence: number }> {
     const [sessions, memories, claims] = await Promise.all([
       this.sessionStore.listSessions(),
-      this.globalStore.listMemories({ includeCold: true, includeDigested: true }),
+      this.globalStore.listMemories({
+        includeCold: true,
+        includeDigested: true,
+        includeSuperseded: true,
+      }),
       this.claimsStore.listClaims({ includeSuperseded: true, includeCold: true }),
     ])
     const cited = new Map<string, Set<string>>()

@@ -157,7 +157,18 @@ describe('client half', () => {
         ],
         claims: [{ id: 'claim-1', statement: '右栏只看本场', status: 'valid', provenance: 'original', validFrom: '2026-12-10' }],
         totals: { active: 3, superseded: 1 },
-        memories: [{ id: 'note-1', kind: 'note', title: '错误边界接住渲染崩溃', body: '她把红卡片看成了坏事。', provenance: 'derived', status: 'active' }],
+        memories: [
+          { id: 'note-1', kind: 'note', title: '错误边界接住渲染崩溃', body: '她把红卡片看成了坏事。', provenance: 'derived', status: 'active' },
+          {
+            id: 'note-2',
+            kind: 'note',
+            title: '旧的顺序理解',
+            body: '先查日志再复现。',
+            provenance: 'derived',
+            status: 'superseded',
+            supersededBy: 'note-1',
+          },
+        ],
       },
       '',
       [{ id: 'mail-1', at: '2026-12-10T12:00:00.000Z', target: 'page', text: '你看一下第一条，我觉得它记反了。', state: 'open' }],
@@ -177,6 +188,9 @@ describe('client half', () => {
     expect(text).toContain('撤下')
     // Every row she can point a letter at carries the affordance.
     expect(text).toContain('留给它')
+    // A wrong entry stays on the page with its verdict, not hidden.
+    expect(text).toContain('旧的顺序理解')
+    expect(text).toContain('已作废')
   })
 
   it('opens the letter box on the row she pointed at, not at the top of the tab', async () => {

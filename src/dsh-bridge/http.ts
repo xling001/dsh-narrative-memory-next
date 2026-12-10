@@ -51,6 +51,8 @@ export interface PanelMemory {
   readonly track: string
   readonly provenance: string
   readonly status: string
+  /** Present when the entry was declared wrong; points at what replaced it. */
+  readonly supersededBy?: string
   readonly body: string
   readonly pinned: boolean
 }
@@ -271,6 +273,7 @@ export function createNarrativeApiHandler(
             track: record.track,
             provenance: record.provenance,
             status: record.status,
+            ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
             body: record.body,
             pinned: record.pinned === true,
           }),

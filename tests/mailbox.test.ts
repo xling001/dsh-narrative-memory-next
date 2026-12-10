@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createVaultPaths } from '../src/paths.js'
 import { foldMailbox, planReceipts, SessionMailbox } from '../src/session-store/mailbox.js'
-import type { MailboxEntry } from '../src/session-store/mailbox.js'
+import type { ConsolidationOutcome, MailboxEntry } from '../src/session-store/mailbox.js'
 import { SessionStore } from '../src/session-store/session-store.js'
 
 describe('session mailbox', () => {
@@ -107,7 +107,8 @@ describe('session mailbox', () => {
 /**
  * Receipts are the only thing standing between "she wrote a note" and "the note
  * stopped reaching the model", so what counts as answered is pinned here rather
- * than inferred from whatever the consolidation run feels like it did.
+ * than inferred from whatever the consolidation run feels like it did. A receipt is
+ * a projection of an entry change, so it always names the entry it points at.
  */
 describe('mailbox receipts', () => {
   const letter = (id: string, target: string, state: MailboxEntry['state'] = 'open'): MailboxEntry => ({
@@ -117,12 +118,7 @@ describe('mailbox receipts', () => {
     text: id,
     state,
   })
-  const nothing = {
-    horizonRewritten: false,
-    supersededClaimIds: [],
-    digestedMemoryIds: [],
-    revisitedMemoryIds: [],
-  } as const
+  const nothing: ConsolidationOutcome = { horizonRewritten: false, entries: [] }
 
   it('answers a Horizon letter only when the season was actually rewritten', () => {
     const letters = [letter('m1', 'horizon')]
@@ -132,30 +128,42 @@ describe('mailbox receipts', () => {
     ])
   })
 
-  it('answers a letter pointed at a claim only when that claim was superseded', () => {
+  it('answers a letter pointed at a claim, naming the claim that replaced it', () => {
     const letters = [letter('m1', 'claim:claim-1')]
-    expect(planReceipts(letters, { ...nothing, supersededClaimIds: ['claim-2'] })).toEqual([])
-    expect(planReceipts(letters, { ...nothing, supersededClaimIds: ['claim-1'] })).toEqual([
-      { id: 'm1', receipt: '你指的这条结论被更正了' },
+    const entries = [
+      { kind: 'claim' as const, id: 'claim-1', receipt: '这条结论被更正了', ref: 'claim:claim-9' },
+    ]
+    expect(planReceipts(letters, { ...nothing, entries })).toEqual([
+      { id: 'm1', receipt: '这条结论被更正了', ref: 'claim:claim-9' },
     ])
+    // A letter pointing at a different claim stays open.
+    expect(planReceipts([letter('m2', 'claim:claim-2')], { ...nothing, entries })).toEqual([])
   })
 
-  it('answers a letter pointed at a memory when it was digested or re-read', () => {
+  it('answers a letter pointed at a memory that was replaced, digested or re-read', () => {
     const letters = [letter('m1', 'memory:note-1')]
-    expect(planReceipts(letters, nothing)).toEqual([])
-    expect(planReceipts(letters, { ...nothing, digestedMemoryIds: ['note-1'] })).toHaveLength(1)
-    expect(planReceipts(letters, { ...nothing, revisitedMemoryIds: ['note-1'] })).toEqual([
-      { id: 'm1', receipt: '你指的这条记忆后来又看过一遍' },
+    const replaced = [
+      { kind: 'memory' as const, id: 'note-1', receipt: '这条被标作废了', ref: 'memory:note-2' },
+    ]
+    expect(planReceipts(letters, { ...nothing, entries: replaced })).toEqual([
+      { id: 'm1', receipt: '这条被标作废了', ref: 'memory:note-2' },
     ])
+    // A re-reading has nothing to point at; the receipt says so and carries no ref.
+    const revisited = [{ kind: 'memory' as const, id: 'note-1', receipt: '后来又看过一遍' }]
+    expect(planReceipts(letters, { ...nothing, entries: revisited })).toEqual([
+      { id: 'm1', receipt: '后来又看过一遍' },
+    ])
+    expect(planReceipts(letters, nothing)).toEqual([])
   })
 
   it('leaves page letters open, because consolidation does not touch that page', () => {
-    const busy = {
+    const busy: ConsolidationOutcome = {
       horizonRewritten: true,
-      supersededClaimIds: ['c1'],
-      digestedMemoryIds: ['n1'],
-      revisitedMemoryIds: ['n1'],
-    } as const
+      entries: [
+        { kind: 'claim', id: 'c1', receipt: '这条结论被更正了', ref: 'claim:c2' },
+        { kind: 'memory', id: 'n1', receipt: '这条被标作废了', ref: 'memory:n2' },
+      ],
+    }
     // Answering these would drop an unanswered note out of the model's view.
     expect(planReceipts([letter('m1', 'page'), letter('m2', 'none')], busy)).toEqual([])
   })

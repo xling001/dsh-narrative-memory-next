@@ -64,6 +64,11 @@ export interface Step3MemoryCandidate {
   readonly motifSources?: readonly MotifDigestionSource[]
   /** Backward-tolerant alias if model emits `sources` instead of `motifSources` (Bug B1). */
   readonly sources?: readonly MotifDigestionSource[]
+  /**
+   * Existing entries this new one replaces, because they were wrong and not merely
+   * narrow. Those keep their text and only get `status: superseded` + a pointer here.
+   */
+  readonly supersedes?: readonly string[]
   readonly quote?: string
   readonly toolRef?: string
   readonly tinted?: boolean

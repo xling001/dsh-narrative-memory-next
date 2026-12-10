@@ -307,7 +307,12 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
       listClaims: () => claimsStore.listClaims({ includeSuperseded: true, includeCold: true }),
       listMemories: (nsId) =>
         globalStore
-          .listMemories({ originSessionId: nsId, includeCold: true, includeDigested: true })
+          .listMemories({
+            originSessionId: nsId,
+            includeCold: true,
+            includeDigested: true,
+            includeSuperseded: true,
+          })
           .catch(() => []),
       readMailbox: (nsId) =>
         isCanonicalNsSessionId(nsId) ? mailbox.list(nsId) : Promise.resolve([]),

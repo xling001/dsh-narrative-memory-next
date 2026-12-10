@@ -706,4 +706,46 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     await globalStore.restoreMemoryRaw(res.memory!.filePath, out.previousRaw)
     expect(await readFile(res.memory!.filePath, 'utf8')).toBe(before)
   })
+
+  it('标旧的: a verdict plus a pointer, the body untouched, and the previous text handed back for rollback', async () => {
+    const wrong = await globalStore.createMemory({
+      kind: 'note', title: '旧的理解', body: '她以前以为顺序是先查日志再复现。', provenance: 'derived',
+      originSessionId: 'ns-20261201-old001', binding: 'detached', preset: 'engineering', shortId: 'sp01',
+    })
+    const right = await globalStore.createMemory({
+      kind: 'note', title: '新的理解', body: '她说顺序反了：先复现再查日志。', provenance: 'derived',
+      originSessionId: 'ns-20261209-new002', binding: 'detached', preset: 'engineering', shortId: 'sp02',
+    })
+    const before = await readFile(wrong.memory!.filePath, 'utf8')
+
+    const changed = await globalStore.markSuperseded({
+      ids: [wrong.memory!.id, 'note-19990101-zzzz'],
+      by: right.memory!.id,
+      now: new Date('2026-12-10T10:00:00.000Z'),
+    })
+    // Unknown ids are ignored; only the real one comes back with its previous text.
+    expect(changed.map((c) => c.id)).toEqual([wrong.memory!.id])
+    expect(changed[0]?.previousRaw).toBe(before)
+
+    const after = await readFile(wrong.memory!.filePath, 'utf8')
+    expect(after).toContain('status: "superseded"')
+    expect(after).toContain(`supersededBy: "${right.memory!.id}"`)
+    expect(after.slice(after.indexOf('---', 3) + 3).trim()).toBe(
+      before.slice(before.indexOf('---', 3) + 3).trim(),
+    )
+
+    // Wrong entries leave the default view; asking for them still finds them.
+    expect((await globalStore.listMemories()).some((m) => m.id === wrong.memory!.id)).toBe(false)
+    expect(
+      (await globalStore.listMemories({ includeSuperseded: true })).find((m) => m.id === wrong.memory!.id)
+        ?.supersededBy,
+    ).toBe(right.memory!.id)
+    expect((await globalStore.listMemories()).some((m) => m.id === right.memory!.id)).toBe(true)
+
+    // Idempotent: the same verdict twice changes nothing more.
+    expect(await globalStore.markSuperseded({ ids: [wrong.memory!.id], by: right.memory!.id })).toEqual([])
+
+    await globalStore.restoreMemoryRaw(changed[0]!.filePath, changed[0]!.previousRaw)
+    expect(await readFile(wrong.memory!.filePath, 'utf8')).toBe(before)
+  })
 })

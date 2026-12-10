@@ -172,6 +172,7 @@ window.__ModuleLoader__.load({
 
     function MemoryRow(props) {
       const memory = props.memory || {};
+      const voided = memory.status === 'superseded';
       return h(
         'div',
         { className: 'nm-scene' },
@@ -182,8 +183,12 @@ window.__ModuleLoader__.load({
             'button',
             { className: 'nm-scenerow', type: 'button', onClick: props.onToggle, 'aria-expanded': props.expanded },
             h('span', { className: 'nm-kind' }, memory.kind || ''),
-            h('span', { className: 'nm-scenetitle' }, memory.title || memory.id || ''),
-            h('span', { className: 'nm-prov' }, memory.pinned ? '置顶' : memory.provenance || ''),
+            h('span', { className: voided ? 'nm-scenetitle nm-struck' : 'nm-scenetitle' }, memory.title || memory.id || ''),
+            h(
+              'span',
+              { className: 'nm-prov' },
+              voided ? '已作废' : memory.pinned ? '置顶' : memory.provenance || '',
+            ),
           ),
           h(
             'button',
@@ -198,6 +203,9 @@ window.__ModuleLoader__.load({
               (memory.body || '').split('\n').map((line, i) =>
                 line.trim().length > 0 ? h('p', { className: 'nm-line', key: String(i) }, line) : null,
               ),
+              voided && memory.supersededBy
+                ? h('p', { className: 'nm-line nm-dim nm-voidnote' }, '这条被标作废，换成了 ' + props.refLabel(memory.supersededBy))
+                : null,
             )
           : null,
       );
@@ -334,6 +342,19 @@ window.__ModuleLoader__.load({
         if (kind === 'claim') return '这条结论';
         if (kind === 'memory') return '这条记忆';
         return '这一段';
+      };
+
+      // A receipt is a pointer, so show what it points at by name rather than by id:
+      // the entry it names was produced by this session, so it is already on screen.
+      const refLabel = (ref) => {
+        if (!ref) return '';
+        const cut = String(ref).indexOf(':');
+        const kind = cut > 0 ? String(ref).slice(0, cut) : '';
+        const id = cut > 0 ? String(ref).slice(cut + 1) : String(ref);
+        const pool = kind === 'claim' ? claims : memories;
+        const found = (pool || []).filter((entry) => entry.id === id)[0];
+        const name = found ? (kind === 'claim' ? found.statement : found.title) : '';
+        return name ? '「' + name + '」' : id;
       };
 
       const saveMail = (text) => {
@@ -508,7 +529,13 @@ window.__ModuleLoader__.load({
                   'div',
                   { className: 'nm-acked', key: entry.id },
                   h('p', { className: 'nm-note' }, entry.text),
-                  entry.receipt ? h('p', { className: 'nm-receipt' }, '它：' + entry.receipt) : null,
+                  entry.receipt
+                    ? h(
+                        'p',
+                        { className: 'nm-receipt' },
+                        '它：' + entry.receipt + (entry.ref ? ' · 换成了 ' + refLabel(entry.ref) : ''),
+                      )
+                    : null,
                 ),
               )
             : null,
@@ -568,6 +595,7 @@ window.__ModuleLoader__.load({
                     expanded: expanded === memory.id,
                     onToggle: () => setExpanded(expanded === memory.id ? '' : memory.id),
                     onPoint: () => openMailAt('memory:' + memory.id),
+                    refLabel: refLabel,
                   }),
                   editing && mailTarget === 'memory:' + memory.id ? mailEditor(false) : null,
                 ),
@@ -742,6 +770,7 @@ window.__ModuleLoader__.load({
       .nm-rowline{display:flex;align-items:center;gap:8px}
       .nm-rowline .nm-scenerow{flex:1;min-width:0}
       .nm-claimbox .nm-noteedit,.nm-membox .nm-noteedit{margin:4px 0 10px 42px}
+      .nm-voidnote{font-size:11px;letter-spacing:.02em}
       .nm-scene{border-top:1px dotted var(--nm-rule)}
       .nm-scene:first-of-type{border-top:none}
       .nm-scenerow{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 0;background:none;

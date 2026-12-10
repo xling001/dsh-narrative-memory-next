@@ -1076,7 +1076,9 @@ describe('M5 step-wise consolidator', () => {
 
     const all = await mailbox.list(meta.id)
     const byId = new Map(all.map((entry) => [entry.id, entry]))
-    expect(byId.get(pointed.id)).toMatchObject({ state: 'acked', receipt: '你指的这条结论被更正了' })
+    expect(byId.get(pointed.id)).toMatchObject({ state: 'acked', receipt: '这条结论被更正了' })
+    // The receipt carries the pointer, not a paraphrase of it.
+    expect(byId.get(pointed.id)?.ref).toMatch(/^claim:claim-/)
     // Horizon did not change and consolidation never touches the page, so those two
     // stay open — an unanswered note must keep reaching the model.
     expect(byId.get(aboutPage.id)?.state).toBe('open')
@@ -1085,5 +1087,101 @@ describe('M5 step-wise consolidator', () => {
       aboutPage.id,
       aboutHorizon.id,
     ])
+  })
+
+  it('marks an old entry wrong instead of rewriting it, and only when this run was shown it', async () => {
+    const mailbox = new SessionMailbox(createVaultPaths(join(tempDir, 'NarrativeVault')))
+    const now = new Date('2026-12-10T11:00:00.000Z')
+    const old = await globalStore.createMemory({
+      kind: 'note',
+      title: '旧教训：先查日志再改',
+      body: '她说过拿不准就先查日志再动手。',
+      provenance: 'derived',
+      originSessionId: 'ns-20261205-old001',
+      binding: 'detached',
+      preset: 'engineering',
+      shortId: 'old1',
+    })
+    const oldRaw = await readFile(old.memory!.filePath, 'utf8')
+
+    const meta = await sessionStore.createSession({
+      title: '标旧的',
+      projectSlug: 'demo-project',
+      preset: 'engineering',
+      date: now,
+      shortId: 'sup001',
+    })
+    await sessionStore.appendTurn(meta.id, {
+      turnId: 'turn-1',
+      turn: 1,
+      userText: '不是先查日志，是先复现再查日志，顺序反了。',
+      assistantText: '记下了。',
+    })
+    const pointed = await mailbox.append(meta.id, {
+      text: '这条顺序记反了',
+      target: `memory:${old.memory!.id}`,
+    })
+
+    const report = await new Consolidator({
+      sessionStore,
+      globalStore,
+      claimsStore,
+      mailbox,
+      llm: {
+        async completeText(req) {
+          if (req.step === 'claims') return { provider: 'm', model: 'm', text: '{"claimUpdates":[]}' }
+          if (req.step === 'horizon') {
+            return { provider: 'm', model: 'm', text: '{"decision":"no_change","reason":"不必改"}' }
+          }
+          return {
+            provider: 'm',
+            model: 'm',
+            text: JSON.stringify({
+              memories: [
+                {
+                  kind: 'note',
+                  title: '新顺序：先复现再查日志',
+                  body: '她说顺序反了：先复现问题，再去查日志。',
+                  provenance: 'derived',
+                  supersedes: [old.memory!.id],
+                },
+                {
+                  kind: 'note',
+                  title: '没见过的旧条不能标',
+                  body: '这条新记想标掉一条这次没给它看的旧记。',
+                  provenance: 'derived',
+                  supersedes: ['note-19990101-zzzz'],
+                },
+              ],
+              portraitUpdate: { changed: false },
+            }),
+          }
+        },
+      },
+    }).consolidateSession(meta.id, { now })
+
+    expect(report.status).toBe('completed')
+    const newId = report.memoriesCreated[0]!
+    // The old entry keeps every word; it only gains a verdict and a pointer.
+    const supersededRaw = await readFile(old.memory!.filePath, 'utf8')
+    expect(supersededRaw).toContain('status: "superseded"')
+    expect(supersededRaw).toContain(`supersededBy: "${newId}"`)
+    expect(supersededRaw).toContain('她说过拿不准就先查日志再动手。')
+    expect(oldRaw).toContain('她说过拿不准就先查日志再动手。')
+
+    // Wrong entries step out of recall by default; the panel asks for them explicitly.
+    expect((await globalStore.listMemories()).some((m) => m.id === old.memory!.id)).toBe(false)
+    expect(
+      (await globalStore.listMemories({ includeSuperseded: true })).some((m) => m.id === old.memory!.id),
+    ).toBe(true)
+
+    // An id this run was never shown cannot be marked.
+    expect(
+      report.hardGateRejections.some((r) => r.includes('supersede(note-19990101-zzzz)')),
+    ).toBe(true)
+
+    const [entry] = (await mailbox.list(meta.id)).filter((e) => e.id === pointed.id)
+    expect(entry).toMatchObject({ state: 'acked', receipt: '这条被标作废了' })
+    expect(entry?.ref).toBe(`memory:${newId}`)
   })
 })

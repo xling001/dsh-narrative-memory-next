@@ -25,7 +25,14 @@ export type MailTarget = FixedTarget | `memory:${string}` | `claim:${string}`
 
 export type MailboxEvent =
   | { readonly type: 'mail'; readonly id: string; readonly at: string; readonly target: string; readonly text: string }
-  | { readonly type: 'ack'; readonly id: string; readonly at: string; readonly receipt: string }
+  | {
+      readonly type: 'ack'
+      readonly id: string
+      readonly at: string
+      readonly receipt: string
+      /** `claim:<id>` / `memory:<id>` — what the answer points at, so the panel links instead of paraphrasing. */
+      readonly ref?: string
+    }
   | { readonly type: 'withdraw'; readonly id: string; readonly at: string }
 
 export type MailState = 'open' | 'acked' | 'withdrawn'
@@ -38,6 +45,7 @@ export interface MailboxEntry {
   readonly state: MailState
   readonly ackedAt?: string
   readonly receipt?: string
+  readonly ref?: string
   readonly withdrawnAt?: string
 }
 
@@ -69,6 +77,7 @@ export function foldMailbox(events: readonly MailboxEvent[]): MailboxEntry[] {
         state: 'acked',
         ackedAt: event.at,
         receipt: event.receipt,
+        ...(event.ref === undefined ? {} : { ref: event.ref }),
       })
     } else if (current.state !== 'acked') {
       // A withdrawal cannot erase an answer that already exists.
@@ -79,24 +88,31 @@ export function foldMailbox(events: readonly MailboxEvent[]): MailboxEntry[] {
 }
 
 /**
- * What a finished consolidation actually changed. A receipt may stand on nothing
- * else: the model has no way to *say* it answered a letter, so the only honest
- * evidence that it did is that the thing the letter points at moved in this run.
+ * What a finished consolidation actually did to one entry. A receipt may stand on
+ * nothing else: the model has no way to *say* it answered a letter, so the only
+ * honest evidence that it did is that the thing the letter points at moved in this
+ * run. `ref` is the pointer to whatever replaced or absorbed it.
  */
+export interface EntryOutcome {
+  readonly kind: 'claim' | 'memory'
+  readonly id: string
+  readonly receipt: string
+  readonly ref?: string
+}
+
 export interface ConsolidationOutcome {
   readonly horizonRewritten: boolean
-  readonly supersededClaimIds: readonly string[]
-  readonly digestedMemoryIds: readonly string[]
-  readonly revisitedMemoryIds: readonly string[]
+  readonly entries: readonly EntryOutcome[]
 }
 
 export interface PlannedReceipt {
   readonly id: string
   readonly receipt: string
+  readonly ref?: string
 }
 
 /**
- * Which open letters this run can answer, and in what words.
+ * Which open letters this run can answer, and what it can truthfully say.
  *
  * Deliberately conservative. A letter to `page` or `none` is never auto-answered,
  * because consolidation does not touch either — answering it here would silently
@@ -107,9 +123,8 @@ export function planReceipts(
   letters: readonly MailboxEntry[],
   outcome: ConsolidationOutcome,
 ): PlannedReceipt[] {
-  const superseded = new Set(outcome.supersededClaimIds)
-  const digested = new Set(outcome.digestedMemoryIds)
-  const revisited = new Set(outcome.revisitedMemoryIds)
+  // A target is already written as `<kind>:<id>`, so the outcome list indexes itself.
+  const byKey = new Map(outcome.entries.map((entry) => [`${entry.kind}:${entry.id}`, entry]))
   const receipts: PlannedReceipt[] = []
 
   for (const letter of letters) {
@@ -121,16 +136,13 @@ export function planReceipts(
       }
       continue
     }
-    const [kind, ...rest] = target.split(':')
-    const pointedId = rest.join(':').trim()
-    if (pointedId.length === 0) continue
-    if (kind === 'claim' && superseded.has(pointedId)) {
-      receipts.push({ id: letter.id, receipt: '你指的这条结论被更正了' })
-    } else if (kind === 'memory' && digested.has(pointedId)) {
-      receipts.push({ id: letter.id, receipt: '你指的这条记忆被整理进新的记忆了' })
-    } else if (kind === 'memory' && revisited.has(pointedId)) {
-      receipts.push({ id: letter.id, receipt: '你指的这条记忆后来又看过一遍' })
-    }
+    const hit = byKey.get(target)
+    if (hit === undefined) continue
+    receipts.push({
+      id: letter.id,
+      receipt: hit.receipt,
+      ...(hit.ref === undefined ? {} : { ref: hit.ref }),
+    })
   }
 
   return receipts
@@ -225,15 +237,17 @@ export class SessionMailbox {
     refOrId: MailboxRef,
     id: string,
     receipt: string,
-    now: Date = new Date(),
+    options?: { ref?: string; now?: Date },
   ): Promise<boolean> {
     const current = (await this.list(refOrId)).find((entry) => entry.id === id)
     if (current === undefined || current.state !== 'open') return false
+    const ref = options?.ref?.trim()
     await this.appendEvent(refOrId, {
       type: 'ack',
       id,
-      at: now.toISOString(),
+      at: (options?.now ?? new Date()).toISOString(),
       receipt: receipt.trim(),
+      ...(ref === undefined || ref.length === 0 ? {} : { ref }),
     })
     return true
   }

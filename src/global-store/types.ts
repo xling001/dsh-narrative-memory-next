@@ -15,7 +15,13 @@ import type { MemoryKind, MemoryTrack } from '../paths.js'
 export const MEMORY_BINDINGS = ['detached', 'session', 'project'] as const
 export type MemoryBinding = (typeof MEMORY_BINDINGS)[number]
 
-export const MEMORY_LIFECYCLE_STATUSES = ['active', 'cold', 'digested'] as const
+/**
+ * `superseded` is not a place on a shelf, it is a verdict: this entry was wrong or
+ * has been replaced, and `supersededBy` says what replaced it. `cold` and `digested`
+ * mean something else (its session/project was archived, or a wider entry absorbed
+ * it), and keeping the three apart is what lets a recall filter trust them.
+ */
+export const MEMORY_LIFECYCLE_STATUSES = ['active', 'cold', 'digested', 'superseded'] as const
 export type MemoryLifecycleStatus = (typeof MEMORY_LIFECYCLE_STATUSES)[number]
 
 export const JOURNAL_TARGETS = ['horizon', 'portrait', 'climate', 'us'] as const
