@@ -41,7 +41,7 @@
 | 每次可写的手记 | note 3 · verbatim 1 · habit 1 · repressed 1 | verbatim 3 · habit 2 · motif 2 · note 2 · repressed 1 |
 | 写法 | 直说事实、判断和来路，不用比喻 | 留住体温；意象只在对话里本来就有时才用 |
 | 手记落在 | `Global/Work/` | `Global/Companion/`（不绑项目，项目归档不影响） |
-| 召回、置顶能看到 | 只有工作轨 | 两条轨 |
+| 召回、置顶能看到 | 置顶只有工作轨；普通工具搜索默认只有工作轨，打开配置 `workRecallIncludeCompanion` 后可命中已沉淀的陪伴手记（仅主动搜索，不进开场与整理提示词） | 两条轨 |
 | 开场注入 Portrait | 是 | 否 |
 | 开场注入「我们」近况 | 否 | 是 |
 

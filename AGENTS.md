@@ -43,7 +43,7 @@ Never mutate a live user vault outside explicitly configured test temp directori
 ## Verification & Hygiene
 
 - Two tracks (R2): resolved `companion` preset → companion track (Step 3 only; never claims / Horizon / Portrait); every other resolved preset → work track (no motif / dream / metaphor). Work sessions read only work-track memories. User rules (`companionPresets` / `companionWorkspaces`, R3.4) fold into the resolved preset at session creation and are stored in meta; workspace declaration wins over any preset name.
-- Track rules are user configuration (R3.2): `companionPresets` / `companionWorkspaces` in the plugin config; built-in preset guessing is only the fallback.
+- Track rules are user configuration (R3.2): `companionPresets` / `companionWorkspaces` in the plugin config; built-in preset guessing is only the fallback. `workRecallIncludeCompanion` (opt-in, default false) widens only a work session's on-demand `memory_recall` search to already-consolidated companion memories; injection, pinned, consolidation prompts and session borrowing stay track-filtered regardless.
 - 「我们」 (`Us.md`, R3): `us-standing` is human-only and injected in every session; `us-season` (≤120 chars) is written only by companion-track consolidation and injected only in companion sessions.
 - 后来再看 (R4): re-readings are appended as `## 后来再看 · date · 来自 [[ns-…-page]]`; never edit the original text; ≤1 per consolidation, only for memories shown in the Step 3 prompt.
 - User-tunable settings are listed in `docs/CONFIG.md`; anything that is a personal habit belongs in config, not in code. Raw turns retention: `turnsRetentionDays` (default 30, 0 = never), swept at most daily after a consolidation, cited original turns preserved in `Global/Evidence/`.

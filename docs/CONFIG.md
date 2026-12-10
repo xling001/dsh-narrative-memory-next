@@ -25,6 +25,7 @@
 | `companionPresets` | 空 | 这些预设 id 开的会话一律算**陪伴**，不论在哪个工作区。名字不区分大小写，要写完整的预设 id（如 `gemini-ccflash-minimal`）。 |
 | `companionWorkspaces` | 空 | 在这些工作区里开的会话一律算**陪伴**，不论用什么预设。写文件夹名或完整路径都行。要在这里干活，就换个工作区。 |
 | `turnsRetentionDays` | `30` | 一场会话**结束**后，原始对话 `turns.jsonl` 保留几天。填 `0` 表示永不清理。见下方说明。 |
+| `workRecallIncludeCompanion` | `false` | 打开后，工作会话主动用 `memory_recall` 普通搜索时可以命中已经沉淀进全局库的陪伴轨手记。只影响这一条主动搜索：开场注入、置顶、整理提示词看什么、借阅其他会话原文都不随此项变化，陪伴会话的第一现场仍不会被工作会话直接拿到。 |
 | `userReferenceLabel` | `她` | 记忆里怎么称呼你（「我们」页、气候、提示词都用它）。也可以写在 `style.json` 里，这里的优先。 |
 | `turnRhythmInterval` | `12` | 积累多少轮未整理的对话后自动整理一次。 |
 | `idleConsolidationMs` | `900000`（15 分钟） | 空闲多久后自动整理一次；`0` 表示关掉空闲整理。 |
