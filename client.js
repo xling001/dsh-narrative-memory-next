@@ -446,7 +446,7 @@ window.__ModuleLoader__.load({
       .nm-dim{color:var(--nm-ink2)}
       .nm-tabfoot{margin-top:14px;padding-top:8px;border-top:1px solid var(--nm-line);
         color:var(--nm-ink2);font:400 10.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.08em}
-      .nm-tabtitle{font:400 12px/1.4 system-ui,sans-serif}
+      .nm-tabtitle{font:400 11px/1.3 system-ui,sans-serif;letter-spacing:0;white-space:nowrap}
       .nm-headerbtn{padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);
         background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
