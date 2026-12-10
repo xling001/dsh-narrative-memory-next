@@ -252,6 +252,8 @@ window.__ModuleLoader__.load({
 
       const sections = state.page.sections || {};
       const scenes = state.scenes || [];
+      const claims = state.claims || [];
+      const totals = state.totals || { active: 0, superseded: 0 };
       return h(
         'div',
         { className: 'nm-tab' },
