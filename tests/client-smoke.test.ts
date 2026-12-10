@@ -299,14 +299,10 @@ describe('client half', () => {
     expect(text).toContain('上面还有 2 条')
   })
 
-  it('ships the margin vine as a once-encoded data URI', async () => {
+  it('injects its stylesheet', async () => {
     await loadClient([])
-    expect(lastStyle).toContain('background-image:url("data:image/svg+xml,')
-    // `#` must become %23 exactly once. Encoding it by hand and then running the
-    // whole SVG through encodeURIComponent gives %2523, the stroke colour stops
-    // being a colour, and the vine silently draws nothing.
-    expect(lastStyle).toContain('%23A79BC7')
-    expect(lastStyle).not.toContain('%2523')
+    expect(lastStyle).toContain('.nm-tab{')
+    expect(lastStyle).not.toContain('${')
   })
 
   it('folds a whole section from its heading', async () => {

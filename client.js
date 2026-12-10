@@ -918,28 +918,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // A line-drawn vine running down the right margin — the panel's own paper,
-    // not an icon set. Raw `#` here: encodeURIComponent below turns it into %23
-    // exactly once. Writing %23 by hand double-encodes it and the stroke silently
-    // resolves to nothing, which is the failure this comment exists to prevent.
-    const VINE_SVG =
-      "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='260' viewBox='0 0 48 260'>" +
-      "<g fill='none' stroke='#A79BC7' stroke-opacity='0.42' stroke-width='1.05' stroke-linecap='round'>" +
-      "<path d='M32 -8C24 34 40 60 32 96S22 138 32 176s6 60 0 96'/>" +
-      "<path d='M32 96c-8-2-13-8-12-16 8 2 12 8 12 16z'/>" +
-      "<path d='M32 176c9-2 13-8 12-16-8 2-12 8-12 16z'/>" +
-      "<path d='M24 34c-7-3-9-9-7-15 6 3 8 9 7 15z'/>" +
-      "</g>" +
-      "<g fill='none' stroke='#A79BC7' stroke-opacity='0.5' stroke-width='0.95'>" +
-      "<circle cx='35' cy='58' r='3.1'/>" +
-      "<circle cx='35' cy='52' r='1.9'/><circle cx='41' cy='55' r='1.9'/><circle cx='39' cy='62' r='1.9'/>" +
-      "<circle cx='31' cy='62' r='1.9'/><circle cx='29' cy='55' r='1.9'/>" +
-      "<circle cx='28' cy='140' r='2.4'/>" +
-      "<circle cx='28' cy='135' r='1.5'/><circle cx='33' cy='138' r='1.5'/><circle cx='31' cy='143' r='1.5'/>" +
-      "<circle cx='25' cy='143' r='1.5'/><circle cx='23' cy='138' r='1.5'/>" +
-      "</g></svg>";
-    const VINE = 'data:image/svg+xml,' + encodeURIComponent(VINE_SVG);
-
     const CSS = `
       .nm-page{
         --nm-accent:#8F83B8;
@@ -983,11 +961,9 @@ window.__ModuleLoader__.load({
         --nm-accent:#A79BC7;
         --nm-rule:color-mix(in srgb, var(--dsw-alias-border-l1) 74%, #A79BC7);
         --nm-hover:color-mix(in srgb, #A79BC7 22%, var(--dsw-alias-label-primary));
-        box-sizing:border-box;height:100%;overflow:auto;padding:16px 62px 24px 18px;
+        box-sizing:border-box;height:100%;overflow:auto;padding:16px 18px 24px;
         color:var(--nm-ink);
         background:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
-        background-image:url("${VINE}");background-repeat:repeat-y;background-position:right top;
-        background-size:48px auto;background-attachment:local;
         font:400 13.5px/1.75 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
       .nm-tab *{box-sizing:border-box}
       /* The report is long; a strip of section names beats hiding anything behind
