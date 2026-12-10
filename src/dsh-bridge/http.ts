@@ -12,7 +12,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { ClaimRecord, GlobalMemoryRecord } from '../global-store/types.js'
-import type { MailboxEntry } from '../session-store/mailbox.js'
+import type { NoteEntry } from '../session-store/notes.js'
 import type { SceneRecord, SessionPageData } from '../session-store/types.js'
 
 import type { HostSessionMap } from './host-session-map.js'
@@ -78,12 +78,12 @@ export interface NarrativeHttpDeps {
    * for the title it should display now.
    */
   readonly resolveHostTitle?: (hostId: string) => Promise<string | undefined>
-  /** Her letters to the model, folded from the event log. */
-  readonly readMailbox?: (nsId: string) => Promise<MailboxEntry[]>
-  /** Appends one letter; returns the folded entry. */
-  readonly appendMail?: (nsId: string, input: { text: string; target?: string }) => Promise<MailboxEntry>
-  /** Withdraws one unanswered letter. */
-  readonly withdrawMail?: (nsId: string, id: string) => Promise<boolean>
+  /** Her working record for this session: her notes plus the model's answers. */
+  readonly readNotes?: (nsId: string) => Promise<NoteEntry[]>
+  /** Adds one note of hers; returns the folded entry. */
+  readonly appendNote?: (nsId: string, input: { text: string; target?: string }) => Promise<NoteEntry>
+  /** Deletes one note and its answers, the way she would delete the lines. */
+  readonly removeNote?: (nsId: string, index: number) => Promise<boolean>
   /**
    * Her own verdict on one entry. Marking needs a reason because a status change
    * without one is just a missing memory; restoring drops the reason with it.
@@ -159,17 +159,18 @@ export function createNarrativeApiHandler(
       route !== '/scenes' &&
       route !== '/claims' &&
       route !== '/memories' &&
-      route !== '/mail' &&
-      route !== '/mail/withdraw' &&
+      route !== '/notes' &&
+      route !== '/notes/remove' &&
       route !== '/memory-verdict'
     ) {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
       return
     }
 
-    // The panel writes in exactly two places: a letter of hers, and her verdict on
-    // one entry (status + reason only). Everything else stays read-only.
-    if (route === '/mail' || route === '/mail/withdraw' || route === '/memory-verdict') {
+    // The panel writes in exactly three places: one note of hers in the working
+    // record, deleting one she no longer wants, and her verdict on an entry
+    // (status + reason only). Everything else stays read-only.
+    if (route === '/notes' || route === '/notes/remove' || route === '/memory-verdict') {
       if ((req.method ?? 'GET') !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
         return
@@ -210,27 +211,31 @@ export function createNarrativeApiHandler(
           sendJson(res, 200, { ok: true, value: { hostId, nsId, memory: updated } })
           return
         }
-        if (route === '/mail') {
-          if (deps.appendMail === undefined) {
+        if (route === '/notes') {
+          if (deps.appendNote === undefined) {
             sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
             return
           }
           const text = typeof body?.text === 'string' ? body.text : ''
           const target = typeof body?.target === 'string' ? body.target : undefined
-          const entry = await deps.appendMail(nsId, {
+          const entry = await deps.appendNote(nsId, {
             text,
             ...(target === undefined ? {} : { target }),
           })
           sendJson(res, 200, { ok: true, value: { hostId, nsId, entry } })
           return
         }
-        if (deps.withdrawMail === undefined) {
+        if (deps.removeNote === undefined) {
           sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
           return
         }
-        const id = typeof body?.id === 'string' ? body.id : ''
-        const withdrawn = await deps.withdrawMail(nsId, id)
-        sendJson(res, 200, { ok: true, value: { hostId, nsId, withdrawn } })
+        const index = typeof body?.index === 'number' ? body.index : Number.NaN
+        if (!Number.isInteger(index) || index < 0) {
+          sendJson(res, 400, { ok: false, error: 'BAD_INDEX' })
+          return
+        }
+        const removed = await deps.removeNote(nsId, index)
+        sendJson(res, 200, { ok: true, value: { hostId, nsId, removed } })
       } catch (error) {
         sendJson(res, 500, {
           ok: false,
@@ -262,11 +267,11 @@ export function createNarrativeApiHandler(
         } catch {
           hostTitle = undefined
         }
-        let mailbox: MailboxEntry[] = []
+        let notes: NoteEntry[] = []
         try {
-          mailbox = deps.readMailbox === undefined ? [] : await deps.readMailbox(nsId)
+          notes = deps.readNotes === undefined ? [] : await deps.readNotes(nsId)
         } catch {
-          mailbox = []
+          notes = []
         }
         sendJson(res, 200, {
           ok: true,
@@ -274,7 +279,7 @@ export function createNarrativeApiHandler(
             hostId,
             nsId,
             page,
-            mailbox,
+            notes,
             ...(hostTitle === undefined || hostTitle.length === 0 ? {} : { displayTitle: hostTitle }),
           },
         })

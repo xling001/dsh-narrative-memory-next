@@ -30,7 +30,7 @@ import {
 } from '../paths.js'
 import type { VaultPaths } from '../paths.js'
 import { ProjectClimateStore } from '../session-store/climate-store.js'
-import { SessionMailbox } from '../session-store/mailbox.js'
+import { SessionNotes } from '../session-store/notes.js'
 import {
   isSyntheticHarnessMessage,
   SessionStore,
@@ -248,7 +248,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
   const paths = createVaultPaths(vaultRoot)
 
   const sessionStore = new SessionStore(paths)
-  const mailbox = new SessionMailbox(paths)
+  const notes = new SessionNotes(paths)
   const climateStore = new ProjectClimateStore(paths)
   const globalStore = new GlobalStore(paths)
   const claimsStore = new ClaimsStore(paths)
@@ -258,7 +258,6 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     globalStore,
     claimsStore,
     llm: llmAdapter,
-    mailbox,
   })
   const snapshotManager = createStandingSnapshotManager()
   const pressureGuard = new ContextPressureGuard({
@@ -314,10 +313,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
             includeSuperseded: true,
           })
           .catch(() => []),
-      readMailbox: (nsId) =>
-        isCanonicalNsSessionId(nsId) ? mailbox.list(nsId) : Promise.resolve([]),
-      appendMail: (nsId, input) => mailbox.append(nsId, input),
-      withdrawMail: (nsId, id) => mailbox.withdraw(nsId, id),
+      readNotes: (nsId) =>
+        isCanonicalNsSessionId(nsId) ? notes.read(nsId) : Promise.resolve([]),
+      appendNote: (nsId, input) => notes.append(nsId, input),
+      removeNote: (nsId, index) => notes.remove(nsId, index),
       // Her own verdict on one entry: status + reason only, never the body.
       setMemoryVerdict: async (nsId, input) => {
         if (!isCanonicalNsSessionId(nsId)) return null
@@ -604,7 +603,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     globalStore,
     claimsStore,
     consolidator,
-    mailbox,
+    notes,
     workRecallIncludeCompanion: config.workRecallIncludeCompanion === true,
     // Phase 2.10: Strict KV Cache preservation — mid-session `narrative_page_update`
     // stays in conversation tool history and NEVER invalidates `systemPrompt.section`!

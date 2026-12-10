@@ -31,8 +31,6 @@ import {
 } from '../linguistics/persona.js'
 import { MEMORY_KINDS, trackForPreset, visibleTracksForPreset } from '../paths.js'
 import type { MemoryKind } from '../paths.js'
-import { planReceipts } from '../session-store/mailbox.js'
-import type { EntryOutcome, SessionMailbox } from '../session-store/mailbox.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import {
   buildStep1ClaimsPrompt,
@@ -133,8 +131,6 @@ export interface ConsolidatorDeps {
   readonly globalStore: GlobalStore
   readonly claimsStore: ClaimsStore
   readonly llm: ConsolidationLlmClient
-  /** Optional: when mounted, a run answers the letters it actually acted on. */
-  readonly mailbox?: SessionMailbox
 }
 
 export class Consolidator {
@@ -142,7 +138,6 @@ export class Consolidator {
   private readonly globalStore: GlobalStore
   private readonly claimsStore: ClaimsStore
   private readonly llm: ConsolidationLlmClient
-  private readonly mailbox: SessionMailbox | undefined
 
   private readonly runningSessions = new Set<string>()
   private runningGlobal = false
@@ -153,7 +148,6 @@ export class Consolidator {
     this.globalStore = deps.globalStore
     this.claimsStore = deps.claimsStore
     this.llm = deps.llm
-    this.mailbox = deps.mailbox
   }
 
   /** Inspect current circuit-breaker failure count. */
@@ -524,9 +518,6 @@ export class Consolidator {
       const motifDigestedIds: string[] = []
       let portraitUpdated = false
       let usUpdated = false
-      // What this run did to a specific entry, one line each: the mailbox answer is a
-      // projection of these, never a second account of the same event.
-      const entryOutcomes: EntryOutcome[] = []
       // Only entries this run was shown may be acted on, same rule as revisits.
       const shownIds = new Set(dynamicExistingMemories.map((m) => m.id))
 
@@ -659,14 +650,6 @@ export class Consolidator {
             )
             claimsUpdated += 1
             claimsSuperseded.push(...res.supersededIds)
-            for (const oldClaimId of res.supersededIds) {
-              entryOutcomes.push({
-                kind: 'claim',
-                id: oldClaimId,
-                receipt: '这条结论被更正了',
-                ref: `claim:${res.claim.id}`,
-              })
-            }
             for (const w of res.warnings) warnings.push(w)
             if (res.conflict.kind === 'soft_candidate') {
               warnings.push(
@@ -778,14 +761,6 @@ export class Consolidator {
             )
           }
           motifDigestedIds.push(...created.digestedIds)
-          for (const sourceId of created.digestedIds) {
-            entryOutcomes.push({
-              kind: 'memory',
-              id: sourceId,
-              receipt: '这条被整理进新的一条了',
-              ref: `memory:${created.memory.id}`,
-            })
-          }
 
           // 「标旧的」: the old entry keeps its words and only gains a verdict plus a
           // pointer to this new one. Same rule as revisits — only what this run saw.
@@ -807,12 +782,6 @@ export class Consolidator {
             })
             for (const entry of changed) {
               statusRollback.push({ filePath: entry.filePath, raw: entry.previousRaw })
-              entryOutcomes.push({
-                kind: 'memory',
-                id: entry.id,
-                receipt: '这条被标作废了',
-                ref: `memory:${created.memory.id}`,
-              })
             }
           }
         }
@@ -863,7 +832,6 @@ export class Consolidator {
             })
             revisitRollback.push({ filePath: res.memory.filePath, raw: res.previousRaw })
             revisitedIds.push(memoryId)
-            entryOutcomes.push({ kind: 'memory', id: memoryId, receipt: '后来又看过一遍' })
           } catch (error) {
             if (error instanceof Error && error.message.startsWith('后来再看:')) {
               hardGateRejections.push(`revisit(${memoryId}): ${error.message}`)
@@ -924,28 +892,6 @@ export class Consolidator {
       }
 
       this.consecutiveFailures = 0
-
-      // 回执: answer only the letters whose target this run actually moved. Best-effort
-      // on purpose — a receipt that fails to land leaves the letter open, which costs
-      // her one more turn of visibility; failing the run over it would cost the run.
-      if (this.mailbox !== undefined) {
-        try {
-          const receipts = planReceipts(await this.mailbox.listOpen(sessionId), {
-            horizonRewritten: horizonDecision === 'rewrite',
-            entries: entryOutcomes,
-          })
-          for (const planned of receipts) {
-            await this.mailbox.acknowledge(sessionId, planned.id, planned.receipt, {
-              ...(planned.ref === undefined ? {} : { ref: planned.ref }),
-              now,
-            })
-          }
-        } catch (error) {
-          warnings.push(
-            `信箱回执没写成（信件仍留作未收）：${error instanceof Error ? error.message : String(error)}`,
-          )
-        }
-      }
 
       const overallStatus =
         horizonDecision !== 'rewrite' &&

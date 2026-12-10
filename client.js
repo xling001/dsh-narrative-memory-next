@@ -253,15 +253,13 @@ window.__ModuleLoader__.load({
       const hostId = sessionIdFromProps(props);
       const [state, setState] = React.useState({ phase: hostId ? 'loading' : 'nosession' });
       const [expanded, setExpanded] = React.useState('');
-      const [mailbox, setMailbox] = React.useState([]);
-      const [showAcked, setShowAcked] = React.useState(false);
+      const [notes, setNotes] = React.useState([]);
       const [draft, setDraft] = React.useState('');
       const [editing, setEditing] = React.useState(false);
       const [saving, setSaving] = React.useState(false);
       const [notice, setNotice] = React.useState('');
-      // A letter can point at one thing: the page, Horizon, or one row she is
-      // looking at. Only the last two can ever be answered automatically, so the
-      // choice has to be hers, made while she is looking at the thing itself.
+      // A note can point at one thing: the page, Horizon, or one row she is looking
+      // at. The pointer is just context written into her line — nothing acts on it.
       const [mailTarget, setMailTarget] = React.useState('page');
       // Her verdict: which entry is waiting for a reason, and what she typed.
       const [voiding, setVoiding] = React.useState('');
@@ -293,7 +291,7 @@ window.__ModuleLoader__.load({
               memories: (memoriesValue && memoriesValue.memories) || [],
               displayTitle: (pageValue && pageValue.displayTitle) || '',
             });
-            setMailbox((pageValue && pageValue.mailbox) || []);
+            setNotes((pageValue && pageValue.notes) || []);
           })
           .catch((error) => {
             if (!alive) return;
@@ -379,28 +377,22 @@ window.__ModuleLoader__.load({
         const target = mailTarget;
         setSaving(true);
         setNotice('');
-        postJson('/mail', { hostId: hostId, text: next, target: target })
-          .then(() => {
-            const entry = {
-              id: 'pending-' + String(Date.now()),
-              at: new Date().toISOString(),
-              target: target,
-              text: next.trim(),
-              state: 'open',
-            };
-            setMailbox((current) => [...current, entry]);
+        postJson('/notes', {
+          hostId: hostId,
+          text: next,
+          ...(target === 'page' ? {} : { target: target }),
+        })
+          .then((value) => {
+            const entry = (value && value.entry) || { index: notes.length, text: next.trim(), replies: [] };
+            setNotes((current) => [...current, entry]);
             setDraft('');
             setEditing(false);
             setMailTarget('page');
-            setNotice(
-              target === 'page'
-                ? '已放下 · 模型下次读这一场时会看到'
-                : '已放下 · 指着' + mailTargetName(target) + '，等它做进来了才回执',
-            );
+            setNotice('已写进工作记录 · 处理完会在下面写回执');
           })
           .catch((error) => {
             const raw = String((error && error.message) || error);
-            const hint = /^POST \/mail/.test(raw)
+            const hint = /^POST \/notes/.test(raw)
               ? '宿主还没加载这条写入路由，重启 DSH 后再试'
               : raw;
             setNotice('没写进去：' + hint);
@@ -517,21 +509,26 @@ window.__ModuleLoader__.load({
           ),
         );
 
-      const withdrawMail = (id) => {
+      // Deleting one note removes the line and its answers, exactly as she would edit
+      // the file herself. Indices are positions in the file, so re-index after a delete.
+      const removeNote = (index) => {
         setSaving(true);
-        postJson('/mail/withdraw', { hostId: hostId, id: id })
-          .then(() => {
-            setMailbox((current) =>
-              current.map((entry) => (entry.id === id ? { ...entry, state: 'withdrawn' } : entry)),
+        postJson('/notes/remove', { hostId: hostId, index: index })
+          .then((value) => {
+            if (value && value.removed === false) {
+              setNotice('那一行已经不在了，刷新看看');
+              return;
+            }
+            setNotes((current) =>
+              current.filter((_entry, i) => i !== index).map((entry, i) => ({ ...entry, index: i })),
             );
-            setNotice('已撤回');
+            setNotice('已删掉');
           })
-          .catch((error) => setNotice('没撤下来：' + String((error && error.message) || error)))
+          .catch((error) => setNotice('没删掉：' + String((error && error.message) || error)))
           .finally(() => setSaving(false));
       };
 
-      const openMail = (mailbox || []).filter((entry) => entry.state === 'open');
-      const answeredMail = (mailbox || []).filter((entry) => entry.state === 'acked');
+      const openMail = (notes || []).filter((entry) => (entry.replies || []).length === 0);
 
       return h(
         'div',
@@ -544,55 +541,48 @@ window.__ModuleLoader__.load({
         h(
           'section',
           { className: 'nm-tabsec' },
-          h('h2', { className: 'nm-h2' }, '信箱', h('span', { className: 'nm-count' }, openMail.length > 0 ? '未收 ' + openMail.length : '')),
-          openMail.map((entry) =>
-            h(
-              'div',
-              { className: 'nm-noteedit', key: entry.id },
-              h('p', { className: 'nm-note' }, entry.text),
-              h(
-                'div',
-                { className: 'nm-boxrow' },
-                h(
-                  'span',
-                  { className: 'nm-mailat' },
-                  (entry.at ? entry.at.slice(0, 10) : '') +
-                    (entry.target && entry.target !== 'page' ? ' · 指向' + mailTargetName(entry.target) : ''),
-                ),
-                h('button', { className: 'nm-btn nm-ghost', type: 'button', disabled: saving, onClick: () => withdrawMail(entry.id) }, '撤下'),
-              ),
-            ),
+          h(
+            'h2',
+            { className: 'nm-h2' },
+            '工作记录',
+            h('span', { className: 'nm-count' }, openMail.length > 0 ? '未回 ' + openMail.length : ''),
           ),
+          notes.length === 0
+            ? h('p', { className: 'nm-line nm-dim' }, '这一场还没留过意见。')
+            : notes.map((entry, i) =>
+                h(
+                  'div',
+                  { className: 'nm-noteedit nm-noteblock', key: String(i) },
+                  h('p', { className: 'nm-note' }, entry.text),
+                  (entry.replies || []).map((reply, r) =>
+                    h('p', { className: 'nm-reply', key: String(r) }, '→ ' + reply),
+                  ),
+                  h(
+                    'div',
+                    { className: 'nm-boxrow' },
+                    (entry.replies || []).length === 0
+                      ? h('span', { className: 'nm-mailat' }, '它还没回')
+                      : null,
+                    h(
+                      'button',
+                      {
+                        className: 'nm-btn nm-ghost',
+                        type: 'button',
+                        disabled: saving,
+                        onClick: () => removeNote(i),
+                      },
+                      '删掉',
+                    ),
+                  ),
+                ),
+              ),
           editing && (mailTarget === 'page' || mailTarget === 'horizon')
             ? mailEditor(true)
             : h(
                 'button',
                 { className: 'nm-noteempty', type: 'button', onClick: () => openMailAt('page') },
-                openMail.length > 0 ? '再留一句……' : '给她留一句话……',
+                notes.length > 0 ? '再留一句……' : '读完了，留一句……',
               ),
-          answeredMail.length > 0
-            ? h(
-                'button',
-                { className: 'nm-ackedtoggle', type: 'button', onClick: () => setShowAcked(!showAcked) },
-                (showAcked ? '收起已收的 ' : '已收 ' + answeredMail.length + ' 封 · 展开'),
-              )
-            : null,
-          showAcked
-            ? answeredMail.map((entry) =>
-                h(
-                  'div',
-                  { className: 'nm-acked', key: entry.id },
-                  h('p', { className: 'nm-note' }, entry.text),
-                  entry.receipt
-                    ? h(
-                        'p',
-                        { className: 'nm-receipt' },
-                        '它：' + entry.receipt + (entry.ref ? ' · 换成了 ' + refLabel(entry.ref) : ''),
-                      )
-                    : null,
-                ),
-              )
-            : null,
           notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
         ),
         h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
@@ -843,13 +833,10 @@ window.__ModuleLoader__.load({
       .nm-btn.nm-ghost:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
       .nm-saved{font-size:10.5px;margin-top:6px}
       .nm-mailat{color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
-      .nm-ackedtoggle{align-self:flex-start;margin-top:8px;padding:2px 0;background:none;border:none;cursor:pointer;
-        color:var(--nm-ink2);font:400 10.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em;
-        border-bottom:1px dotted var(--nm-rule)}
-      .nm-ackedtoggle:hover{color:var(--nm-hover)}
-      .nm-acked{margin-top:8px;padding-left:10px;border-left:1px solid var(--nm-rule);opacity:.75}
-      .nm-acked .nm-note{padding:0;border:none;background:none;font-size:12px;color:var(--nm-ink2)}
-      .nm-receipt{margin:3px 0 0;color:var(--nm-ink2);font:400 10.5px/1.7 ui-monospace,Consolas,monospace}
+      /* Her line, then the model's answers under it, the way the file reads. */
+      .nm-noteblock{margin-bottom:10px}
+      .nm-reply{margin:2px 0 0;padding-left:14px;color:var(--nm-ink2);
+        font:400 11.5px/1.8 "Songti SC","Source Han Serif SC",serif;max-width:62ch}
       .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
       /* Pointing a letter at a row: quiet until hovered, never in the way. */
       .nm-pointrow{display:flex;align-items:center;gap:6px;

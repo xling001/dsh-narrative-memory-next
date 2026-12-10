@@ -171,7 +171,10 @@ describe('client half', () => {
         ],
       },
       '',
-      [{ id: 'mail-1', at: '2026-12-10T12:00:00.000Z', target: 'page', text: '你看一下第一条，我觉得它记反了。', state: 'open' }],
+      [
+        { index: 0, text: '你看一下第一条，我觉得它记反了。', replies: ['已处理：写成了 note-3'] },
+        { index: 1, text: '紫罗兰明天再调', replies: [] },
+      ],
     ])
     const tab = registrations.find((entry) => entry.slot === 'sidebar.right.pane.tab')
     expect(tab).toBeTruthy()
@@ -183,10 +186,13 @@ describe('client half', () => {
     expect(text).toContain('全库另有')
     expect(text).toContain('本场手记')
     expect(text).toContain('错误边界接住渲染崩溃')
-    expect(text).toContain('信箱')
+    // The working record reads as a slow conversation: her line, then the answer.
+    expect(text).toContain('工作记录')
     expect(text).toContain('你看一下第一条')
-    expect(text).toContain('撤下')
-    // Every row she can point a letter at carries the affordance.
+    expect(text).toContain('已处理：写成了 note-3')
+    expect(text).toContain('未回 1')
+    expect(text).toContain('删掉')
+    // Every row she can point a note at carries the affordance.
     expect(text).toContain('留给它')
     // A wrong entry stays on the page with its verdict, not hidden.
     expect(text).toContain('旧的顺序理解')
@@ -196,8 +202,8 @@ describe('client half', () => {
     expect(text).toContain('恢复')
   })
 
-  it('opens the letter box on the row she pointed at, not at the top of the tab', async () => {
-    // Hook order: state, expanded, mailbox, showAcked, draft, editing, saving, notice, mailTarget
+  it('opens the note box on the row she pointed at, not at the top of the tab', async () => {
+    // Hook order: state, expanded, notes, draft, editing, saving, notice, mailTarget
     const registrations = await loadClient([
       {
         phase: 'ok',
@@ -210,7 +216,6 @@ describe('client half', () => {
       },
       '',
       [],
-      false,
       '这条记反了',
       true,
       false,

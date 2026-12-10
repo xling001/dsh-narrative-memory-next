@@ -24,7 +24,8 @@ import {
 import { detectSealedLeak } from '../linguistics/lint.js'
 import type { ScenePreset } from '../linguistics/types.js'
 import { MEMORY_TRACKS, trackForPreset, visibleTracksForPreset } from '../paths.js'
-import type { SessionMailbox } from '../session-store/mailbox.js'
+import { openNotes } from '../session-store/notes.js'
+import type { SessionNotes } from '../session-store/notes.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import type { LiveTurnCandidate } from '../session-store/types.js'
 import { isCanonicalNsSessionId } from './host-session-map.js'
@@ -282,8 +283,8 @@ async function buildToolTailPageReminder(
 export function createNarrativeToolHandlers(deps: {
   sessionStore: SessionStore
   globalStore: GlobalStore
-  /** Her letters, when the mailbox module is mounted. Missing = no mailbox. */
-  mailbox?: SessionMailbox
+  /** Her working record, when the notes module is mounted. Missing = no notes. */
+  notes?: SessionNotes
   claimsStore?: ClaimsStore
   consolidator?: Consolidator
   /**
@@ -462,13 +463,14 @@ export function createNarrativeToolHandlers(deps: {
       if (trimmedQuery === SESSION_FACTS_QUERY) {
         const page = await deps.sessionStore.readPage(ctx.sessionId)
         const facts = page.sections.facts.trim()
-        // The human's note box rides along: it is the only channel she has into the
-        // model's reading, and it is never injected into the standing prompt.
-        const note = ((await deps.mailbox?.listOpen(ctx.sessionId)) ?? [])
-          .map((entry) => (entry.target === 'page' ? entry.text : `[${entry.target}] ${entry.text}`))
+        // What she wrote while reading this session's report, and what the model has
+        // not answered yet. She reads the record, so the record must carry her notes
+        // back — but never into the standing prompt, which has to stay byte-stable.
+        const note = (openNotes((await deps.notes?.read(ctx.sessionId)) ?? []))
+          .map((entry) => `- ${entry.text}`)
           .join('\n')
           .trim()
-        const notePart = note.length > 0 ? `\n【她留的话 · 信箱】\n${note}` : ''
+        const notePart = note.length > 0 ? `\n【她读了这份报告，留了没回的意见】\n${note}` : ''
         if (facts.length === 0) {
           return {
             ok: true,
@@ -516,8 +518,8 @@ export function createNarrativeToolHandlers(deps: {
           deps.sessionStore.readPage(targetId),
           deps.sessionStore.listScenes(targetId),
         ])
-        const borrowedNote = ((await deps.mailbox?.listOpen(targetId)) ?? [])
-          .map((entry) => (entry.target === 'page' ? entry.text : `[${entry.target}] ${entry.text}`))
+        const borrowedNote = (openNotes((await deps.notes?.read(targetId)) ?? []))
+          .map((entry) => `- ${entry.text}`)
           .join('\n')
           .trim()
 
@@ -534,7 +536,7 @@ export function createNarrativeToolHandlers(deps: {
           lines.push(`本场核对 facts：${page.sections.facts.trim()}`)
         }
         if (borrowedNote.length > 0) {
-          lines.push(`她在那场留的话（信箱）：${borrowedNote}`)
+          lines.push(`她那场没被回的意见（工作记录）：${borrowedNote}`)
         }
 
         let includedScenes = 0

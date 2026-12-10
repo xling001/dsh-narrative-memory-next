@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { lintNarrativeCandidate } from '../src/linguistics/index.js'
 import { createVaultPaths } from '../src/paths.js'
-import { SessionMailbox } from '../src/session-store/mailbox.js'
+import { SessionNotes } from '../src/session-store/notes.js'
 import { ensureVaultReadme } from '../src/vault-readme.js'
 import {
   clipRawText,
@@ -82,21 +82,21 @@ describe('M2 session-store & project-climate', () => {
     expect(store.paths.sessionPageFile(updatedMeta)).toBe(pageFileBefore)
   })
 
-  it('keeps the page sections untouched when the mailbox grows', async () => {
+  it('keeps the page sections untouched when the working record grows', async () => {
     const meta = await store.createSession({
-      title: '信箱隔离测试',
+      title: '工作记录隔离测试',
       projectSlug: 'dsh-narrative-memory',
       preset: 'engineering',
       date: new Date('2026-12-10T08:00:00.000Z'),
-      shortId: 'mail01',
+      shortId: 'note01',
     })
     await store.updatePage(meta.id, { now: '我在改前端。' })
     const pageFile = store.paths.sessionPageFile(meta)
     const before = await readFile(pageFile, 'utf8')
 
-    // The mailbox lives in its own file; page.md must not change at all.
-    const mailbox = new SessionMailbox(store.paths)
-    await mailbox.append(meta.id, { text: '你看一下第一条，我觉得它记反了。' })
+    // Her notes live in their own file; page.md must not change at all.
+    const notes = new SessionNotes(store.paths)
+    await notes.append(meta.id, { text: '你看一下第一条，我觉得它记反了。' })
     expect(await readFile(pageFile, 'utf8')).toBe(before)
     expect((await store.readPage(meta.id)).sections.now).toContain('我在改前端')
   })

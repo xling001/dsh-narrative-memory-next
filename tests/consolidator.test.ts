@@ -11,7 +11,6 @@ import type {
 import { ClaimsStore, GlobalStore } from '../src/global-store/index.js'
 import { createVaultPaths } from '../src/paths.js'
 import { SessionStore } from '../src/session-store/index.js'
-import { SessionMailbox } from '../src/session-store/mailbox.js'
 
 describe('M5 step-wise consolidator', () => {
   let tempDir: string
@@ -1004,93 +1003,7 @@ describe('M5 step-wise consolidator', () => {
     const evidence = await sessionStore.listArchivedEvidence()
     expect(evidence.map((e) => `${e.originSessionId}#${e.turnId}`)).toEqual([`${promoted.id}#turn-1`])
   })
-  it('answers the letters it actually acted on, and leaves the rest of the mailbox alone', async () => {
-    const mailbox = new SessionMailbox(createVaultPaths(join(tempDir, 'NarrativeVault')))
-    const now = new Date('2026-12-10T10:00:00.000Z')
-    const oldClaim = await claimsStore.upsertClaim({
-      entity: 'project:demo-project',
-      attribute: 'build_passes',
-      value: 'false',
-      statement: '旧判断：构建还是红的',
-      provenance: 'original',
-      originSessionId: 'ns-20261206-old001',
-      binding: 'project',
-      projectSlug: 'demo-project',
-    })
-    const meta = await sessionStore.createSession({
-      title: '信箱回执',
-      projectSlug: 'demo-project',
-      preset: 'engineering',
-      date: now,
-      shortId: 'mbx001',
-    })
-    await sessionStore.appendTurn(meta.id, {
-      turnId: 'turn-1',
-      turn: 1,
-      userText: '构建已经绿了，那条旧判断该翻了。',
-      assistantText: '收到。',
-    })
-
-    const pointed = await mailbox.append(meta.id, { text: '这条结论是错的', target: `claim:${oldClaim.claim.id}` })
-    const aboutPage = await mailbox.append(meta.id, { text: '这一段再收一收' })
-    const aboutHorizon = await mailbox.append(meta.id, { text: '季节那段太长', target: 'horizon' })
-
-    const report = await new Consolidator({
-      sessionStore,
-      globalStore,
-      claimsStore,
-      mailbox,
-      llm: {
-        async completeText(req) {
-          if (req.step === 'claims') {
-            return {
-              provider: 'm',
-              model: 'm',
-              text: JSON.stringify({
-                claimUpdates: [
-                  {
-                    entity: 'project:demo-project',
-                    attribute: 'build_passes',
-                    value: 'true',
-                    statement: '构建已经绿了',
-                    provenance: 'original',
-                    originTurnId: 'turn-1',
-                    evidenceRef: '构建已经绿了',
-                    action: 'supersede',
-                    correctionNote: '原来以为还是红的，后来发现已经绿了。',
-                  },
-                ],
-              }),
-            }
-          }
-          if (req.step === 'horizon') {
-            return { provider: 'm', model: 'm', text: '{"decision":"no_change","reason":"这一轮不必改"}' }
-          }
-          return { provider: 'm', model: 'm', text: '{"memories":[],"portraitUpdate":{"changed":false}}' }
-        },
-      },
-    }).consolidateSession(meta.id, { now })
-
-    expect(report.status).toBe('completed')
-    expect(report.claimsSuperseded).toEqual([oldClaim.claim.id])
-
-    const all = await mailbox.list(meta.id)
-    const byId = new Map(all.map((entry) => [entry.id, entry]))
-    expect(byId.get(pointed.id)).toMatchObject({ state: 'acked', receipt: '这条结论被更正了' })
-    // The receipt carries the pointer, not a paraphrase of it.
-    expect(byId.get(pointed.id)?.ref).toMatch(/^claim:claim-/)
-    // Horizon did not change and consolidation never touches the page, so those two
-    // stay open — an unanswered note must keep reaching the model.
-    expect(byId.get(aboutPage.id)?.state).toBe('open')
-    expect(byId.get(aboutHorizon.id)?.state).toBe('open')
-    expect((await mailbox.listOpen(meta.id)).map((entry) => entry.id)).toEqual([
-      aboutPage.id,
-      aboutHorizon.id,
-    ])
-  })
-
   it('marks an old entry wrong instead of rewriting it, and only when this run was shown it', async () => {
-    const mailbox = new SessionMailbox(createVaultPaths(join(tempDir, 'NarrativeVault')))
     const now = new Date('2026-12-10T11:00:00.000Z')
     const old = await globalStore.createMemory({
       kind: 'note',
@@ -1117,16 +1030,10 @@ describe('M5 step-wise consolidator', () => {
       userText: '不是先查日志，是先复现再查日志，顺序反了。',
       assistantText: '记下了。',
     })
-    const pointed = await mailbox.append(meta.id, {
-      text: '这条顺序记反了',
-      target: `memory:${old.memory!.id}`,
-    })
-
     const report = await new Consolidator({
       sessionStore,
       globalStore,
       claimsStore,
-      mailbox,
       llm: {
         async completeText(req) {
           if (req.step === 'claims') return { provider: 'm', model: 'm', text: '{"claimUpdates":[]}' }
@@ -1179,9 +1086,5 @@ describe('M5 step-wise consolidator', () => {
     expect(
       report.hardGateRejections.some((r) => r.includes('supersede(note-19990101-zzzz)')),
     ).toBe(true)
-
-    const [entry] = (await mailbox.list(meta.id)).filter((e) => e.id === pointed.id)
-    expect(entry).toMatchObject({ state: 'acked', receipt: '这条被标作废了' })
-    expect(entry?.ref).toBe(`memory:${newId}`)
   })
 })

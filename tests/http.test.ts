@@ -230,51 +230,42 @@ describe('panel api', () => {
     expect(value.memories[0]).not.toHaveProperty('filePath')
   })
 
-  it('appends a letter over POST and refuses GET on the same path', async () => {
+  it('adds one note to the working record and deletes one by its index', async () => {
     const writes: { nsId: string; text: string; target?: string }[] = []
     const handler = createNarrativeApiHandler({
       ...deps({ 'host-uuid': page.id }),
-      appendMail: (nsId, input) => {
+      appendNote: (nsId, input) => {
         writes.push({ nsId, text: input.text, ...(input.target === undefined ? {} : { target: input.target }) })
-        return Promise.resolve({
-          id: 'mail-1',
-          at: '2026-12-10T12:00:00.000Z',
-          target: input.target ?? 'page',
-          text: input.text.trim(),
-          state: 'open' as const,
-        })
+        return Promise.resolve({ index: 0, text: input.text.trim(), replies: [] })
       },
+      removeNote: (_nsId, index) => Promise.resolve(index === 0),
     })
-    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/mail`, {
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/notes`, {
       hostId: 'host-uuid',
-      text: ' 你看一下第一条 ',
-      target: 'claim:claim-1',
+      text: ' 这条顺序记反了 ',
+      target: 'memory:note-1',
     })
     expect(ok.status).toBe(200)
-    expect(ok.body).toMatchObject({ ok: true, value: { nsId: page.id, entry: { id: 'mail-1', state: 'open' } } })
-    expect(writes).toEqual([{ nsId: page.id, text: ' 你看一下第一条 ', target: 'claim:claim-1' }])
+    expect(ok.body).toMatchObject({ ok: true, value: { nsId: page.id, entry: { text: '这条顺序记反了' } } })
+    expect(writes).toEqual([{ nsId: page.id, text: ' 这条顺序记反了 ', target: 'memory:note-1' }])
 
-    const refused = await call(handler, `${NARRATIVE_API_PREFIX}/mail`)
+    const removed = await callPost(handler, `${NARRATIVE_API_PREFIX}/notes/remove`, {
+      hostId: 'host-uuid',
+      index: 0,
+    })
+    expect(removed.body).toMatchObject({ ok: true, value: { removed: true } })
+
+    const badIndex = await callPost(handler, `${NARRATIVE_API_PREFIX}/notes/remove`, {
+      hostId: 'host-uuid',
+      index: -1,
+    })
+    expect(badIndex.status).toBe(400)
+    expect(badIndex.body).toMatchObject({ ok: false, error: 'BAD_INDEX' })
+
+    const refused = await call(handler, `${NARRATIVE_API_PREFIX}/notes`)
     expect(refused.status).toBe(405)
   })
 
-  it('withdraws a letter over POST', async () => {
-    const withdrawn: string[] = []
-    const handler = createNarrativeApiHandler({
-      ...deps({ 'host-uuid': page.id }),
-      withdrawMail: (nsId, id) => {
-        withdrawn.push(`${nsId}:${id}`)
-        return Promise.resolve(true)
-      },
-    })
-    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/mail/withdraw`, {
-      hostId: 'host-uuid',
-      id: 'mail-1',
-    })
-    expect(ok.status).toBe(200)
-    expect(ok.body).toMatchObject({ ok: true, value: { withdrawn: true } })
-    expect(withdrawn).toEqual([`${page.id}:mail-1`])
-  })
   it('takes her verdict on one entry, and refuses a verdict without a reason', async () => {
     const seen: { id: string; voided: boolean; reason?: string }[] = []
     const handler = createNarrativeApiHandler({
