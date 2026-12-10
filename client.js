@@ -421,14 +421,22 @@ window.__ModuleLoader__.load({
       .nm-meta{color:var(--nm-accent);letter-spacing:.08em}
       .nm-tab{--nm-ink:var(--dsw-alias-label-primary);--nm-ink2:var(--dsw-alias-label-secondary);
         --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
-        box-sizing:border-box;height:100%;overflow:auto;padding:14px 16px 20px;
-        color:var(--nm-ink);background:var(--dsw-alias-bg-base);
+        --nm-accent:#A79BC7;
+        --nm-rule:color-mix(in srgb, var(--dsw-alias-border-l1) 74%, #A79BC7);
+        --nm-hover:color-mix(in srgb, #A79BC7 22%, var(--dsw-alias-label-primary));
+        box-sizing:border-box;height:100%;overflow:auto;padding:16px 18px 24px;
+        color:var(--nm-ink);
+        background:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
         font:400 13.5px/1.75 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
       .nm-tab *{box-sizing:border-box}
-      .nm-tabhead{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+      .nm-tabhead{display:flex;align-items:center;gap:10px;margin-bottom:18px}
       .nm-tabname{font:600 15px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.1em}
-      .nm-tabsec{padding:10px 0 4px;border-top:1px solid var(--nm-line)}
-      .nm-tabsec:first-of-type{border-top:none;padding-top:2px}
+      .nm-tabsec{padding:16px 0 6px;border-top:1px solid var(--nm-rule)}
+      .nm-tabsec:first-of-type{border-top:none;padding-top:4px}
+      .nm-tabsec .nm-h2::before{content:"";width:3px;height:12px;border-radius:1px;
+        background:var(--nm-accent);opacity:.75;display:inline-block;margin-right:2px}
+      .nm-scenerow:focus-visible,.nm-headerbtn:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
+        outline-offset:2px;border-radius:4px}
       .nm-tabsec .nm-h2{font-size:13px;margin-bottom:8px}
       .nm-tabsec .nm-line{font-size:13.5px;line-height:1.95;margin:0 0 6px}
       .nm-dim{color:var(--nm-ink2)}
@@ -440,11 +448,11 @@ window.__ModuleLoader__.load({
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
       .nm-sessiontitle{margin:-6px 0 12px;font-size:13px}
       .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
-      .nm-scene{border-top:1px dotted var(--nm-line)}
+      .nm-scene{border-top:1px dotted var(--nm-rule)}
       .nm-scene:first-of-type{border-top:none}
       .nm-scenerow{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 0;background:none;
         border:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
-      .nm-scenerow:hover .nm-scenetitle{color:var(--dsw-alias-brand-primary)}
+      .nm-scenerow:hover .nm-scenetitle{color:var(--nm-hover)}
       .nm-turn{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace}
       .nm-scenetitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
         font:400 13px/1.7 "Songti SC","Source Han Serif SC",serif}
