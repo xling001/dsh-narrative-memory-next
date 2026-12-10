@@ -459,10 +459,14 @@ export function createNarrativeToolHandlers(deps: {
       if (trimmedQuery === SESSION_FACTS_QUERY) {
         const page = await deps.sessionStore.readPage(ctx.sessionId)
         const facts = page.sections.facts.trim()
+        // The human's note box rides along: it is the only channel she has into the
+        // model's reading, and it is never injected into the standing prompt.
+        const note = (await deps.sessionStore.readAnnotation(ctx.sessionId)).trim()
+        const notePart = note.length > 0 ? `\n【她留的话 · 信箱】\n${note}` : ''
         if (facts.length === 0) {
           return {
             ok: true,
-            text: `本场暂无 facts 更正记录。${tailReminder}`,
+            text: `本场暂无 facts 更正记录。${notePart}${tailReminder}`,
             includedCount: 0,
             omittedCount: 0,
           }
@@ -473,7 +477,7 @@ export function createNarrativeToolHandlers(deps: {
         }
         return {
           ok: true,
-          text: `【本场事实与更正 · facts】\n${facts}${tailReminder}`,
+          text: `【本场事实与更正 · facts】\n${facts}${notePart}${tailReminder}`,
           includedCount: 1,
           omittedCount: 0,
         }
@@ -506,6 +510,7 @@ export function createNarrativeToolHandlers(deps: {
           deps.sessionStore.readPage(targetId),
           deps.sessionStore.listScenes(targetId),
         ])
+        const borrowedNote = (await deps.sessionStore.readAnnotation(targetId)).trim()
 
         const lines: string[] = [
           `【跨会话借阅（只读）· ${meta.id}｜${meta.title}】`,
@@ -518,6 +523,9 @@ export function createNarrativeToolHandlers(deps: {
         }
         if (page.sections.facts.trim().length > 0) {
           lines.push(`本场核对 facts：${page.sections.facts.trim()}`)
+        }
+        if (borrowedNote.length > 0) {
+          lines.push(`她在那场留的话（信箱）：${borrowedNote}`)
         }
 
         let includedScenes = 0
