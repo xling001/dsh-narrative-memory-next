@@ -130,7 +130,11 @@ window.__ModuleLoader__.load({
           state.phase === 'loading'
             ? h('p', { className: 'nm-line nm-dim' }, '正在读库……')
             : state.phase === 'error'
-              ? h('p', { className: 'nm-line' }, '读不到库：' + state.message)
+              ? h(
+                  'p',
+                  { className: 'nm-line' },
+                  state.message === STALE_HOST ? STALE_HOST : '读不到库：' + state.message,
+                )
               : state.items.length === 0
                 ? h('p', { className: 'nm-line nm-dim' }, '这个库里还没有工作区。')
                 : state.items.map((workspace) =>
@@ -206,38 +210,37 @@ window.__ModuleLoader__.load({
 
     const API_ROOT = '/dsh-narrative-memory/api';
 
-    async function callApi(path) {
-      const res = await fetch(API_ROOT + path);
-      const text = await res.text();
-      let parsed = null;
-      try {
-        parsed = text ? JSON.parse(text) : null;
-      } catch {
-        throw new Error('bad-json-' + String(res.status));
-      }
-      if (!res.ok || !parsed || parsed.ok !== true) {
-        throw new Error((parsed && (parsed.message || parsed.error)) || 'HTTP ' + String(res.status));
-      }
-      return parsed.value;
-    }
+    // A 404 here is not a broken request: the plugin on disk has the route, but the
+    // running host process loaded its module table before that rebuild. Say so
+    // plainly instead of handing back the bare route name.
+    const STALE_HOST = '这一栏的路由还不存在 · DSH 还是上一次启动的那个进程，重启后就有了';
 
-    async function postJson(path, body) {
-      const res = await fetch(API_ROOT + path, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+    async function unwrap(res) {
       const raw = await res.text();
       let parsed = null;
       try {
         parsed = raw ? JSON.parse(raw) : null;
       } catch {
-        throw new Error('bad-json-' + String(res.status));
+        parsed = null;
       }
       if (!res.ok || !parsed || parsed.ok !== true) {
-        throw new Error((parsed && (parsed.message || parsed.error)) || 'HTTP ' + String(res.status));
+        if (res.status === 404) throw new Error(STALE_HOST);
+        if (parsed === null) throw new Error('回出来的不是信封：HTTP ' + String(res.status));
+        throw new Error(parsed.message || parsed.error || 'HTTP ' + String(res.status));
       }
       return parsed.value;
+    }
+
+    function callApi(path) {
+      return fetch(API_ROOT + path).then(unwrap);
+    }
+
+    function postJson(path, body) {
+      return fetch(API_ROOT + path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(unwrap);
     }
     function sessionIdFromProps(props) {
       const candidates = [
