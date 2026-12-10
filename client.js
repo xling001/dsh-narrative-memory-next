@@ -8,7 +8,11 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
     const PANEL_ID = 'narrative-memory';
+    const TAB_ID = 'dsh-narrative-memory/session';
+    const TAB_KIND = 'narrativeSession';
+    const BETTER_TAB_TYPE = 'narrative:session';
     const LOG = '[narrative-memory]';
+    let clientCtx;
 
     function Icon(props) {
       const size = typeof props.size === 'number' && props.size > 0 ? props.size : 18;
@@ -78,6 +82,90 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function TabTitle() {
+      return h('span', { className: 'nm-tabtitle' }, '本场记忆');
+    }
+
+    function TabBody() {
+      return h(
+        'div',
+        { className: 'nm-tab' },
+        h(
+          'div',
+          { className: 'nm-tabhead' },
+          h('span', { className: 'nm-mark' }),
+          h('span', { className: 'nm-tabname' }, '本场记忆'),
+          h('span', { className: 'nm-chip' }, '探针'),
+        ),
+        h(
+          'section',
+          { className: 'nm-tabsec' },
+          h('h2', { className: 'nm-h2' }, '此刻在场'),
+          h('p', { className: 'nm-line' }, '这一场还没接数据，先看骨架。'),
+          h('p', { className: 'nm-line nm-dim' }, '回头这里放主线 / 分岔 / 搁置三行。'),
+        ),
+        h(
+          'section',
+          { className: 'nm-tabsec' },
+          h('h2', { className: 'nm-h2' }, '决定账本'),
+          h('p', { className: 'nm-line' }, '现行决定、悬而未决、已推翻，一屏扫完。'),
+        ),
+        h(
+          'section',
+          { className: 'nm-tabsec' },
+          h('h2', { className: 'nm-h2' }, '第一现场'),
+          h('p', { className: 'nm-line nm-dim' }, '点一条能回到原话。'),
+        ),
+        h('div', { className: 'nm-tabfoot' }, 'probe-2'),
+      );
+    }
+
+    function HeaderAction(props) {
+      const peer = clientCtx && typeof clientCtx.get === 'function' ? clientCtx.get('betterSidebar') : undefined;
+      if (peer) return null;
+      return h(
+        'button',
+        {
+          className: 'nm-headerbtn',
+          type: 'button',
+          onClick: () => {
+            if (props && typeof props.openNarrativeTab === 'function') props.openNarrativeTab();
+          },
+        },
+        '本场记忆',
+      );
+    }
+
+    function openNarrativeTab(sessionId) {
+      const ctx = clientCtx;
+      if (!ctx || typeof ctx.get !== 'function') return;
+      const peer = ctx.get('betterSidebar');
+      if (peer && typeof peer.openTab === 'function') {
+        try {
+          peer.openTab({ type: BETTER_TAB_TYPE });
+          return;
+        } catch (error) {
+          console.warn(`${LOG} better-sidebar openTab failed`, error);
+        }
+      }
+      const right = ctx.get('sidebarRight');
+      if (!right) {
+        console.warn(`${LOG} no right sidebar surface`);
+        return;
+      }
+      try {
+        if (typeof right.openTab === 'function') {
+          right.openTab(TAB_KIND, { params: sessionId ? { sessionId } : {} });
+          return;
+        }
+      } catch (error) {
+        console.warn(`${LOG} openTab failed`, error);
+      }
+      if (sessionId && typeof right.openTabIn === 'function') {
+        right.openTabIn(sessionId, TAB_KIND, { params: { sessionId } });
+      }
+    }
+
     const CSS = `
       .nm-page{
         --nm-accent:#8F83B8;
@@ -116,11 +204,32 @@ window.__ModuleLoader__.load({
         margin-top:18px;padding-top:12px;border-top:1px solid var(--nm-line);
         color:var(--nm-ink2);font:400 11px/1.6 ui-monospace,Consolas,monospace}
       .nm-meta{color:var(--nm-accent);letter-spacing:.08em}
+      .nm-tab{--nm-ink:var(--dsw-alias-label-primary);--nm-ink2:var(--dsw-alias-label-secondary);
+        --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
+        box-sizing:border-box;height:100%;overflow:auto;padding:14px 16px 20px;
+        color:var(--nm-ink);background:var(--dsw-alias-bg-base);
+        font:400 12.5px/1.7 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+      .nm-tab *{box-sizing:border-box}
+      .nm-tabhead{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+      .nm-tabname{font:600 13px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.1em}
+      .nm-tabsec{padding:10px 0 4px;border-top:1px solid var(--nm-line)}
+      .nm-tabsec:first-of-type{border-top:none;padding-top:2px}
+      .nm-tabsec .nm-h2{font-size:11.5px;margin-bottom:6px}
+      .nm-tabsec .nm-line{font-size:12.5px;line-height:1.85;margin:0 0 4px}
+      .nm-dim{color:var(--nm-ink2)}
+      .nm-tabfoot{margin-top:14px;padding-top:8px;border-top:1px solid var(--nm-line);
+        color:var(--nm-ink2);font:400 10px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.08em}
+      .nm-tabtitle{font:400 12px/1.4 system-ui,sans-serif}
+      .nm-headerbtn{padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);
+        background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
+      .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
     `;
 
     return {
       inject: ['slots'],
       apply(ctx) {
+        clientCtx = ctx;
+
         ctx.effect(() => {
           const style = document.createElement('style');
           style.setAttribute('data-narrative-memory', 'client');
@@ -128,6 +237,43 @@ window.__ModuleLoader__.load({
           document.head.appendChild(style);
           return () => style.remove();
         }, 'narrative-memory: client styles');
+
+        if (typeof ctx.inject === 'function') {
+          // The tab-type registry may arrive after this factory applies, so watch
+          // for it instead of a one-shot read that can miss permanently.
+          ctx.effect(
+            () =>
+              ctx.inject(['sidebarRightTabs'], (injected) => {
+                const tabs = injected.get('sidebarRightTabs');
+                if (tabs && typeof tabs.register === 'function') {
+                  return tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场记忆' });
+                }
+                return undefined;
+              }),
+            'narrative-memory: session tab type',
+          );
+          // Optional peer: when Better Sidebar hosts tabs, register there too and
+          // let its start-page card be the entry (the header button hides).
+          ctx.effect(
+            () =>
+              ctx.inject(['betterSidebar'], (injected) => {
+                const peer = injected.get('betterSidebar');
+                if (peer && typeof peer.registerTab === 'function') {
+                  return peer.registerTab({
+                    id: BETTER_TAB_TYPE,
+                    title: () => '本场记忆',
+                    description: () => '这一场的此刻页与第一现场',
+                    icon: (size) => Icon({ size }),
+                    order: 60,
+                    single: true,
+                    component: TabBody,
+                  });
+                }
+                return undefined;
+              }),
+            'narrative-memory: better-sidebar tab',
+          );
+        }
 
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
@@ -138,6 +284,28 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('main', () =>
           ctx.slots.register({ name: 'main', key: PANEL_ID }, Page),
+        );
+
+        ctx.slots.inject('sidebar.right.pane.tab', () =>
+          ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, TabBody),
+        );
+
+        ctx.slots.inject('sidebar.right.pane.tab.title', () =>
+          ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: TAB_ID }, TabTitle),
+        );
+
+        ctx.slots.inject('conversation.session.header.utilities', () =>
+          ctx.slots.register(
+            {
+              name: 'conversation.session.header.utilities',
+              id: 'narrative-session-tab',
+              order: -5,
+              inject: (sessionId) => ({
+                openNarrativeTab: () => openNarrativeTab(sessionId),
+              }),
+            },
+            HeaderAction,
+          ),
         );
 
         console.log(`${LOG} client half mounted`);
