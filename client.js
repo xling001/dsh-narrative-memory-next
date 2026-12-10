@@ -162,6 +162,11 @@ window.__ModuleLoader__.load({
             ? h('span', { className: 'nm-claimnote' }, claim.correctionNote)
             : null,
         ),
+        h(
+          'button',
+          { className: 'nm-leave', type: 'button', onClick: props.onPoint, title: '指着这一条给模型留话' },
+          '留给它',
+        ),
       );
     }
 
@@ -171,11 +176,20 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'nm-scene' },
         h(
-          'button',
-          { className: 'nm-scenerow', type: 'button', onClick: props.onToggle, 'aria-expanded': props.expanded },
-          h('span', { className: 'nm-kind' }, memory.kind || ''),
-          h('span', { className: 'nm-scenetitle' }, memory.title || memory.id || ''),
-          h('span', { className: 'nm-prov' }, memory.pinned ? '置顶' : memory.provenance || ''),
+          'div',
+          { className: 'nm-rowline' },
+          h(
+            'button',
+            { className: 'nm-scenerow', type: 'button', onClick: props.onToggle, 'aria-expanded': props.expanded },
+            h('span', { className: 'nm-kind' }, memory.kind || ''),
+            h('span', { className: 'nm-scenetitle' }, memory.title || memory.id || ''),
+            h('span', { className: 'nm-prov' }, memory.pinned ? '置顶' : memory.provenance || ''),
+          ),
+          h(
+            'button',
+            { className: 'nm-leave', type: 'button', onClick: props.onPoint, title: '指着这一条给模型留话' },
+            '留给它',
+          ),
         ),
         props.expanded
           ? h(
@@ -224,6 +238,10 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = React.useState(false);
       const [saving, setSaving] = React.useState(false);
       const [notice, setNotice] = React.useState('');
+      // A letter can point at one thing: the page, Horizon, or one row she is
+      // looking at. Only the last two can ever be answered automatically, so the
+      // choice has to be hers, made while she is looking at the thing itself.
+      const [mailTarget, setMailTarget] = React.useState('page');
 
       React.useEffect(() => {
         if (!hostId) {
@@ -308,24 +326,40 @@ window.__ModuleLoader__.load({
       const totals = state.totals || { active: 0, superseded: 0 };
       const memories = state.memories || [];
 
+      const mailTargetName = (target) => {
+        if (!target || target === 'page') return '这一段';
+        if (target === 'horizon') return 'Horizon';
+        const cut = String(target).indexOf(':');
+        const kind = cut > 0 ? String(target).slice(0, cut) : String(target);
+        if (kind === 'claim') return '这条结论';
+        if (kind === 'memory') return '这条记忆';
+        return '这一段';
+      };
+
       const saveMail = (text) => {
         const next = typeof text === 'string' ? text : draft;
         if (next.trim().length === 0) return;
+        const target = mailTarget;
         setSaving(true);
         setNotice('');
-        postJson('/mail', { hostId: hostId, text: next, target: 'page' })
+        postJson('/mail', { hostId: hostId, text: next, target: target })
           .then(() => {
             const entry = {
               id: 'pending-' + String(Date.now()),
               at: new Date().toISOString(),
-              target: 'page',
+              target: target,
               text: next.trim(),
               state: 'open',
             };
             setMailbox((current) => [...current, entry]);
             setDraft('');
             setEditing(false);
-            setNotice('已放下 · 模型下次读这一场时会看到');
+            setMailTarget('page');
+            setNotice(
+              target === 'page'
+                ? '已放下 · 模型下次读这一场时会看到'
+                : '已放下 · 指着' + mailTargetName(target) + '，等它做进来了才回执',
+            );
           })
           .catch((error) => {
             const raw = String((error && error.message) || error);
@@ -336,6 +370,77 @@ window.__ModuleLoader__.load({
           })
           .finally(() => setSaving(false));
       };
+
+      const openMailAt = (target) => {
+        setMailTarget(target);
+        setDraft('');
+        setEditing(true);
+        setNotice('');
+      };
+
+      const mailEditor = (withTargets) =>
+        h(
+          'div',
+          { className: 'nm-noteedit' },
+          h(
+            'div',
+            { className: 'nm-pointrow' },
+            h('span', { className: 'nm-pointlab' }, '指向'),
+            withTargets
+              ? h(
+                  'span',
+                  { className: 'nm-pointopts' },
+                  h(
+                    'button',
+                    {
+                      className: mailTarget === 'page' ? 'nm-pt nm-on' : 'nm-pt',
+                      type: 'button',
+                      onClick: () => setMailTarget('page'),
+                    },
+                    '这一段',
+                  ),
+                  h(
+                    'button',
+                    {
+                      className: mailTarget === 'horizon' ? 'nm-pt nm-on' : 'nm-pt',
+                      type: 'button',
+                      onClick: () => setMailTarget('horizon'),
+                    },
+                    'Horizon',
+                  ),
+                )
+              : h('span', { className: 'nm-pointcue' }, mailTargetName(mailTarget)),
+          ),
+          h('textarea', {
+            className: 'nm-textarea',
+            rows: 3,
+            value: draft,
+            placeholder:
+              mailTarget === 'page' ? '写给模型的一句话……' : '指着' + mailTargetName(mailTarget) + '说一句……',
+            onChange: (event) => setDraft(event.target.value),
+          }),
+          h(
+            'div',
+            { className: 'nm-boxrow' },
+            h(
+              'button',
+              { className: 'nm-btn', type: 'button', disabled: saving, onClick: () => saveMail(draft) },
+              saving ? '放下中…' : '放下',
+            ),
+            h(
+              'button',
+              {
+                className: 'nm-btn nm-ghost',
+                type: 'button',
+                onClick: () => {
+                  setEditing(false);
+                  setMailTarget('page');
+                },
+              },
+              '取消',
+            ),
+          ),
+        );
 
       const withdrawMail = (id) => {
         setSaving(true);
@@ -373,32 +478,21 @@ window.__ModuleLoader__.load({
               h(
                 'div',
                 { className: 'nm-boxrow' },
-                h('span', { className: 'nm-mailat' }, entry.at ? entry.at.slice(0, 10) : ''),
+                h(
+                  'span',
+                  { className: 'nm-mailat' },
+                  (entry.at ? entry.at.slice(0, 10) : '') +
+                    (entry.target && entry.target !== 'page' ? ' · 指向' + mailTargetName(entry.target) : ''),
+                ),
                 h('button', { className: 'nm-btn nm-ghost', type: 'button', disabled: saving, onClick: () => withdrawMail(entry.id) }, '撤下'),
               ),
             ),
           ),
-          editing
-            ? h(
-                'div',
-                { className: 'nm-noteedit' },
-                h('textarea', {
-                  className: 'nm-textarea',
-                  rows: 3,
-                  value: draft,
-                  placeholder: '写给模型的一句话……',
-                  onChange: (event) => setDraft(event.target.value),
-                }),
-                h(
-                  'div',
-                  { className: 'nm-boxrow' },
-                  h('button', { className: 'nm-btn', type: 'button', disabled: saving, onClick: () => saveMail(draft) }, saving ? '放下中…' : '放下'),
-                  h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: () => setEditing(false) }, '取消'),
-                ),
-              )
+          editing && (mailTarget === 'page' || mailTarget === 'horizon')
+            ? mailEditor(true)
             : h(
                 'button',
-                { className: 'nm-noteempty', type: 'button', onClick: () => { setDraft(''); setEditing(true); } },
+                { className: 'nm-noteempty', type: 'button', onClick: () => openMailAt('page') },
                 openMail.length > 0 ? '再留一句……' : '给她留一句话……',
               ),
           answeredMail.length > 0
@@ -430,7 +524,16 @@ window.__ModuleLoader__.load({
           claims.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没落下决定。')
             : claims.map((claim) =>
-                h(ClaimRow, { key: claim.id, claim, superseded: claim.status === 'superseded' }),
+                h(
+                  'div',
+                  { className: 'nm-claimbox', key: claim.id },
+                  h(ClaimRow, {
+                    claim,
+                    superseded: claim.status === 'superseded',
+                    onPoint: () => openMailAt('claim:' + claim.id),
+                  }),
+                  editing && mailTarget === 'claim:' + claim.id ? mailEditor(false) : null,
+                ),
               ),
           totals && (totals.active > 0 || totals.superseded > 0)
             ? h(
@@ -457,12 +560,17 @@ window.__ModuleLoader__.load({
           memories.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没写出记忆。')
             : memories.map((memory, index) =>
-                h(MemoryRow, {
-                  key: memory.id || String(index),
-                  memory,
-                  expanded: expanded === memory.id,
-                  onToggle: () => setExpanded(expanded === memory.id ? '' : memory.id),
-                }),
+                h(
+                  'div',
+                  { className: 'nm-membox', key: memory.id || String(index) },
+                  h(MemoryRow, {
+                    memory,
+                    expanded: expanded === memory.id,
+                    onToggle: () => setExpanded(expanded === memory.id ? '' : memory.id),
+                    onPoint: () => openMailAt('memory:' + memory.id),
+                  }),
+                  editing && mailTarget === 'memory:' + memory.id ? mailEditor(false) : null,
+                ),
               ),
         ),
         h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
@@ -613,6 +721,27 @@ window.__ModuleLoader__.load({
       .nm-acked .nm-note{padding:0;border:none;background:none;font-size:12px;color:var(--nm-ink2)}
       .nm-receipt{margin:3px 0 0;color:var(--nm-ink2);font:400 10.5px/1.7 ui-monospace,Consolas,monospace}
       .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
+      /* Pointing a letter at a row: quiet until hovered, never in the way. */
+      .nm-pointrow{display:flex;align-items:center;gap:6px;
+        color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
+      .nm-pointlab{opacity:.65}
+      .nm-pointopts{display:inline-flex;gap:4px}
+      .nm-pt{padding:0 8px;border-radius:999px;border:1px solid var(--nm-rule);background:transparent;
+        cursor:pointer;color:var(--nm-ink2);font:inherit;letter-spacing:inherit}
+      .nm-pt:hover{color:var(--nm-hover);border-color:var(--nm-accent)}
+      .nm-pt.nm-on{color:var(--nm-ink);border-color:var(--nm-accent);
+        background:color-mix(in srgb,#A79BC7 16%,transparent)}
+      .nm-pt:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);outline-offset:1px}
+      .nm-pointcue{color:var(--nm-accent);opacity:.9}
+      .nm-leave{flex:0 0 auto;padding:0;border:none;border-bottom:1px dotted var(--nm-rule);
+        background:none;cursor:pointer;opacity:.32;color:var(--nm-ink2);
+        font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
+      .nm-claim .nm-leave{margin-left:auto;align-self:center;border-bottom:none}
+      .nm-claimbox:hover .nm-leave,.nm-rowline:hover .nm-leave,.nm-leave:focus-visible{opacity:.9}
+      .nm-leave:hover{color:var(--nm-hover);border-bottom-color:var(--nm-accent)}
+      .nm-rowline{display:flex;align-items:center;gap:8px}
+      .nm-rowline .nm-scenerow{flex:1;min-width:0}
+      .nm-claimbox .nm-noteedit,.nm-membox .nm-noteedit{margin:4px 0 10px 42px}
       .nm-scene{border-top:1px dotted var(--nm-rule)}
       .nm-scene:first-of-type{border-top:none}
       .nm-scenerow{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 0;background:none;

@@ -23,10 +23,20 @@ function isNode(value: unknown): value is Node {
   return typeof value === 'object' && value !== null && 'type' in value && 'children' in value
 }
 
+/**
+ * Every helper below re-renders the components it walks, and the fake `useState`
+ * hands out seed values by call order — so a second walk of the same tree would
+ * see exhausted defaults. Rewind before each walk that asserts anything.
+ */
+let resetHooks: () => void = () => undefined
+
 async function loadClient(seed: unknown[]): Promise<Registration[]> {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const registrations: Registration[] = []
   let hookIndex = 0
+  resetHooks = () => {
+    hookIndex = 0
+  }
 
   const React = {
     createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): Node => ({
@@ -102,6 +112,29 @@ function textOf(value: unknown, depth = 0): string {
   return children.map((child) => textOf(child, depth + 1)).join(' ')
 }
 
+/** Every rendered element matching a predicate, at any depth. */
+function findNodes(
+  value: unknown,
+  predicate: (node: Node) => boolean,
+  depth = 0,
+  found: Node[] = [],
+): Node[] {
+  if (depth > 30) return found
+  if (Array.isArray(value)) {
+    for (const child of value) findNodes(child, predicate, depth + 1, found)
+    return found
+  }
+  if (!isNode(value)) return found
+  if (predicate(value)) found.push(value)
+  const { type, props, children } = value
+  if (typeof type === 'function') {
+    findNodes((type as (p: Record<string, unknown>) => unknown)(props), predicate, depth + 1, found)
+    return found
+  }
+  findNodes(children, predicate, depth + 1, found)
+  return found
+}
+
 const page = {
   id: 'ns-20261210-abcd',
   title: '宝宝的会话',
@@ -142,6 +175,42 @@ describe('client half', () => {
     expect(text).toContain('信箱')
     expect(text).toContain('你看一下第一条')
     expect(text).toContain('撤下')
+    // Every row she can point a letter at carries the affordance.
+    expect(text).toContain('留给它')
+  })
+
+  it('opens the letter box on the row she pointed at, not at the top of the tab', async () => {
+    // Hook order: state, expanded, mailbox, showAcked, draft, editing, saving, notice, mailTarget
+    const registrations = await loadClient([
+      {
+        phase: 'ok',
+        page,
+        nsId: 'ns-20261210-abcd',
+        scenes: [],
+        claims: [{ id: 'claim-1', statement: '右栏只看本场', status: 'valid', provenance: 'original' }],
+        totals: { active: 1, superseded: 0 },
+        memories: [],
+      },
+      '',
+      [],
+      false,
+      '这条记反了',
+      true,
+      false,
+      '',
+      'claim:claim-1',
+    ])
+    const tab = registrations.find((entry) => entry.slot === 'sidebar.right.pane.tab')
+    const tree = { type: tab?.component as never, props: { params: { sessionId: 'session-1' } }, children: [] }
+    resetHooks()
+    const text = textOf(tree)
+    expect(text).toContain('指向')
+    expect(text).toContain('这条结论')
+    // The box follows the target: this textarea only exists inside the claim row.
+    resetHooks()
+    const boxes = findNodes(tree, (node) => node.type === 'textarea')
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]?.props.value).toBe('这条记反了')
   })
 
   it('registers the panel icon, page and tab title seats', async () => {
