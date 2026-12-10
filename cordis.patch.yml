@@ -13,4 +13,5 @@
         # companionWorkspaces:   # workspaces (folder name or path) where every session is companion
         #   - myCompanionFolder
         # turnsRetentionDays: 30 # days to keep raw turns after a session finishes; 0 = never prune
+        # workRecallIncludeCompanion: false # true = work sessions may find already-consolidated companion memories via memory_recall search only
         # Full list: docs/CONFIG.md

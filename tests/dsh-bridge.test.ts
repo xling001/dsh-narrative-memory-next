@@ -18,6 +18,7 @@ import {
   throttleReasoningControls,
 } from '../src/dsh-bridge/index.js'
 import type { CordisLike } from '../src/dsh-bridge/index.js'
+import { createNarrativeToolHandlers } from '../src/dsh-bridge/tools.js'
 
 describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressure debounce & Cordis entry', () => {
   let tempDir: string
@@ -844,5 +845,70 @@ describe('M7 dsh-bridge — redaction, reasoning throttle, compact tools, pressu
     // 6 local turns elapsed after turn 12 (turns 13..18)
     expect(await runtime.sessionStore.countTurnsAfter(legacyPageSession.id, healedMeta.pageUpdatedAtTurn)).toBe(6)
     void registeredSection
+  })
+
+  it('workRecallIncludeCompanion (default off): work-session tool search finds companion memories only when the switch is on', async () => {
+    const listeners = new Map<string, ((...args: unknown[]) => unknown)[]>()
+    const registeredTools: string[] = []
+    const mockCtx: CordisLike = {
+      get: (serviceName: string) => {
+        if (serviceName === 'systemPrompt') {
+          return {
+            section: () => undefined,
+          }
+        }
+        if (serviceName === 'tools') {
+          return {
+            register: (spec: { name: string }) => {
+              registeredTools.push(spec.name)
+            },
+          }
+        }
+        return undefined
+      },
+      on: (eventName, fn) => {
+        const list = listeners.get(eventName) ?? []
+        list.push(fn as (...args: unknown[]) => unknown)
+        listeners.set(eventName, list)
+      },
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(mockCtx),
+    }
+
+    const runtime = apply(mockCtx, { vaultPath: tempDir, workRecallIncludeCompanion: true })
+    const created = await runtime.globalStore.createMemory({
+      kind: 'note',
+      title: '雨天散步',
+      body: '雨天散步时她说紫苏味噌汤最暖胃，值得找机会再做一次。',
+      provenance: 'derived',
+      originSessionId: 'ns-20261201-old001',
+      binding: 'detached',
+      preset: 'companion',
+    })
+    expect(created.accepted).toBe(true)
+    expect(created.memory?.track).toBe('companion')
+
+    const work = await runtime.sessionStore.createSession({
+      title: '工程核对',
+      projectSlug: 'demo-project',
+      preset: 'engineering',
+      shortId: 'wrk001',
+    })
+    const ctx = { sessionId: work.id, turn: 1, preset: 'engineering' as const }
+
+    // Switch ON (this runtime): deliberate tool search finds the consolidated memory.
+    const onRes = await runtime.toolHandlers.memory_recall(ctx, { query: '紫苏味噌汤' })
+    expect(onRes.text).toContain('紫苏味噌汤')
+    expect(onRes.includedCount).toBeGreaterThanOrEqual(1)
+
+    // Switch OFF (default handlers): the same search finds nothing.
+    const offHandlers = createNarrativeToolHandlers({
+      sessionStore: runtime.sessionStore,
+      globalStore: runtime.globalStore,
+      claimsStore: runtime.claimsStore,
+    })
+    const offRes = await offHandlers.memory_recall(ctx, { query: '紫苏味噌汤' })
+    expect(offRes.text).not.toContain('紫苏味噌汤')
+    expect(offRes.includedCount).toBe(0)
   })
 })

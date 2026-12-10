@@ -84,6 +84,14 @@ export interface DshBridgeConfig {
   readonly companionPresets?: readonly string[]
   /** R3.4: workspaces whose sessions count as companion whatever preset they use. */
   readonly companionWorkspaces?: readonly string[]
+  /**
+   * Opt-in (default false): let a work session find already-consolidated companion
+   * memories through the on-demand `memory_recall` search. Deliberately searched-for,
+   * already-distilled global memories only — standing injection, pinned anchors,
+   * consolidation prompts and borrowing a companion session's page/scenes stay
+   * track-filtered regardless of this switch.
+   */
+  readonly workRecallIncludeCompanion?: boolean
 }
 
 export interface DshBridgeCapabilities {
@@ -490,6 +498,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
     globalStore,
     claimsStore,
     consolidator,
+    workRecallIncludeCompanion: config.workRecallIncludeCompanion === true,
     // Phase 2.10: Strict KV Cache preservation — mid-session `narrative_page_update`
     // stays in conversation tool history and NEVER invalidates `systemPrompt.section`!
     onPostConsolidate: async (nsId, promotedThroughTurn) => {

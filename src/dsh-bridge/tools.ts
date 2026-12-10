@@ -23,7 +23,7 @@ import {
 } from '../injector/index.js'
 import { detectSealedLeak } from '../linguistics/lint.js'
 import type { ScenePreset } from '../linguistics/types.js'
-import { trackForPreset, visibleTracksForPreset } from '../paths.js'
+import { MEMORY_TRACKS, trackForPreset, visibleTracksForPreset } from '../paths.js'
 import type { SessionStore } from '../session-store/session-store.js'
 import type { LiveTurnCandidate } from '../session-store/types.js'
 import { isCanonicalNsSessionId } from './host-session-map.js'
@@ -283,6 +283,12 @@ export function createNarrativeToolHandlers(deps: {
   globalStore: GlobalStore
   claimsStore?: ClaimsStore
   consolidator?: Consolidator
+  /**
+   * Opt-in (default false): work sessions may find already-consolidated companion
+   * memories through the on-demand `memory_recall` search only. Never widens
+   * standing injection, pinned anchors, consolidation prompts, or session borrowing.
+   */
+  workRecallIncludeCompanion?: boolean
   onPageUpdated?: (sessionId: string, turn: number) => Promise<void>
   onPostConsolidate?: (sessionId: string, promotedThroughTurn: number) => Promise<void>
 }): NarrativeToolHandlers {
@@ -544,12 +550,16 @@ export function createNarrativeToolHandlers(deps: {
         }
       }
 
-      // Mode 3: Global keyword recall returning borrowing pointers + quotes + verified claims
+      // Mode 3: Global keyword recall returning borrowing pointers + quotes + verified claims.
+      // The optional switch widens ONLY this deliberate tool search to companion-track
+      // memories that were already consolidated into the global store.
+      const recallTracks =
+        deps.workRecallIncludeCompanion === true ? MEMORY_TRACKS : visibleTracksForPreset(ctx.preset)
       const [nodes, matchedClaims] = await Promise.all([
         deps.globalStore.recallMemories(trimmedQuery, {
           ...(args.include_cold === undefined ? {} : { includeCold: args.include_cold }),
           ...(ctx.projectSlug === undefined ? {} : { projectSlug: ctx.projectSlug }),
-          tracks: visibleTracksForPreset(ctx.preset),
+          tracks: recallTracks,
         }),
         deps.claimsStore !== undefined
           ? deps.claimsStore.recallClaims(trimmedQuery, {
@@ -569,9 +579,13 @@ export function createNarrativeToolHandlers(deps: {
       const claimTokens = claimBlock.length > 0 ? estimateTokens(claimBlock) : 0
       const memoryBudget = Math.max(200, DEFAULT_TOOL_RECALL_BUDGET_TOKENS - claimTokens)
 
+      // With the switch on, companion-only kinds (motif) must not be filtered back
+      // out by the work preset's kind gate during assembly.
+      const assemblyPreset =
+        deps.workRecallIncludeCompanion === true ? 'companion' : ctx.preset
       const assembled = assembleRecallPayload(nodes, {
         budgetTokens: memoryBudget,
-        ...(ctx.preset === undefined ? {} : { preset: ctx.preset }),
+        ...(assemblyPreset === undefined ? {} : { preset: assemblyPreset }),
         ...(ctx.sealedSnippets === undefined ? {} : { sealedSnippets: ctx.sealedSnippets }),
       })
 
