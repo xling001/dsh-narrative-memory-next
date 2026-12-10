@@ -130,8 +130,7 @@ function locateAnchorSpan(markdown: string, anchorName: string): AnchorSpan | nu
 }
 
 /** Read the trimmed content inside an immutable English comment anchor. */
-export function readAnchorSection(markdown: string, anchorName: string): string | null {
-  const span = locateAnchorSpan(markdown, anchorName)
+export function readAnchorSection(markdown: string, anchorName: string): string | null {  const span = locateAnchorSpan(markdown, anchorName)
   if (span === null) return null
   return markdown.slice(span.contentStart, span.contentEnd).trim()
 }
@@ -160,4 +159,27 @@ export function replaceAnchorSection(
   const before = markdown.slice(0, span.openStart)
   const after = markdown.slice(span.closeEnd)
   return `${before}${replacement}${after}`
+}
+
+/** The human's note box for this session — outside the three page sections on purpose. */
+export const ANNOTATION_ANCHOR = 'narrative:annotations'
+
+/**
+ * Replace the anchored block when it exists, otherwise append it at the end.
+ * Used for blocks the page template may not have created (older pages).
+ */
+export function replaceOrAppendAnchorSection(
+  markdown: string,
+  anchorName: string,
+  nextContent: string,
+): string {
+  if (locateAnchorSpan(markdown, anchorName) !== null) {
+    return replaceAnchorSection(markdown, anchorName, nextContent)
+  }
+  const trimmed = nextContent.trim()
+  const block =
+    trimmed.length === 0
+      ? `${openingTag(anchorName)}\n${closingTag(anchorName)}`
+      : `${openingTag(anchorName)}\n${trimmed}\n${closingTag(anchorName)}`
+  return `${markdown.replace(/\s*$/, '')}\n\n${block}\n`
 }

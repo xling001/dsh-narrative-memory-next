@@ -73,6 +73,30 @@ export interface NarrativeHttpDeps {
    * for the title it should display now.
    */
   readonly resolveHostTitle?: (hostId: string) => Promise<string | undefined>
+  /** The human's note box for one session. */
+  readonly readAnnotation?: (nsId: string) => Promise<string>
+  /** Replaces the note box; an empty string clears it. */
+  readonly writeAnnotation?: (nsId: string, text: string) => Promise<string>
+}
+
+/** Small JSON body reader; refuses anything oversized instead of buffering it. */
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+  const chunks: Buffer[] = []
+  let size = 0
+  try {
+    for await (const chunk of req) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string)
+      size += buf.length
+      if (size > 64 * 1024) return null
+      chunks.push(buf)
+    }
+    const text = Buffer.concat(chunks).toString('utf8')
+    if (text.trim().length === 0) return null
+    const parsed: unknown = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
 }
 
 type Envelope = { ok: true; value: unknown } | { ok: false; error: string; message?: string }
@@ -119,11 +143,44 @@ export function createNarrativeApiHandler(
       route !== '/session-page' &&
       route !== '/scenes' &&
       route !== '/claims' &&
-      route !== '/memories'
+      route !== '/memories' &&
+      route !== '/annotation'
     ) {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
       return
     }
+
+    // The note box is the panel's only write. Anything else stays read-only.
+    if (route === '/annotation') {
+      if ((req.method ?? 'GET') !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const hostId = typeof body?.hostId === 'string' ? body.hostId.trim() : ''
+      if (hostId.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'MISSING_HOST_ID' })
+        return
+      }
+      if (deps.writeAnnotation === undefined) {
+        sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+        return
+      }
+      const text = typeof body?.text === 'string' ? body.text : ''
+      try {
+        const nsId = resolveNsId(deps.hostSessionMap, hostId) ?? hostId
+        const saved = await deps.writeAnnotation(nsId, text)
+        sendJson(res, 200, { ok: true, value: { hostId, nsId, annotation: saved } })
+      } catch (error) {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'INTERNAL',
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+      return
+    }
+
     if ((req.method ?? 'GET') !== 'GET') {
       sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
       return
@@ -145,12 +202,19 @@ export function createNarrativeApiHandler(
         } catch {
           hostTitle = undefined
         }
+        let annotation = ''
+        try {
+          annotation = deps.readAnnotation === undefined ? '' : await deps.readAnnotation(nsId)
+        } catch {
+          annotation = ''
+        }
         sendJson(res, 200, {
           ok: true,
           value: {
             hostId,
             nsId,
             page,
+            annotation,
             ...(hostTitle === undefined || hostTitle.length === 0 ? {} : { displayTitle: hostTitle }),
           },
         })

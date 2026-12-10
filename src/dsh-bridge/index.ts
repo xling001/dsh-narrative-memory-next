@@ -306,6 +306,9 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         globalStore
           .listMemories({ originSessionId: nsId, includeCold: true, includeDigested: true })
           .catch(() => []),
+      readAnnotation: (nsId) =>
+        isCanonicalNsSessionId(nsId) ? sessionStore.readAnnotation(nsId) : Promise.resolve(''),
+      writeAnnotation: (nsId, text) => sessionStore.writeAnnotation(nsId, text),
       // Renames never reach the vault, so the panel asks the host for the title it
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {

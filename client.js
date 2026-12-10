@@ -103,6 +103,24 @@ window.__ModuleLoader__.load({
       return parsed.value;
     }
 
+    async function postAnnotation(hostId, text) {
+      const res = await fetch(API_ROOT + '/annotation', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hostId: hostId, text: text }),
+      });
+      const raw = await res.text();
+      let parsed = null;
+      try {
+        parsed = raw ? JSON.parse(raw) : null;
+      } catch {
+        throw new Error('bad-json-' + String(res.status));
+      }
+      if (!res.ok || !parsed || parsed.ok !== true) {
+        throw new Error((parsed && (parsed.message || parsed.error)) || 'HTTP ' + String(res.status));
+      }
+      return parsed.value;
+    }
     function sessionIdFromProps(props) {
       const candidates = [
         props && props.scope ? props.scope.sessionId : undefined,
@@ -200,6 +218,11 @@ window.__ModuleLoader__.load({
       const hostId = sessionIdFromProps(props);
       const [state, setState] = React.useState({ phase: hostId ? 'loading' : 'nosession' });
       const [expanded, setExpanded] = React.useState('');
+      const [annotation, setAnnotation] = React.useState('');
+      const [draft, setDraft] = React.useState('');
+      const [editing, setEditing] = React.useState(false);
+      const [saving, setSaving] = React.useState(false);
+      const [notice, setNotice] = React.useState('');
 
       React.useEffect(() => {
         if (!hostId) {
@@ -227,6 +250,7 @@ window.__ModuleLoader__.load({
               memories: (memoriesValue && memoriesValue.memories) || [],
               displayTitle: (pageValue && pageValue.displayTitle) || '',
             });
+            setAnnotation((pageValue && pageValue.annotation) || '');
           })
           .catch((error) => {
             if (!alive) return;
@@ -282,6 +306,22 @@ window.__ModuleLoader__.load({
       const claims = state.claims || [];
       const totals = state.totals || { active: 0, superseded: 0 };
       const memories = state.memories || [];
+
+      const saveAnnotation = (text) => {
+        const next = typeof text === 'string' ? text : draft;
+        setSaving(true);
+        setNotice('');
+        postAnnotation(hostId, next)
+          .then((value) => {
+            const saved = (value && value.annotation) || '';
+            setAnnotation(saved);
+            setDraft(saved);
+            setEditing(false);
+            setNotice(saved.length > 0 ? '已放下 · 模型下次读这一场时会看到' : '已撤下');
+          })
+          .catch((error) => setNotice('没写进去：' + String((error && error.message) || error)))
+          .finally(() => setSaving(false));
+      };
       return h(
         'div',
         { className: 'nm-tab' },
@@ -290,6 +330,47 @@ window.__ModuleLoader__.load({
         state.displayTitle && state.page.title && state.displayTitle !== state.page.title
           ? h('p', { className: 'nm-line nm-dim nm-storedtitle' }, '库里记的标题：' + state.page.title)
           : null,
+        h(
+          'section',
+          { className: 'nm-tabsec' },
+          h('h2', { className: 'nm-h2' }, '信箱', annotation ? h('span', { className: 'nm-count' }, '已留') : null),
+          editing
+            ? h(
+                'div',
+                { className: 'nm-noteedit' },
+                h('textarea', {
+                  className: 'nm-textarea',
+                  rows: 3,
+                  value: draft,
+                  placeholder: '写给模型的一句话……',
+                  onChange: (event) => setDraft(event.target.value),
+                }),
+                h(
+                  'div',
+                  { className: 'nm-boxrow' },
+                  h('button', { className: 'nm-btn', type: 'button', disabled: saving, onClick: () => saveAnnotation(draft) }, saving ? '放下中…' : '放下'),
+                  h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: () => setEditing(false) }, '取消'),
+                ),
+              )
+            : annotation
+              ? h(
+                  'div',
+                  { className: 'nm-noteedit' },
+                  h('p', { className: 'nm-note' }, annotation),
+                  h(
+                    'div',
+                    { className: 'nm-boxrow' },
+                    h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: () => { setDraft(annotation); setEditing(true); } }, '改'),
+                    h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: () => saveAnnotation('') }, '撤下'),
+                  ),
+                )
+              : h(
+                  'button',
+                  { className: 'nm-noteempty', type: 'button', onClick: () => { setDraft(''); setEditing(true); } },
+                  '给她留一句话……',
+                ),
+          notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
+        ),
         h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
         h(TabSection, { title: '本场事实与更正', text: sections.facts, emptyHint: '还没有更正。' }),
         h(TabSection, { title: '本场未完', text: sections.open, emptyHint: '没有悬着的事。' }),
@@ -452,6 +533,28 @@ window.__ModuleLoader__.load({
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
       .nm-sessiontitle{margin:-6px 0 12px;font-size:13px}
       .nm-storedtitle{font-size:10.5px;opacity:.6;margin-top:-6px}
+      .nm-noteedit{display:flex;flex-direction:column;gap:8px}
+      .nm-textarea{width:100%;max-width:62ch;box-sizing:border-box;resize:vertical;
+        background:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, #A79BC7);
+        color:var(--nm-ink);border:1px solid var(--nm-rule);border-radius:6px;
+        padding:8px 10px;font:400 13px/1.8 "Songti SC","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif}
+      .nm-textarea:focus{outline:none;border-color:var(--nm-accent);
+        box-shadow:0 0 0 3px color-mix(in srgb,#A79BC7 22%,transparent)}
+      .nm-note{margin:0;max-width:62ch;padding:8px 12px;border-left:2px solid var(--nm-accent);
+        background:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 90%, #A79BC7);
+        font:400 13px/1.85 "Songti SC","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif}
+      .nm-noteempty{display:block;width:100%;max-width:62ch;text-align:left;cursor:text;
+        padding:9px 12px;border:1px dashed var(--nm-rule);border-radius:6px;background:transparent;
+        color:var(--nm-ink2);font:400 12.5px/1.6 "Songti SC","Source Han Serif SC",serif}
+      .nm-noteempty:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
+      .nm-boxrow{display:flex;gap:8px;align-items:center}
+      .nm-btn{padding:4px 12px;border-radius:999px;border:1px solid var(--nm-accent);cursor:pointer;
+        background:color-mix(in srgb,#A79BC7 18%,transparent);color:var(--nm-ink);font-size:12px}
+      .nm-btn:hover{background:color-mix(in srgb,#A79BC7 30%,transparent)}
+      .nm-btn:disabled{opacity:.5;cursor:default}
+      .nm-btn.nm-ghost{border-color:var(--nm-rule);background:transparent;color:var(--nm-ink2)}
+      .nm-btn.nm-ghost:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
+      .nm-saved{font-size:10.5px;margin-top:6px}
       .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
       .nm-scene{border-top:1px dotted var(--nm-rule)}
       .nm-scene:first-of-type{border-top:none}

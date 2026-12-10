@@ -35,6 +35,34 @@ function call(
   return handler({ url, method } as never, res as never).then(() => captured)
 }
 
+function callPost(
+  handler: (req: never, res: never) => Promise<void>,
+  url: string,
+  body: unknown,
+): Promise<Captured> {
+  const captured: Captured = { body: undefined }
+  const res = {
+    set statusCode(value: number) {
+      captured.status = value
+    },
+    get statusCode() {
+      return captured.status ?? 0
+    },
+    setHeader: () => undefined,
+    end: (text: string) => {
+      captured.body = JSON.parse(text) as unknown
+    },
+  }
+  const req = {
+    url,
+    method: 'POST',
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(JSON.stringify(body), 'utf8')
+    },
+  }
+  return handler(req as never, res as never).then(() => captured)
+}
+
 const page: SessionPageData = {
   id: 'ns-20261210-abcd',
   title: '前端探针',
@@ -200,6 +228,27 @@ describe('panel api', () => {
     expect(value.memories).toHaveLength(1)
     expect(value.memories[0]).toMatchObject({ id: 'note-1', kind: 'note', title: '错误边界接住渲染崩溃' })
     expect(value.memories[0]).not.toHaveProperty('filePath')
+  })
+
+  it('writes the note box over POST and refuses GET on the same path', async () => {
+    const writes: { nsId: string; text: string }[] = []
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      writeAnnotation: (nsId, text) => {
+        writes.push({ nsId, text })
+        return Promise.resolve(text.trim())
+      },
+    })
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/annotation`, {
+      hostId: 'host-uuid',
+      text: ' 你看一下第一条 ',
+    })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({ ok: true, value: { nsId: page.id, annotation: '你看一下第一条' } })
+    expect(writes).toEqual([{ nsId: page.id, text: ' 你看一下第一条 ' }])
+
+    const refused = await call(handler, `${NARRATIVE_API_PREFIX}/annotation`)
+    expect(refused.status).toBe(405)
   })
 
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {

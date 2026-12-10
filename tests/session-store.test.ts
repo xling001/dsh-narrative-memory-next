@@ -81,6 +81,32 @@ describe('M2 session-store & project-climate', () => {
     expect(store.paths.sessionPageFile(updatedMeta)).toBe(pageFileBefore)
   })
 
+  it('writes one annotation box that survives page rewrites and clears to empty', async () => {
+    const meta = await store.createSession({
+      title: '信箱测试',
+      projectSlug: 'dsh-narrative-memory',
+      preset: 'engineering',
+      date: new Date('2026-12-10T08:00:00.000Z'),
+      shortId: 'mail01',
+    })
+    expect(await store.readAnnotation(meta.id)).toBe('')
+
+    await store.writeAnnotation(meta.id, '你看一下第一条，我觉得它记反了。')
+    expect(await store.readAnnotation(meta.id)).toBe('你看一下第一条，我觉得它记反了。')
+
+    // Rewriting the three page sections must leave the note box untouched.
+    await store.updatePage(meta.id, { now: '我在改前端。' })
+    expect(await store.readAnnotation(meta.id)).toBe('你看一下第一条，我觉得它记反了。')
+    const page = await store.readPage(meta.id)
+    expect(page.sections.now).toContain('我在改前端')
+
+    // One version only: a second write replaces, an empty write clears.
+    await store.writeAnnotation(meta.id, '改成：你先别动第二条。')
+    expect(await store.readAnnotation(meta.id)).toBe('改成：你先别动第二条。')
+    await store.writeAnnotation(meta.id, '')
+    expect(await store.readAnnotation(meta.id)).toBe('')
+  })
+
   it('partially overwrites anchored page sections even after human rewrites visible Chinese headings', async () => {
     const meta = await store.createSession({
       title: '锚点覆写测试',

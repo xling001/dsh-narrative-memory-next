@@ -37,8 +37,10 @@ import {
   formatAnchoredSection,
   PAGE_ANCHORS,
   PAGE_DEFAULT_HEADINGS,
+  ANNOTATION_ANCHOR,
   readAnchorSection,
   replaceAnchorSection,
+  replaceOrAppendAnchorSection,
 } from './anchors.js'
 import {
   parseFrontmatterDoc,
@@ -829,8 +831,7 @@ export class SessionStore {
   }
 
   /** Read and parse `ns-<YYYYMMDD>-<shortId>-page.md` by immutable English anchors. */
-  async readPage(refOrId: SessionRefInput): Promise<SessionPageData> {
-    const ref = normalizeRef(refOrId)
+  async readPage(refOrId: SessionRefInput): Promise<SessionPageData> {    const ref = normalizeRef(refOrId)
     const pagePath = this.paths.sessionPageFile(ref)
     const raw = await readFile(pagePath, 'utf8')
     const parsed = parseFrontmatterDoc(raw)
@@ -899,6 +900,38 @@ export class SessionStore {
 
       return this.readPage(ref)
     })
+  }
+
+  /**
+   * The human's note to the model for this session — one box, not a log.
+   *
+   * It lives in a fixed anchor block outside the three page sections, so page
+   * rewrites (which only replace `now/facts/open`) leave it alone. The model reads
+   * it whenever it reads the page; nothing here is injected into the prompt.
+   */
+  async readAnnotation(refOrId: SessionRefInput): Promise<string> {
+    const ref = normalizeRef(refOrId)
+    try {
+      const raw = await readFile(this.paths.sessionPageFile(ref), 'utf8')
+      return readAnchorSection(raw, ANNOTATION_ANCHOR) ?? ''
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
+      throw error
+    }
+  }
+
+  /**
+   * Overwrite (or append) the annotation block. One version only: writing replaces
+   * the previous text, and an empty string clears the box.
+   */
+  async writeAnnotation(refOrId: SessionRefInput, text: string): Promise<string> {
+    const ref = normalizeRef(refOrId)
+    const pagePath = this.paths.sessionPageFile(ref)
+    const raw = await readFile(pagePath, 'utf8')
+    const trimmed = text.trim()
+    const next = replaceOrAppendAnchorSection(raw, ANNOTATION_ANCHOR, trimmed)
+    await writeFileAtomic(pagePath, next.endsWith('\n') ? next : `${next}\n`)
+    return trimmed
   }
 
   /**
