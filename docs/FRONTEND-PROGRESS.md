@@ -80,7 +80,7 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 
 ### 待做
 
-1. **信箱改造**（下一件）：`paths.ts` 一条路径 + 一个小 store + GET/POST 路由 + 界面"未收 / 已收折叠"两段 + 测试。旧的 page 注释块已撤下为空，不做迁移。
+1. ~~信箱改造~~ **已完成**（`fbd990d`）：`Sessions/<月>/<ns>/mailbox.jsonl` 事件流、`SessionMailbox` 独立模块、`GET /session-page` 带 mailbox、`POST /mail`、`POST /mail/withdraw`、界面"未收 + 已收折叠"。**模型侧回执还没有通路**：`acknowledge()` 已实现、折叠与界面也支持，但没有工具能让模型调用它——"已收"区现在恒空。接法二选一：给现有工具加一个回执参数（会占工具描述 token），或让整理时按出处自动回执（确定性，但要先定判定规则）。
 2. **项目气候写入**：`ProjectClimateStore.updateClimate` 目前**零调用者**，气候只有空模板、从没被写过。建议整理 Step 3 顺手写一次；放第 3 步还是单开一步待作者定。
 3. **手记「被推翻」语义**：`supersededBy` 字段存在但**没有写手**，状态枚举只有 `active/cold/digested`，所以"这条记错了"没有状态可放。若要补：状态加 `superseded`，整理时写指针，召回与界面各改一处。**动手前先查 `ROADMAP.md` 的已否决/已放下。**
 4. **界面「标作废」**：人改状态、不碰正文、`journal` 记 `actor: human`。依赖第 3 条的状态。
