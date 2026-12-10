@@ -67,6 +67,12 @@ export interface NarrativeHttpDeps {
   readonly listClaims: () => Promise<ClaimRecord[]>
   /** Memories this session gave birth to, whatever track or lifecycle state. */
   readonly listMemories: (nsId: string) => Promise<GlobalMemoryRecord[]>
+  /**
+   * Current host title for a session id. The vault records the title as it was
+   * when the page was created; renames never reach it, so the panel asks the host
+   * for the title it should display now.
+   */
+  readonly resolveHostTitle?: (hostId: string) => Promise<string | undefined>
 }
 
 type Envelope = { ok: true; value: unknown } | { ok: false; error: string; message?: string }
@@ -133,7 +139,21 @@ export function createNarrativeApiHandler(
       const nsId = resolveNsId(deps.hostSessionMap, hostId) ?? hostId
       if (route === '/session-page') {
         const page = await deps.readPage(nsId)
-        sendJson(res, 200, { ok: true, value: { hostId, nsId, page } })
+        let hostTitle: string | undefined
+        try {
+          hostTitle = deps.resolveHostTitle === undefined ? undefined : await deps.resolveHostTitle(hostId)
+        } catch {
+          hostTitle = undefined
+        }
+        sendJson(res, 200, {
+          ok: true,
+          value: {
+            hostId,
+            nsId,
+            page,
+            ...(hostTitle === undefined || hostTitle.length === 0 ? {} : { displayTitle: hostTitle }),
+          },
+        })
         return
       }
       if (route === '/claims') {

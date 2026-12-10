@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
     }
 
     function TabTitle() {
-      return h('span', { className: 'nm-tabtitle' }, '本场');
+      return h('span', { className: 'nm-tabtitle' }, '本场记忆');
     }
 
     const API_ROOT = '/dsh-narrative-memory/api';
@@ -225,6 +225,7 @@ window.__ModuleLoader__.load({
               claims: (claimsValue && claimsValue.claims) || [],
               totals: (claimsValue && claimsValue.totals) || { active: 0, superseded: 0 },
               memories: (memoriesValue && memoriesValue.memories) || [],
+              displayTitle: (pageValue && pageValue.displayTitle) || '',
             });
           })
           .catch((error) => {
@@ -285,7 +286,10 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'nm-tab' },
         head,
-        h('p', { className: 'nm-line nm-dim nm-sessiontitle' }, state.page.title || '未命名'),
+        h('p', { className: 'nm-line nm-dim nm-sessiontitle' }, state.displayTitle || state.page.title || '未命名'),
+        state.displayTitle && state.page.title && state.displayTitle !== state.page.title
+          ? h('p', { className: 'nm-line nm-dim nm-storedtitle' }, '库里记的标题：' + state.page.title)
+          : null,
         h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
         h(TabSection, { title: '本场事实与更正', text: sections.facts, emptyHint: '还没有更正。' }),
         h(TabSection, { title: '本场未完', text: sections.open, emptyHint: '没有悬着的事。' }),
@@ -347,7 +351,7 @@ window.__ModuleLoader__.load({
             if (props && typeof props.openNarrativeTab === 'function') props.openNarrativeTab();
           },
         },
-        '本场',
+        '本场记忆',
       );
     }
 
@@ -447,6 +451,7 @@ window.__ModuleLoader__.load({
         background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
       .nm-sessiontitle{margin:-6px 0 12px;font-size:13px}
+      .nm-storedtitle{font-size:10.5px;opacity:.6;margin-top:-6px}
       .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
       .nm-scene{border-top:1px dotted var(--nm-rule)}
       .nm-scene:first-of-type{border-top:none}
@@ -502,7 +507,7 @@ window.__ModuleLoader__.load({
               ctx.inject(['sidebarRightTabs'], (injected) => {
                 const tabs = injected.get('sidebarRightTabs');
                 if (tabs && typeof tabs.register === 'function') {
-                  return tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场' });
+                  return tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场记忆' });
                 }
                 return undefined;
               }),
@@ -517,7 +522,7 @@ window.__ModuleLoader__.load({
                 if (peer && typeof peer.registerTab === 'function') {
                   return peer.registerTab({
                     id: BETTER_TAB_TYPE,
-                    title: () => '本场',
+                    title: () => '本场记忆',
                     description: () => '这一场的此刻页与第一现场',
                     icon: (size) => Icon({ size }),
                     order: 60,

@@ -146,6 +146,17 @@ describe('panel api', () => {
     })
   })
 
+  it('prefers the live host title over the one recorded at capture time', async () => {
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      resolveHostTitle: () => Promise.resolve('00a 叙事记忆前端'),
+    })
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/session-page?hostId=host-uuid`)
+    const value = (result.body as { value: { displayTitle?: string; page: { title: string } } }).value
+    expect(value.displayTitle).toBe('00a 叙事记忆前端')
+    expect(value.page.title).toBe(page.title)
+  })
+
   it('falls back to the raw id when no mapping exists, and reports a missing page honestly', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const result = await call(handler, `${NARRATIVE_API_PREFIX}/session-page?hostId=unmapped`)

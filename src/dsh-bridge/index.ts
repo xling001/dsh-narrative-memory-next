@@ -295,6 +295,27 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         globalStore
           .listMemories({ originSessionId: nsId, includeCold: true, includeDigested: true })
           .catch(() => []),
+      // Renames never reach the vault, so the panel asks the host for the title it
+      // should show. Missing service or unknown id degrades to the stored title.
+      resolveHostTitle: async (hostId) => {
+        try {
+          const agents = ctx.get('agents') as
+            | { get?: (id: string) => { session?: unknown } | undefined }
+            | undefined
+          const lookup = agents?.get
+          if (typeof lookup !== 'function') return undefined
+          const bare = hostId.startsWith('session-') ? hostId.slice('session-'.length) : hostId
+          const agent =
+            lookup.call(agents, hostId) ??
+            lookup.call(agents, `session-${bare}`) ??
+            lookup.call(agents, bare)
+          if (agent === undefined) return undefined
+          const meta = await queryHostServicesMetadata(ctx, agent.session ?? agent)
+          return meta.title
+        } catch {
+          return undefined
+        }
+      },
     })
     // Call as a method: the service reads its own state through `this`, so a
     // detached reference throws "Cannot read properties of undefined".
