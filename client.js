@@ -145,7 +145,7 @@ window.__ModuleLoader__.load({
       const text = typeof props.text === 'string' ? props.text.trim() : '';
       return h(
         'section',
-        { className: 'nm-tabsec' },
+        { className: 'nm-tabsec', id: props.anchor },
         h('h2', { className: 'nm-h2' }, props.title),
         text.length > 0
           ? text.split('\n').map((line, i) =>
@@ -154,6 +154,31 @@ window.__ModuleLoader__.load({
                 : null,
             )
           : h('p', { className: 'nm-line nm-dim' }, props.emptyHint),
+      );
+    }
+
+    function Toc(props) {
+      const items = props.items || [];
+      return h(
+        'nav',
+        { className: 'nm-toc', 'aria-label': '本场记忆目录' },
+        items.map((item) =>
+          h(
+            'button',
+            {
+              key: item.anchor,
+              className: 'nm-tocitem',
+              type: 'button',
+              onClick: () => {
+                const target = document.getElementById(item.anchor);
+                if (target && typeof target.scrollIntoView === 'function') {
+                  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+              },
+            },
+            item.label,
+          ),
+        ),
       );
     }
 
@@ -558,9 +583,20 @@ window.__ModuleLoader__.load({
         state.displayTitle && state.page.title && state.displayTitle !== state.page.title
           ? h('p', { className: 'nm-line nm-dim nm-storedtitle' }, '库里记的标题：' + state.page.title)
           : null,
+        h(Toc, {
+          items: [
+            { anchor: 'nm-sec-notes', label: '记录' },
+            { anchor: 'nm-sec-now', label: '此刻' },
+            { anchor: 'nm-sec-facts', label: '更正' },
+            { anchor: 'nm-sec-open', label: '未完' },
+            { anchor: 'nm-sec-claims', label: '账本' },
+            { anchor: 'nm-sec-scenes', label: '现场' },
+            { anchor: 'nm-sec-memories', label: '手记' },
+          ],
+        }),
         h(
           'section',
-          { className: 'nm-tabsec' },
+          { className: 'nm-tabsec', id: 'nm-sec-notes' },
           h(
             'h2',
             { className: 'nm-h2' },
@@ -611,12 +647,12 @@ window.__ModuleLoader__.load({
               ),
           notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
         ),
-        h(TabSection, { title: '此刻在场', text: sections.now, emptyHint: '这一节还空着。' }),
-        h(TabSection, { title: '本场事实与更正', text: sections.facts, emptyHint: '还没有更正。' }),
-        h(TabSection, { title: '本场未完', text: sections.open, emptyHint: '没有悬着的事。' }),
+        h(TabSection, { title: '此刻在场', anchor: 'nm-sec-now', text: sections.now, emptyHint: '这一节还空着。' }),
+        h(TabSection, { title: '本场事实与更正', anchor: 'nm-sec-facts', text: sections.facts, emptyHint: '还没有更正。' }),
+        h(TabSection, { title: '本场未完', anchor: 'nm-sec-open', text: sections.open, emptyHint: '没有悬着的事。' }),
         h(
           'section',
-          { className: 'nm-tabsec' },
+          { className: 'nm-tabsec', id: 'nm-sec-claims' },
           h('h2', { className: 'nm-h2' }, '决定账本', h('span', { className: 'nm-count' }, String(claims.length))),
           claims.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没落下决定。')
@@ -647,7 +683,7 @@ window.__ModuleLoader__.load({
         ),
         h(
           'section',
-          { className: 'nm-tabsec' },
+          { className: 'nm-tabsec', id: 'nm-sec-scenes' },
           h('h2', { className: 'nm-h2' }, '第一现场', h('span', { className: 'nm-count' }, String(scenes.length))),
           scenes.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没有现场。')
@@ -662,7 +698,7 @@ window.__ModuleLoader__.load({
         ),
         h(
           'section',
-          { className: 'nm-tabsec' },
+          { className: 'nm-tabsec', id: 'nm-sec-memories' },
           h('h2', { className: 'nm-h2' }, '本场手记', h('span', { className: 'nm-count' }, String(memories.length))),
           memories.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没写出记忆。')
@@ -784,6 +820,26 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // A line-drawn vine running down the right margin — the panel's own paper,
+    // not an icon set. Kept very faint so it never competes with the reading text.
+    const VINE_SVG =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='44' height='260' viewBox='0 0 44 260'>" +
+      "<g fill='none' stroke='%23A79BC7' stroke-opacity='0.20' stroke-width='0.9' stroke-linecap='round'>" +
+      "<path d='M30 -8C22 34 38 60 30 96S20 138 30 176s6 60 0 96'/>" +
+      "<path d='M30 96c-7-2-12-8-11-15 7 2 11 7 11 15z'/>" +
+      "<path d='M30 176c8-2 12-8 11-15-7 2-11 7-11 15z'/>" +
+      "<path d='M22 34c-6-3-8-9-6-14 5 3 7 8 6 14z'/>" +
+      "</g>" +
+      "<g fill='none' stroke='%23A79BC7' stroke-opacity='0.26' stroke-width='0.8'>" +
+      "<circle cx='33' cy='58' r='2.8'/>" +
+      "<circle cx='33' cy='53' r='1.7'/><circle cx='38' cy='56' r='1.7'/><circle cx='36' cy='62' r='1.7'/>" +
+      "<circle cx='30' cy='62' r='1.7'/><circle cx='28' cy='56' r='1.7'/>" +
+      "<circle cx='26' cy='140' r='2.2'/>" +
+      "<circle cx='26' cy='136' r='1.4'/><circle cx='30' cy='138' r='1.4'/><circle cx='29' cy='143' r='1.4'/>" +
+      "<circle cx='23' cy='143' r='1.4'/><circle cx='22' cy='138' r='1.4'/>" +
+      "</g></svg>";
+    const VINE = 'data:image/svg+xml,' + encodeURIComponent(VINE_SVG);
+
     const CSS = `
       .nm-page{
         --nm-accent:#8F83B8;
@@ -827,11 +883,25 @@ window.__ModuleLoader__.load({
         --nm-accent:#A79BC7;
         --nm-rule:color-mix(in srgb, var(--dsw-alias-border-l1) 74%, #A79BC7);
         --nm-hover:color-mix(in srgb, #A79BC7 22%, var(--dsw-alias-label-primary));
-        box-sizing:border-box;height:100%;overflow:auto;padding:16px 18px 24px;
+        box-sizing:border-box;height:100%;overflow:auto;padding:16px 56px 24px 18px;
         color:var(--nm-ink);
         background:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+        background-image:url("${VINE}");background-repeat:repeat-y;background-position:right top;
+        background-size:44px auto;background-attachment:local;
         font:400 13.5px/1.75 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
       .nm-tab *{box-sizing:border-box}
+      /* The report is long; a strip of section names beats hiding anything behind
+         a fold, because reading it means moving around inside it. */
+      .nm-toc{position:sticky;top:-16px;z-index:3;display:flex;flex-wrap:wrap;gap:0 9px;
+        margin:0 0 10px;padding:9px 0 7px;
+        background:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+        border-bottom:1px solid var(--nm-rule)}
+      .nm-tocitem{padding:0;border:none;background:none;cursor:pointer;
+        color:var(--nm-ink2);font:400 10px/1.7 ui-monospace,Consolas,monospace;letter-spacing:.06em}
+      .nm-tocitem:hover{color:var(--nm-accent)}
+      .nm-tocitem:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
+        outline-offset:2px;border-radius:3px}
+      .nm-tabsec{scroll-margin-top:42px}
       .nm-tabhead{display:flex;align-items:center;gap:10px;margin-bottom:18px}
       .nm-tabname{font:600 15px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.1em}
       .nm-tabsec{padding:16px 0 6px;border-top:1px solid var(--nm-rule)}

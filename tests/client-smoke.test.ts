@@ -178,7 +178,8 @@ describe('client half', () => {
     ])
     const tab = registrations.find((entry) => entry.slot === 'sidebar.right.pane.tab')
     expect(tab).toBeTruthy()
-    const text = textOf({ type: tab?.component as never, props: { params: { sessionId: 'session-1' } }, children: [] })
+    const tree = { type: tab?.component as never, props: { params: { sessionId: 'session-1' } }, children: [] }
+    const text = textOf(tree)
     expect(text).toContain('决定账本')
     expect(text).toContain('右栏只看本场')
     expect(text).toContain('第一现场')
@@ -192,6 +193,21 @@ describe('client half', () => {
     expect(text).toContain('已处理：写成了 note-3')
     expect(text).toContain('未回 1')
     expect(text).toContain('删掉')
+    // Every section is reachable from the strip at the top.
+    resetHooks()
+    const nav = findNodes(tree, (node) => node.type === 'nav')
+    expect(nav).toHaveLength(1)
+    resetHooks()
+    const anchors = findNodes(tree, (node) => typeof node.props.id === 'string' && String(node.props.id).startsWith('nm-sec-'))
+    expect(anchors.map((node) => node.props.id)).toEqual([
+      'nm-sec-notes',
+      'nm-sec-now',
+      'nm-sec-facts',
+      'nm-sec-open',
+      'nm-sec-claims',
+      'nm-sec-scenes',
+      'nm-sec-memories',
+    ])
     // Every row she can point a note at carries the affordance.
     expect(text).toContain('留给它')
     // A wrong entry stays on the page with its verdict, not hidden.
