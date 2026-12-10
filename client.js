@@ -319,7 +319,13 @@ window.__ModuleLoader__.load({
             setEditing(false);
             setNotice(saved.length > 0 ? '已放下 · 模型下次读这一场时会看到' : '已撤下');
           })
-          .catch((error) => setNotice('没写进去：' + String((error && error.message) || error)))
+          .catch((error) => {
+            const raw = String((error && error.message) || error);
+            const hint = /^POST \/annotation$/.test(raw)
+              ? '宿主还没加载这条写入路由，重启 DSH 后再试'
+              : raw;
+            setNotice('没写进去：' + hint);
+          })
           .finally(() => setSaving(false));
       };
       return h(
