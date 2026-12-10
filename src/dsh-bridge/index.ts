@@ -273,13 +273,13 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
   // web server, the callback simply never runs and the panel shows its empty state.
   ctx.inject(['webServer'], (scoped) => {
     const server = scoped.get('webServer') as
-      | { register?: (route: { kind: 'prefix'; path: string; handler: unknown }) => () => void }
+      | { register: (route: { kind: 'prefix'; path: string; handler: unknown }) => () => void }
       | undefined
-    const registerRoute = server?.register
-    if (registerRoute === undefined) {
+    if (server === undefined || typeof server.register !== 'function') {
       scoped.logger?.warn('dsh-narrative-memory: webServer has no register() — panel api skipped')
       return
     }
+    const webServer = server
     const apiHandler = createNarrativeApiHandler({
       hostSessionMap,
       readPage: (nsId) =>
@@ -287,8 +287,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
           ? sessionStore.readPage(nsId).catch(() => null)
           : Promise.resolve(null),
     })
+    // Call as a method: the service reads its own state through `this`, so a
+    // detached reference throws "Cannot read properties of undefined".
     scoped.effect(
-      () => registerRoute({ kind: 'prefix', path: NARRATIVE_API_PREFIX, handler: apiHandler }),
+      () => webServer.register({ kind: 'prefix', path: NARRATIVE_API_PREFIX, handler: apiHandler }),
       'dsh-narrative-memory: panel api routes',
     )
     scoped.logger?.info('dsh-narrative-memory: panel api registered at %s', NARRATIVE_API_PREFIX)
