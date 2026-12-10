@@ -132,6 +132,15 @@ window.__ModuleLoader__.load({
       return candidates.find((v) => typeof v === 'string' && v.length > 0);
     }
 
+    function MoreButton(props) {
+      if (props.hidden === 0 && props.expanded !== true) return null;
+      return h(
+        'button',
+        { className: 'nm-more', type: 'button', onClick: props.onToggle },
+        props.expanded === true ? '收起' : '上面还有 ' + String(props.hidden) + ' 条 · 展开',
+      );
+    }
+
     function TabSection(props) {
       const text = typeof props.text === 'string' ? props.text.trim() : '';
       return h(
@@ -264,6 +273,17 @@ window.__ModuleLoader__.load({
       // Her verdict: which entry is waiting for a reason, and what she typed.
       const [voiding, setVoiding] = React.useState('');
       const [voidReason, setVoidReason] = React.useState('');
+      // A long session produces hundreds of rows. Show the most recent few of each
+      // list and let her pull the rest, instead of rendering the whole vault shadow.
+      const [showAll, setShowAll] = React.useState({});
+      const LIST_LIMIT = 5;
+      const sliceOf = (key, items) =>
+        showAll[key] === true || items.length <= LIST_LIMIT ? items : items.slice(-LIST_LIMIT);
+      const hiddenIn = (key, items) =>
+        showAll[key] === true || items.length <= LIST_LIMIT ? 0 : items.length - LIST_LIMIT;
+      const toggleAll = (key) => {
+        setShowAll((current) => ({ ...current, [key]: current[key] !== true }));
+      };
 
       React.useEffect(() => {
         if (!hostId) {
@@ -549,10 +569,11 @@ window.__ModuleLoader__.load({
           ),
           notes.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没留过意见。')
-            : notes.map((entry, i) =>
-                h(
+            : sliceOf('notes', notes).map((entry, i) => {
+                const at = notes.length - sliceOf('notes', notes).length + i;
+                return h(
                   'div',
-                  { className: 'nm-noteedit nm-noteblock', key: String(i) },
+                  { className: 'nm-noteedit nm-noteblock', key: String(at) },
                   h('p', { className: 'nm-note' }, entry.text),
                   (entry.replies || []).map((reply, r) =>
                     h('p', { className: 'nm-reply', key: String(r) }, '→ ' + reply),
@@ -569,13 +590,18 @@ window.__ModuleLoader__.load({
                         className: 'nm-btn nm-ghost',
                         type: 'button',
                         disabled: saving,
-                        onClick: () => removeNote(i),
+                        onClick: () => removeNote(at),
                       },
                       '删掉',
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
+          h(MoreButton, {
+            hidden: hiddenIn('notes', notes),
+            expanded: showAll.notes === true,
+            onToggle: () => toggleAll('notes'),
+          }),
           editing && (mailTarget === 'page' || mailTarget === 'horizon')
             ? mailEditor(true)
             : h(
@@ -594,7 +620,7 @@ window.__ModuleLoader__.load({
           h('h2', { className: 'nm-h2' }, '决定账本', h('span', { className: 'nm-count' }, String(claims.length))),
           claims.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没落下决定。')
-            : claims.map((claim) =>
+            : sliceOf('claims', claims).map((claim) =>
                 h(
                   'div',
                   { className: 'nm-claimbox', key: claim.id },
@@ -606,6 +632,11 @@ window.__ModuleLoader__.load({
                   editing && mailTarget === 'claim:' + claim.id ? mailEditor(false) : null,
                 ),
               ),
+          h(MoreButton, {
+            hidden: hiddenIn('claims', claims),
+            expanded: showAll.claims === true,
+            onToggle: () => toggleAll('claims'),
+          }),
           totals && (totals.active > 0 || totals.superseded > 0)
             ? h(
                 'p',
@@ -620,9 +651,14 @@ window.__ModuleLoader__.load({
           h('h2', { className: 'nm-h2' }, '第一现场', h('span', { className: 'nm-count' }, String(scenes.length))),
           scenes.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没有现场。')
-            : scenes.map((scene, index) =>
+            : sliceOf('scenes', scenes).map((scene, index) =>
                 h(SceneRow, { key: scene.id || String(index), scene, expanded: expanded === scene.id, onToggle: () => setExpanded(expanded === scene.id ? '' : scene.id) }),
               ),
+          h(MoreButton, {
+            hidden: hiddenIn('scenes', scenes),
+            expanded: showAll.scenes === true,
+            onToggle: () => toggleAll('scenes'),
+          }),
         ),
         h(
           'section',
@@ -630,7 +666,7 @@ window.__ModuleLoader__.load({
           h('h2', { className: 'nm-h2' }, '本场手记', h('span', { className: 'nm-count' }, String(memories.length))),
           memories.length === 0
             ? h('p', { className: 'nm-line nm-dim' }, '这一场还没写出记忆。')
-            : memories.map((memory, index) =>
+            : sliceOf('memories', memories).map((memory, index) =>
                 h(
                   'div',
                   { className: 'nm-membox', key: memory.id || String(index) },
@@ -692,6 +728,11 @@ window.__ModuleLoader__.load({
                     : null,
                 ),
               ),
+          h(MoreButton, {
+            hidden: hiddenIn('memories', memories),
+            expanded: showAll.memories === true,
+            onToggle: () => toggleAll('memories'),
+          }),
         ),
         h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
       );
@@ -833,6 +874,12 @@ window.__ModuleLoader__.load({
       .nm-btn.nm-ghost:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
       .nm-saved{font-size:10.5px;margin-top:6px}
       .nm-mailat{color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
+      /* Long sessions run to hundreds of rows; the tail is the part she just wrote. */
+      .nm-more{align-self:flex-start;margin:6px 0 0;padding:0;background:none;border:none;cursor:pointer;
+        color:var(--nm-ink2);font:400 10px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em;
+        border-bottom:1px dotted var(--nm-rule)}
+      .nm-more:hover{color:var(--nm-hover);border-bottom-color:var(--nm-accent)}
+      .nm-more:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);outline-offset:2px}
       /* Her line, then the model's answers under it, the way the file reads. */
       .nm-noteblock{margin-bottom:10px}
       .nm-reply{margin:2px 0 0;padding-left:14px;color:var(--nm-ink2);

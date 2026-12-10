@@ -235,6 +235,34 @@ describe('client half', () => {
     expect(boxes[0]?.props.value).toBe('这条记反了')
   })
 
+  it('shows only the recent end of a long list, and says how many it is holding back', async () => {
+    const notes = Array.from({ length: 7 }, (_unused, i) => ({
+      index: i,
+      text: '第 ' + String(i + 1) + ' 条意见',
+      replies: [],
+    }))
+    const registrations = await loadClient([
+      {
+        phase: 'ok',
+        page,
+        nsId: 'ns-20261210-abcd',
+        scenes: [],
+        claims: [],
+        totals: { active: 0, superseded: 0 },
+        memories: [],
+      },
+      '',
+      notes,
+    ])
+    const tab = registrations.find((entry) => entry.slot === 'sidebar.right.pane.tab')
+    const text = textOf({ type: tab?.component as never, props: { params: { sessionId: 'session-1' } }, children: [] })
+    // The tail is what she just wrote; the four oldest rows stay behind the toggle.
+    expect(text).toContain('第 7 条意见')
+    expect(text).toContain('第 3 条意见')
+    expect(text).not.toContain('第 2 条意见')
+    expect(text).toContain('上面还有 2 条 · 展开')
+  })
+
   it('registers the panel icon, page and tab title seats', async () => {
     const registrations = await loadClient([])
     expect(registrations.map((entry) => entry.slot).sort()).toEqual([
