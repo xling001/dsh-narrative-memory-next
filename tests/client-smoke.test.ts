@@ -342,6 +342,53 @@ describe('client half', () => {
     expect(folded[0]?.props.id).toBe('nm-sec-now')
   })
 
+  it('renders the left panel with a workspace and its climate columns', async () => {
+    // Page hook order: state, selected, drafts, label, saving, notice
+    const registrations = await loadClient([
+      {
+        phase: 'ok',
+        items: [
+          {
+            slug: 'dshproject',
+            sessionCount: 3,
+            lastActiveAt: '2026-12-10T11:00:00.000Z',
+            pitfalls: '构建要跑两次才稳。',
+            rhythm: '',
+            tone: '',
+            userReferenceLabel: '她',
+            climateUpdatedAt: '2026-12-09T20:29:21.963Z',
+            climatePath: 'Projects/dshproject/climate-dshproject.md',
+          },
+        ],
+        message: '',
+      },
+      'dshproject',
+      { pitfalls: '构建要跑两次才稳。', rhythm: '', tone: '' },
+      '她',
+      false,
+      '',
+    ])
+    const page = registrations.find((entry) => entry.slot === 'main')
+    expect(page).toBeTruthy()
+    const text = textOf({ type: page?.component as never, props: {}, children: [] })
+    expect(text).toContain('工作区')
+    expect(text).toContain('dshproject')
+    expect(text).toContain('3 场会话')
+    // The selected workspace opens into its three handwritten columns.
+    expect(text).toContain('这里的坑')
+    expect(text).toContain('她的节奏')
+    expect(text).toContain('我的语气')
+    expect(text).toContain('写进气候文件')
+    // The columns are textareas, so their contents live in props, not children.
+    resetHooks()
+    const fields = findNodes(
+      { type: page?.component as never, props: {}, children: [] },
+      (node) => node.type === 'textarea',
+    )
+    expect(fields).toHaveLength(3)
+    expect(fields[0]?.props.value).toBe('构建要跑两次才稳。')
+  })
+
   it('registers the panel icon, page and tab title seats', async () => {
     const registrations = await loadClient([])
     expect(registrations.map((entry) => entry.slot).sort()).toEqual([

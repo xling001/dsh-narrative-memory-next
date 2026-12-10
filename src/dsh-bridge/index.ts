@@ -339,6 +339,72 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
           return null
         }
       },
+      // The left panel's单 entry point: every workspace, with its climate columns.
+      listWorkspaces: async () => {
+        const sessions = await sessionStore.listSessions()
+        const bySlug = new Map<string, { count: number; lastActiveAt: string }>()
+        for (const meta of sessions) {
+          const slug = meta.projectSlug
+          if (slug.length === 0 || slug === 'unknown' || slug === 'default-project') continue
+          const seen = bySlug.get(slug)
+          bySlug.set(slug, {
+            count: (seen?.count ?? 0) + 1,
+            lastActiveAt:
+              seen === undefined || meta.updatedAt > seen.lastActiveAt ? meta.updatedAt : seen.lastActiveAt,
+          })
+        }
+        for (const slug of await climateStore.listProjects()) {
+          if (!bySlug.has(slug)) bySlug.set(slug, { count: 0, lastActiveAt: '' })
+        }
+        const workspaces = await Promise.all(
+          [...bySlug.entries()].map(async ([slug, stat]) => {
+            const climate = await climateStore.readClimateOrNull(slug).catch(() => null)
+            return {
+              slug,
+              sessionCount: stat.count,
+              lastActiveAt: stat.lastActiveAt,
+              pitfalls: climate?.sections.pitfalls ?? '',
+              rhythm: climate?.sections.rhythm ?? '',
+              tone: climate?.sections.tone ?? '',
+              userReferenceLabel: climate?.userReferenceLabel ?? '她',
+              climateUpdatedAt: climate?.updatedAt ?? '',
+              climatePath: `Projects/${slug}/climate-${slug}.md`,
+            }
+          }),
+        )
+        return workspaces.sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+      },
+      // The one document a human owns outright. Written with the model out of the
+      // loop, and journalled so a change of pen stays visible later.
+      saveWorkspaceClimate: async (slug, patch) => {
+        const safe = slug.trim()
+        if (safe.length === 0) return null
+        const before = await climateStore.readClimateOrNull(safe)
+        const saved = await climateStore.updateClimate(safe, patch)
+        const assemble = (sections: { pitfalls: string; rhythm: string; tone: string }): string =>
+          [sections.pitfalls, sections.rhythm, sections.tone].join('\n')
+        await globalStore
+          .appendJournal({
+            target: 'climate',
+            targetSlug: saved.projectSlug,
+            actor: 'human',
+            previousText: assemble(before?.sections ?? { pitfalls: '', rhythm: '', tone: '' }),
+            nextText: assemble(saved.sections),
+            reason: '人在全局面板里手写工作区气候',
+          })
+          .catch(() => undefined)
+        return {
+          slug: saved.projectSlug,
+          sessionCount: 0,
+          lastActiveAt: '',
+          pitfalls: saved.sections.pitfalls,
+          rhythm: saved.sections.rhythm,
+          tone: saved.sections.tone,
+          userReferenceLabel: saved.userReferenceLabel,
+          climateUpdatedAt: saved.updatedAt,
+          climatePath: `Projects/${saved.projectSlug}/climate-${saved.projectSlug}.md`,
+        }
+      },
       // Her own verdict on one entry: status + reason only, never the body.
       setMemoryVerdict: async (nsId, input) => {
         if (!isCanonicalNsSessionId(nsId)) return null

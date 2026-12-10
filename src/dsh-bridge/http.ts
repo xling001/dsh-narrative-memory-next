@@ -58,6 +58,24 @@ export interface PanelClimate {
   readonly updatedAt: string
 }
 
+/**
+ * One workspace as the left panel lists it. The climate columns belong to the
+ * workspace, so this is where a human edits them — one session cannot own them.
+ */
+export interface PanelWorkspace {
+  readonly slug: string
+  readonly sessionCount: number
+  readonly lastActiveAt: string
+  /** Empty string when nobody has written that column yet. */
+  readonly pitfalls: string
+  readonly rhythm: string
+  readonly tone: string
+  readonly userReferenceLabel: string
+  readonly climateUpdatedAt: string
+  /** The climate file's path, relative to the vault root, so she can open it. */
+  readonly climatePath: string
+}
+
 /** One hand-written memory this session produced, as the panel reads it. */
 export interface PanelMemory {
   readonly id: string
@@ -101,6 +119,16 @@ export interface NarrativeHttpDeps {
   readonly removeNote?: (nsId: string, index: number) => Promise<boolean>
   /** This session's workspace climate, read-only. Null when the session has none. */
   readonly readClimate?: (nsId: string) => Promise<PanelClimate | null>
+  /** Every workspace with a climate sheet, for the left panel. */
+  readonly listWorkspaces?: () => Promise<PanelWorkspace[]>
+  /**
+   * Her own edit of a workspace's climate. Only a human writes this file — the
+   * model has no path to it by design.
+   */
+  readonly saveWorkspaceClimate?: (
+    slug: string,
+    patch: { pitfalls?: string; rhythm?: string; tone?: string },
+  ) => Promise<PanelWorkspace | null>
   /**
    * Her own verdict on one entry. Marking needs a reason because a status change
    * without one is just a missing memory; restoring drops the reason with it.
@@ -178,9 +206,54 @@ export function createNarrativeApiHandler(
       route !== '/memories' &&
       route !== '/notes' &&
       route !== '/notes/remove' &&
-      route !== '/memory-verdict'
+      route !== '/memory-verdict' &&
+      route !== '/workspaces' &&
+      route !== '/workspace-climate'
     ) {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
+      return
+    }
+
+    // The workspace climate is the one document a human owns outright, so saving it
+    // is a POST with no hostId: it belongs to no session.
+    if (route === '/workspace-climate') {
+      if ((req.method ?? 'GET') !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const slug = typeof body?.slug === 'string' ? body.slug.trim() : ''
+      if (slug.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'MISSING_SLUG' })
+        return
+      }
+      if (deps.saveWorkspaceClimate === undefined) {
+        sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+        return
+      }
+      const patch: { pitfalls?: string; rhythm?: string; tone?: string } = {}
+      for (const key of ['pitfalls', 'rhythm', 'tone'] as const) {
+        const value = body?.[key]
+        if (typeof value === 'string') patch[key] = value
+      }
+      if (Object.keys(patch).length === 0) {
+        sendJson(res, 400, { ok: false, error: 'NOTHING_TO_SAVE' })
+        return
+      }
+      try {
+        const saved = await deps.saveWorkspaceClimate(slug, patch)
+        if (saved === null) {
+          sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: slug })
+          return
+        }
+        sendJson(res, 200, { ok: true, value: { workspace: saved } })
+      } catch (error) {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'INTERNAL',
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
       return
     }
 
@@ -265,6 +338,24 @@ export function createNarrativeApiHandler(
 
     if ((req.method ?? 'GET') !== 'GET') {
       sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
+      return
+    }
+
+    // Workspaces are not a session, so this route needs no hostId.
+    if (route === '/workspaces') {
+      if (deps.listWorkspaces === undefined) {
+        sendJson(res, 200, { ok: true, value: { workspaces: [] } })
+        return
+      }
+      try {
+        sendJson(res, 200, { ok: true, value: { workspaces: await deps.listWorkspaces() } })
+      } catch (error) {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'INTERNAL',
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
       return
     }
 

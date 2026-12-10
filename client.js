@@ -48,6 +48,71 @@ window.__ModuleLoader__.load({
     }
 
     function Page() {
+      const [state, setState] = React.useState({ phase: 'loading', items: [], message: '' });
+      const [selected, setSelected] = React.useState('');
+      const [drafts, setDrafts] = React.useState({ pitfalls: '', rhythm: '', tone: '' });
+      const [label, setLabel] = React.useState('她');
+      const [saving, setSaving] = React.useState(false);
+      const [notice, setNotice] = React.useState('');
+
+      const load = () => {
+        callApi('/workspaces')
+          .then((value) => setState({ phase: 'ok', items: (value && value.workspaces) || [], message: '' }))
+          .catch((error) =>
+            setState({ phase: 'error', items: [], message: String((error && error.message) || error) }),
+          );
+      };
+
+      React.useEffect(() => {
+        load();
+        return undefined;
+      }, []);
+
+      const pick = (workspace) => {
+        setSelected(workspace.slug);
+        setDrafts({ pitfalls: workspace.pitfalls, rhythm: workspace.rhythm, tone: workspace.tone });
+        setLabel(workspace.userReferenceLabel || '她');
+        setNotice('');
+      };
+
+      const save = () => {
+        setSaving(true);
+        setNotice('');
+        postJson('/workspace-climate', {
+          slug: selected,
+          pitfalls: drafts.pitfalls,
+          rhythm: drafts.rhythm,
+          tone: drafts.tone,
+        })
+          .then((value) => {
+            const saved = (value && value.workspace) || null;
+            if (saved !== null) {
+              setState((current) => ({
+                ...current,
+                items: current.items.map((item) => (item.slug === saved.slug ? { ...item, ...saved } : item)),
+              }));
+            }
+            setNotice('已写进气候文件，下一场会话生效');
+          })
+          .catch((error) => setNotice('没写成：' + String((error && error.message) || error)))
+          .finally(() => setSaving(false));
+      };
+
+      const current = state.items.filter((item) => item.slug === selected)[0];
+      const field = (key, heading) =>
+        h(
+          'div',
+          { className: 'nm-field', key: key },
+          h('span', { className: 'nm-fieldlabel' }, heading),
+          h('textarea', {
+            className: 'nm-textarea',
+            rows: 2,
+            value: drafts[key],
+            placeholder: heading + '……',
+            onChange: (event) => setDrafts((prev) => ({ ...prev, [key]: event.target.value })),
+          }),
+        );
+
       return h(
         'div',
         { className: 'nm-page' },
@@ -56,28 +121,81 @@ window.__ModuleLoader__.load({
           { className: 'nm-head' },
           h('span', { className: 'nm-mark' }),
           h('h1', { className: 'nm-title' }, '叙事记忆'),
-          h('span', { className: 'nm-chip' }, '探针 · 占位数据'),
+          h('span', { className: 'nm-chip' }, '全局面板'),
         ),
         h(
           'section',
           { className: 'nm-card' },
-          h('h2', { className: 'nm-h2' }, '此刻在场', h('em', { className: 'nm-en' }, 'now')),
-          h(Row, { label: '主线', value: '把前端从零起一根探针，先让左边亮起来。' }),
-          h(Row, { label: '分岔', value: '右栏页签的类型注册参数还没核实。' }),
-          h(Row, { label: '搁置', value: '批注落盘的锚点格式。' }),
+          h('h2', { className: 'nm-h2' }, '工作区', h('em', { className: 'nm-en' }, 'workspaces')),
+          state.phase === 'loading'
+            ? h('p', { className: 'nm-line nm-dim' }, '正在读库……')
+            : state.phase === 'error'
+              ? h('p', { className: 'nm-line' }, '读不到库：' + state.message)
+              : state.items.length === 0
+                ? h('p', { className: 'nm-line nm-dim' }, '这个库里还没有工作区。')
+                : state.items.map((workspace) =>
+                    h(
+                      'button',
+                      {
+                        key: workspace.slug,
+                        className: workspace.slug === selected ? 'nm-wsrow nm-wson' : 'nm-wsrow',
+                        type: 'button',
+                        onClick: () => pick(workspace),
+                      },
+                      h('span', { className: 'nm-wsname' }, workspace.slug),
+                      h(
+                        'span',
+                        { className: 'nm-wsmeta' },
+                        workspace.sessionCount + ' 场会话',
+                        ' · ',
+                        workspace.pitfalls || workspace.rhythm || workspace.tone
+                          ? '气候写过'
+                          : '气候还空着',
+                      ),
+                    ),
+                  ),
         ),
-        h(
-          'section',
-          { className: 'nm-card' },
-          h('h2', { className: 'nm-h2' }, '决定账本', h('em', { className: 'nm-en' }, 'decisions')),
-          h('p', { className: 'nm-line' }, '先行做会话侧栏；全局面板后补。'),
-          h('p', { className: 'nm-line nm-struck' }, '原计划先做全局面板四页签 —— 已推翻，理由：重心在本场。'),
-        ),
+        current === undefined
+          ? h(
+              'p',
+              { className: 'nm-line nm-dim' },
+              '点一个工作区，写它的气候：在这个工作区里，事情一向如何、相处一向如何。',
+            )
+          : h(
+              'section',
+              { className: 'nm-card' },
+              h(
+                'h2',
+                { className: 'nm-h2' },
+                '工作区气候 · ' + current.slug,
+                h('em', { className: 'nm-en' }, 'climate'),
+              ),
+              h(
+                'p',
+                { className: 'nm-line nm-dim nm-climatehelp' },
+                '这三栏只由人来写，模型不自动写；写完之后下一场会话就会带着它。',
+              ),
+              field('pitfalls', '这里的坑'),
+              field('rhythm', label + '的节奏'),
+              field('tone', '我的语气'),
+              h(
+                'div',
+                { className: 'nm-boxrow' },
+                h('button', { className: 'nm-btn', type: 'button', disabled: saving, onClick: save }, saving ? '写入中…' : '写进气候文件'),
+                h(
+                  'button',
+                  { className: 'nm-btn nm-ghost', type: 'button', onClick: load },
+                  '重读',
+                ),
+              ),
+              notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
+              h('p', { className: 'nm-line nm-dim nm-wspath' }, current.climatePath),
+            ),
         h(
           'footer',
           { className: 'nm-foot' },
-          h('span', null, '这一页还没接数据。'),
-          h('span', { className: 'nm-meta' }, 'probe-1'),
+          h('span', null, state.phase === 'ok' ? state.items.length + ' 个工作区' : ''),
+          h('span', { className: 'nm-meta' }, '全局面板 · 第一版'),
         ),
       );
     }
@@ -1025,6 +1143,21 @@ window.__ModuleLoader__.load({
         margin-top:18px;padding-top:12px;border-top:1px solid var(--nm-line);
         color:var(--nm-ink2);font:400 11px/1.6 ui-monospace,Consolas,monospace}
       .nm-meta{color:var(--nm-accent);letter-spacing:.08em}
+      /* Left panel: workspaces and the climate she writes by hand. */
+      .nm-wsrow{display:flex;align-items:baseline;gap:10px;width:100%;max-width:720px;
+        padding:7px 10px;margin:2px 0;border:none;border-radius:6px;background:transparent;
+        cursor:pointer;color:inherit;text-align:left;font:inherit}
+      .nm-wsrow:hover{background:var(--nm-accent-soft)}
+      .nm-wsrow.nm-wson{background:var(--nm-accent-soft);box-shadow:inset 2px 0 0 var(--nm-accent)}
+      .nm-wsname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+        font:400 13px/1.7 "Songti SC","Source Han Serif SC",serif}
+      .nm-wsmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 10px/1.6 ui-monospace,Consolas,monospace;
+        letter-spacing:.04em}
+      .nm-field{margin:0 0 10px}
+      .nm-fieldlabel{display:block;margin-bottom:4px;color:var(--nm-ink2);
+        font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.06em}
+      .nm-climatehelp{font-size:11px;margin-bottom:12px}
+      .nm-wspath{font-size:10px;margin-top:10px}
       .nm-tab{--nm-ink:var(--dsw-alias-label-primary);--nm-ink2:var(--dsw-alias-label-secondary);
         --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
         --nm-accent:#A79BC7;

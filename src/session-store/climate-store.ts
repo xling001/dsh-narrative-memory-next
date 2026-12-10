@@ -5,7 +5,7 @@
  * partial overwrites.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { writeFileAtomic } from '../fs-atomic.js'
 import { detectSealedLeak } from '../linguistics/lint.js'
 import { toSafeProjectSlug } from '../paths.js'
@@ -93,6 +93,30 @@ export class ProjectClimateStore {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
       throw error
     }
+  }
+
+  /**
+   * Workspaces that already have a climate file on disk. Read from the folder rather
+   * than from session metadata, so a workspace stays listed after its sessions go.
+   */
+  async listProjects(): Promise<string[]> {
+    let entries: string[]
+    try {
+      entries = await readdir(this.paths.projectsRoot())
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+    const found: string[] = []
+    for (const slug of entries.sort()) {
+      try {
+        await readFile(this.paths.projectClimateFile(slug), 'utf8')
+        found.push(slug)
+      } catch {
+        /* no climate sheet in that folder */
+      }
+    }
+    return found
   }
 
   /** Read and parse a project's climate file, returning `null` if it does not exist yet. */

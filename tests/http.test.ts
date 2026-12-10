@@ -292,6 +292,68 @@ describe('panel api', () => {
     })
   })
 
+  it('lists workspaces without a hostId, and saves a climate over POST', async () => {
+    const withoutDeps = await call(
+      createNarrativeApiHandler(deps({})),
+      `${NARRATIVE_API_PREFIX}/workspaces`,
+    )
+    expect(withoutDeps.status).toBe(200)
+    expect(withoutDeps.body).toMatchObject({ ok: true, value: { workspaces: [] } })
+
+    const saved: { slug: string; patch: Record<string, string> }[] = []
+    const handler = createNarrativeApiHandler({
+      ...deps({}),
+      listWorkspaces: () =>
+        Promise.resolve([
+          {
+            slug: 'dshproject',
+            sessionCount: 2,
+            lastActiveAt: '2026-12-10T11:00:00.000Z',
+            pitfalls: '',
+            rhythm: '',
+            tone: '',
+            userReferenceLabel: '她',
+            climateUpdatedAt: '2026-12-09T20:29:21.963Z',
+            climatePath: 'Projects/dshproject/climate-dshproject.md',
+          },
+        ]),
+      saveWorkspaceClimate: (slug, patch) => {
+        saved.push({ slug, patch: patch as Record<string, string> })
+        return Promise.resolve({
+          slug,
+          sessionCount: 0,
+          lastActiveAt: '',
+          pitfalls: patch.pitfalls ?? '',
+          rhythm: patch.rhythm ?? '',
+          tone: patch.tone ?? '',
+          userReferenceLabel: '她',
+          climateUpdatedAt: '2026-12-11T00:00:00.000Z',
+          climatePath: `Projects/${slug}/climate-${slug}.md`,
+        })
+      },
+    })
+    const listed = await call(handler, `${NARRATIVE_API_PREFIX}/workspaces`)
+    expect((listed.body as { value: { workspaces: { slug: string }[] } }).value.workspaces[0]?.slug).toBe(
+      'dshproject',
+    )
+
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/workspace-climate`, {
+      slug: 'dshproject',
+      tone: '直说，别绕。',
+    })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({ ok: true, value: { workspace: { tone: '直说，别绕。' } } })
+    expect(saved).toEqual([{ slug: 'dshproject', patch: { tone: '直说，别绕。' } }])
+
+    const noSlug = await callPost(handler, `${NARRATIVE_API_PREFIX}/workspace-climate`, { tone: 'x' })
+    expect(noSlug.status).toBe(400)
+    expect(noSlug.body).toMatchObject({ ok: false, error: 'MISSING_SLUG' })
+
+    const nothing = await callPost(handler, `${NARRATIVE_API_PREFIX}/workspace-climate`, { slug: 'x' })
+    expect(nothing.status).toBe(400)
+    expect(nothing.body).toMatchObject({ ok: false, error: 'NOTHING_TO_SAVE' })
+  })
+
   it('takes her verdict on one entry, and refuses a verdict without a reason', async () => {
     const seen: { id: string; voided: boolean; reason?: string }[] = []
     const handler = createNarrativeApiHandler({
