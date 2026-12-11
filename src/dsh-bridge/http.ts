@@ -1,10 +1,10 @@
 /**
- * Read-only HTTP face for the panel.
+ * HTTP face for the panel.
  *
- * The panel never reads vault files itself: it asks this host-side route, which
- * wraps the same store readers the agent tools use. One route for now —
- * `GET /session-page?hostId=…` — because the first panel slice is read-only and
- * the session page is all it shows.
+ * The panel never reads or writes vault files itself: it asks this host-side route,
+ * which wraps the same store methods the agent tools use. Most routes only read; the
+ * few that write are each the human's own act — a note of hers, a verdict, a climate
+ * column, a pin. The model has no route here.
  *
  * Envelope is the reading-companion convention: `{ ok: true, value }` or
  * `{ ok: false, error, message }`, so the client can branch on one field.
@@ -12,6 +12,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { ClaimRecord, GlobalMemoryRecord } from '../global-store/types.js'
+import { MAX_PINNED_ITEMS } from '../injector/index.js'
 import type { NoteEntry } from '../session-store/notes.js'
 import type { SceneRecord, SessionPageData } from '../session-store/types.js'
 
@@ -164,6 +165,16 @@ export interface NarrativeHttpDeps {
     voided: boolean
     reason?: string
   }) => Promise<ClaimRecord | null>
+  /**
+   * Pin or unpin a memory. Pinned memories are what every later session is handed at
+   * the start, so this is the one lever here that reaches beyond the moment. The count
+   * comes back with it because only the most recently touched few are injected — the
+   * panel must be able to say that instead of implying every pin travels.
+   */
+  readonly setMemoryPin?: (input: {
+    id: string
+    pinned: boolean
+  }) => Promise<{ memory: GlobalMemoryRecord; pinnedCount: number } | null>
 }
 
 function toPanelMemory(record: GlobalMemoryRecord): PanelMemory {
@@ -263,6 +274,7 @@ export function createNarrativeApiHandler(
       route !== '/notes/remove' &&
       route !== '/memory-verdict' &&
       route !== '/claim-verdict' &&
+      route !== '/memory-pin' &&
       route !== '/vault' &&
       route !== '/workspaces' &&
       route !== '/workspace-climate'
@@ -294,7 +306,10 @@ export function createNarrativeApiHandler(
           recordedAt: claim.recordedAt,
         }),
       )
-      sendJson(res, 200, { ok: true, value: { memories, claims: ledger } })
+      sendJson(res, 200, {
+        ok: true,
+        value: { memories, claims: ledger, pinnedLimit: MAX_PINNED_ITEMS },
+      })
       return
     }
 
@@ -385,9 +400,50 @@ export function createNarrativeApiHandler(
       return
     }
 
-    // The panel writes in exactly three places: one note of hers in the working
-    // record, deleting one she no longer wants, and her verdict on an entry
-    // (status + reason only). Everything else stays read-only.
+    // Pinning changes what every later session is handed, so it takes no hostId: it
+    // is not a property of this conversation.
+    if (route === '/memory-pin') {
+      if ((req.method ?? 'GET') !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
+        return
+      }
+      if (deps.setMemoryPin === undefined) {
+        sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const id = typeof body?.id === 'string' ? body.id.trim() : ''
+      if (id.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'MISSING_ID' })
+        return
+      }
+      try {
+        const saved = await deps.setMemoryPin({ id, pinned: body?.pinned === true })
+        if (saved === null) {
+          sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: id })
+          return
+        }
+        sendJson(res, 200, {
+          ok: true,
+          value: {
+            memory: toPanelMemory(saved.memory),
+            pinnedCount: saved.pinnedCount,
+            pinnedLimit: MAX_PINNED_ITEMS,
+          },
+        })
+      } catch (error) {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'INTERNAL',
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+      return
+    }
+
+    // The panel writes in exactly four places: one note of hers in the working record,
+    // deleting one she no longer wants, her verdict on an entry (status + reason only),
+    // and a pin. Everything else stays read-only.
     if (route === '/notes' || route === '/notes/remove' || route === '/memory-verdict') {
       if ((req.method ?? 'GET') !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })

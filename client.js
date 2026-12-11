@@ -57,7 +57,13 @@ window.__ModuleLoader__.load({
       // Two panes: the workspaces whose climate she writes, and the whole vault read
       // from above. The second one loads only when she asks for it.
       const [pane, setPane] = React.useState('workspaces');
-      const [vault, setVault] = React.useState({ phase: 'idle', memories: [], claims: [], message: '' });
+      const [vault, setVault] = React.useState({
+        phase: 'idle',
+        memories: [],
+        claims: [],
+        pinnedLimit: 3,
+        message: '',
+      });
       const [query, setQuery] = React.useState('');
       const [openRow, setOpenRow] = React.useState('');
       const [all, setAll] = React.useState(false);
@@ -78,6 +84,7 @@ window.__ModuleLoader__.load({
               phase: 'ok',
               memories: (value && value.memories) || [],
               claims: (value && value.claims) || [],
+              pinnedLimit: Number(value && value.pinnedLimit) || 3,
               message: '',
             }),
           )
@@ -131,6 +138,25 @@ window.__ModuleLoader__.load({
           .finally(() => setSaving(false));
       };
 
+      // The same pin act as the session tab, but answered from here so the whole list
+      // stays the truth about what the opening snapshot will carry.
+      const pinVault = (memory, pinned) => {
+        setSaving(true);
+        setNotice('');
+        postJson('/memory-pin', { id: memory.id, pinned: pinned })
+          .then((value) => {
+            setVault((current) => ({
+              ...current,
+              memories: current.memories.map((row) =>
+                row.id === memory.id ? { ...row, pinned: pinned } : row,
+              ),
+            }));
+            setNotice(pinNotice(pinned, value));
+          })
+          .catch((error) => setNotice('没改成：' + String((error && error.message) || error)))
+          .finally(() => setSaving(false));
+      };
+
       const current = state.items.filter((item) => item.slug === selected)[0];
       const field = (key, heading) =>
         h(
@@ -160,20 +186,42 @@ window.__ModuleLoader__.load({
           needle.length === 0 ||
           matches(claim.statement || '', claim.entity || '', claim.attribute || ''),
       );
+      // Counted the way the host counts: only active, non-cold, non-digested entries
+      // actually reach the opening snapshot.
+      const pinnedNow = vault.memories.filter((memory) => memory.pinned && memory.status === 'active');
+      const pinLimit = vault.pinnedLimit || 3;
 
-      const vaultRow = (key, name, meta, text, voided) =>
+      const vaultRow = (key, name, meta, text, voided, pin) =>
         h(
           'div',
           { className: 'nm-vbox', key: key },
           h(
-            'button',
-            {
-              className: 'nm-vrow',
-              type: 'button',
-              onClick: () => setOpenRow(openRow === key ? '' : key),
-              'aria-expanded': openRow === key,
-            },
-            h('span', { className: voided ? 'nm-vname nm-struck' : 'nm-vname' }, name),
+            'div',
+            { className: 'nm-vrow' },
+            h(
+              'button',
+              {
+                className: voided ? 'nm-vname nm-vnamebtn nm-struck' : 'nm-vname nm-vnamebtn',
+                type: 'button',
+                onClick: () => setOpenRow(openRow === key ? '' : key),
+                'aria-expanded': openRow === key,
+              },
+              name,
+            ),
+            pin === undefined || pin === null
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'nm-leave',
+                    type: 'button',
+                    onClick: () => pinVault(pin, pin.pinned !== true),
+                    title: pin.pinned
+                      ? '取消置顶：开场快照不再带它'
+                      : '置顶：放进之后每一场开场的快照',
+                  },
+                  pin.pinned ? '已置顶' : '置顶',
+                ),
             h('span', { className: 'nm-vmeta' }, meta),
           ),
           openRow === key
@@ -213,6 +261,23 @@ window.__ModuleLoader__.load({
           placeholder: '搜标题、正文、判断……',
           onChange: (event) => setQuery(event.target.value),
         }),
+        pinnedNow.length > 0
+          ? h(
+              'p',
+              { className: 'nm-line nm-dim nm-pinhelp' },
+              pinnedNow.length > pinLimit
+                ? '置顶 ' +
+                  String(pinnedNow.length) +
+                  ' 条 · 开场只带最近改过的 ' +
+                  String(pinLimit) +
+                  ' 条'
+                : '置顶 ' +
+                  String(pinnedNow.length) +
+                  ' / ' +
+                  String(pinLimit) +
+                  ' · 下一场开场就带这几条',
+            )
+          : null,
         vault.phase === 'loading'
           ? h('p', { className: 'nm-line nm-dim' }, '正在读库……')
           : vault.phase === 'error'
@@ -244,6 +309,7 @@ window.__ModuleLoader__.load({
                           .join(' · '),
                         memory.body,
                         memory.status === 'superseded',
+                        memory,
                       ),
                     ),
                 vaultHead('判断', hitClaims.length),
@@ -284,6 +350,7 @@ window.__ModuleLoader__.load({
               h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: loadVault }, '重读'),
             )
           : null,
+        notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
       );
 
       const footLeft =
@@ -452,8 +519,19 @@ window.__ModuleLoader__.load({
         body: JSON.stringify(body),
       }).then(unwrap);
     }
-    function sessionIdFromProps(props) {
-      const candidates = [
+    // A pin is a promise about the next session, so the answer never pretends every
+    // pinned entry travels: the opening snapshot takes the most recently touched few.
+    function pinNotice(pinned, value) {
+      if (pinned !== true) return '已取消置顶';
+      const count = Number(value && value.pinnedCount) || 0;
+      const limit = Number(value && value.pinnedLimit) || 0;
+      if (limit > 0 && count > limit) {
+        return '已置顶 · 现在有 ' + String(count) + ' 条，开场只带最近改过的 ' + String(limit) + ' 条';
+      }
+      return '已置顶 · 下一场开场会带它';
+    }
+
+    function sessionIdFromProps(props) {      const candidates = [
         props && props.scope ? props.scope.sessionId : undefined,
         props && props.params ? props.params.sessionId : undefined,
         props && props.tab && props.tab.params ? props.tab.params.sessionId : undefined,
@@ -638,6 +716,18 @@ window.__ModuleLoader__.load({
             'button',
             { className: 'nm-leave', type: 'button', onClick: props.onPoint, title: '指着这一条给模型留话' },
             '留给它',
+          ),
+          h(
+            'button',
+            {
+              className: 'nm-leave',
+              type: 'button',
+              onClick: props.onPin,
+              title: memory.pinned
+                ? '取消置顶：开场快照不再带它'
+                : '置顶：放进之后每一场开场的快照（最多几条，会告诉你）',
+            },
+            memory.pinned ? '已置顶' : '置顶',
           ),
           h(
             'button',
@@ -925,8 +1015,21 @@ window.__ModuleLoader__.load({
           .finally(() => setSaving(false));
       };
 
-      const openMailAt = (target) => {
-        setMailTarget(target);
+      // Pinning is not a per-session act: it decides what every later session is handed
+      // at the start. The host answers with the real count for exactly that reason.
+      const pinMemory = (memory, pinned) => {
+        setSaving(true);
+        setNotice('');
+        postJson('/memory-pin', { id: memory.id, pinned: pinned })
+          .then((value) => {
+            patchRow('memories', memory.id, { pinned: pinned });
+            setNotice(pinNotice(pinned, value));
+          })
+          .catch((error) => setNotice('没改成：' + String((error && error.message) || error)))
+          .finally(() => setSaving(false));
+      };
+
+      const openMailAt = (target) => {        setMailTarget(target);
         setDraft('');
         setEditing(true);
         setVoiding('');
@@ -1241,6 +1344,7 @@ window.__ModuleLoader__.load({
                     expanded: expanded === memory.id,
                     onToggle: () => setExpanded(expanded === memory.id ? '' : memory.id),
                     onPoint: () => openMailAt('memory:' + memory.id),
+                    onPin: () => pinMemory(memory, memory.pinned !== true),
                     onVerdict: () => {
                       setNotice('');
                       if (memory.status === 'superseded') {
@@ -1451,12 +1555,14 @@ window.__ModuleLoader__.load({
       .nm-vbox{border-top:1px dotted var(--nm-rule)}
       .nm-vbox:first-of-type{border-top:none}
       .nm-vrow{display:flex;align-items:baseline;gap:10px;width:100%;padding:6px 0;background:none;
-        border:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
+        border:none;color:inherit;text-align:left;font:inherit}
+      .nm-vnamebtn{flex:1;min-width:0;padding:0;border:none;background:none;color:inherit;
+        text-align:left;cursor:pointer;font:inherit}
       .nm-vrow:hover .nm-vname{color:var(--nm-hover)}
-      .nm-vname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-        font:400 13px/1.9 "Songti SC","Source Han Serif SC",serif}
+      .nm-vname{flex:1;min-width:0;font:400 13px/1.9 "Songti SC","Source Han Serif SC",serif}
       .nm-vmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;
         letter-spacing:.04em}
+      .nm-pinhelp{font-size:11px;margin:-6px 0 12px}
       .nm-tab{--nm-ink:var(--dsw-alias-label-primary);--nm-ink2:var(--dsw-alias-label-secondary);
         --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
         --nm-accent:#A79BC7;

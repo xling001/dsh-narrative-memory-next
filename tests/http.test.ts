@@ -527,6 +527,51 @@ describe('panel api', () => {
     expect(missing.body).toMatchObject({ ok: false, error: 'READ_UNAVAILABLE' })
   })
 
+  it('pins a memory for the opening snapshot, and says how many actually travel', async () => {
+    const seen: { id: string; pinned: boolean }[] = []
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      setMemoryPin: (input) => {
+        seen.push(input)
+        if (input.id === 'ghost') return Promise.resolve(null)
+        return Promise.resolve({
+          memory: { ...otherSessionNote, pinned: input.pinned },
+          pinnedCount: 4,
+        })
+      },
+    })
+
+    const missing = await callPost(handler, `${NARRATIVE_API_PREFIX}/memory-pin`, { pinned: true })
+    expect(missing.status).toBe(400)
+    expect(missing.body).toMatchObject({ ok: false, error: 'MISSING_ID' })
+
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/memory-pin`, {
+      id: 'note-2',
+      pinned: true,
+    })
+    expect(ok.status).toBe(200)
+    // The limit rides along: four pins exist, so the panel must be able to say that
+    // the snapshot only carries three.
+    expect(ok.body).toMatchObject({
+      ok: true,
+      value: { memory: { id: 'note-2', pinned: true }, pinnedCount: 4, pinnedLimit: 3 },
+    })
+    expect(seen).toEqual([{ id: 'note-2', pinned: true }])
+
+    const ghost = await callPost(handler, `${NARRATIVE_API_PREFIX}/memory-pin`, {
+      id: 'ghost',
+      pinned: false,
+    })
+    expect(ghost.status).toBe(404)
+
+    const unwired = await callPost(
+      createNarrativeApiHandler(deps({})),
+      `${NARRATIVE_API_PREFIX}/memory-pin`,
+      { id: 'note-2', pinned: true },
+    )
+    expect(unwired.status).toBe(503)
+  })
+
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)

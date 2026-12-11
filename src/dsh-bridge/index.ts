@@ -448,6 +448,15 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
           ).find((claim) => claim.id === input.id)
         return record ?? null
       },
+      // 置顶 decides what every later session is handed at the start. The count comes
+      // back with the record because the opening snapshot only takes the most recently
+      // touched few: saying "pinned" without that number would be a half-truth.
+      setMemoryPin: async (input) => {
+        const memory = await globalStore.setMemoryPinned(input.id, input.pinned)
+        if (memory === null) return null
+        const pinnedNow = await globalStore.listPinnedMemories(Number.MAX_SAFE_INTEGER)
+        return { memory, pinnedCount: pinnedNow.length }
+      },
       // Renames never reach the vault, so the panel asks the host for the title it
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {

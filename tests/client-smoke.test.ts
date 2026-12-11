@@ -402,6 +402,8 @@ describe('client half', () => {
     expect(text).not.toContain('紫罗兰明天再调')
     expect(text).toContain('构建日志只看本场')
     expect(text).toContain('project:dshproject')
+    // Every memory row can be pinned from here; a claim row cannot.
+    expect(text).toContain('置顶')
     resetHooks()
     const search = findNodes(tree, (node) => node.props.type === 'search')
     expect(search).toHaveLength(1)
