@@ -1,80 +1,120 @@
-# v2.2 前端进度 · 交接给下一个会话
+# v2.2 前端 · 移交包
 
-> 写于 2026-12-10。当前分支 `frontend/v2.2-probe`，后端内核未改（等于 `maintenance/backend-20261210 @23f1342`）。
-> 这份文档只讲**界面这一层**：做了什么、怎么跑、踩过什么坑、还剩什么。后端口径仍以 `docs/ARCHITECTURE.md`、`docs/ROADMAP.md` 为准。
+> 更新于 2026-12-12。分支 `frontend/v2.2-probe`，HEAD `083f141`。后端内核未改（= `maintenance/backend-20261210`）。
+> 这份只讲**界面这一层**：现在到哪了、在 DSH 上做前端要知道什么、还剩什么。后端口径以 `docs/ARCHITECTURE.md`、`docs/ROADMAP.md` 为准。
 
-## 一、现在能用的东西
+## 一、现在到哪了（先读这段）
 
-一个客户端半（`client.js`，纯 JS 无构建）+ 一组宿主路由。绝大多数只读；写只有三处：工作记录里的一条意见、一条记忆或判断的作废、工作区气候。界面上有三处入口：
+一个客户端半（`client.js`，纯 JS 无构建）+ 一组宿主路由。**左栏 4 个页、右栏 1 个页签、3 个入口**，日常那条链已经闭环：
+
+> 读本场记忆 → 在工作记录里留意见 → 模型读文件、在里面写 `→` 回执 → 全库随时能扫、能作废、能置顶 → 人的三份文本（工作区气候 / 视界 / 我们）各有写入口
+
+`npm run check`：**119 条全绿**（typecheck + lint-guard + vitest，13 个文件）。
+
+### 下一步（按建议顺序，只剩三件）
+
+| 项 | 后端 | 规模 | 动手前必须知道的 |
+|---|---|---|---|
+| **全局叙事风格设置页**（写作底线 / 对照例 / 称谓） | `readNarrativeStyle`、`writeNarrativeStyle` 都齐 | 小 | `readNarrativeStyle` 在**任何**异常下都回退 `DEFAULT_NARRATIVE_STYLE`——文件不存在如此，JSON 坏了也如此。照着回退值保存就会用近似默认稿覆盖她自己的写作底线。**先让接口分清「没有文件」和「文件坏了」，坏的时候只读不写。** |
+| **会话列表**（点工作区能翻它每一场） | `listSessions({projectSlug})` 齐 | 小-中 | 点开一场要做什么得先定。省事的做法：`GET /session-page?hostId=<nsId>` 也直接读得出来（`resolveNsId(...) ?? hostId`，`http.ts:613`），不用新路由。但要先问：DSH 自己侧栏就能翻会话，这一层的价值只有「不开那一场也能看它留下的记忆」 |
+| **封存按钮** | `sealSessionContent` 齐 | 中 | **不可逆**：原始轮次会被清成 0 字节。建议做成「输入会话 id 才点亮」而不是点击后再确认——这是唯一一个点错就没有回头路的动作 |
+
+### 三件不做的事（稳定约束，别为了顺手破掉）
+
+1. **不加「直接改单条记忆正文」的工具。** 模型的合法动作只有「写一条新记回应 + 标旧条」。加了这个工具，「标作废」和「改正文」就分不清了。
+2. **不把回执接到整理（consolidation）上。** 回执是模型读人写的话之后的回答，不是代码按「那条东西动没动」打的勾。
+3. **不把工作记录注入开场快照。** 会破坏 KV 缓存字节稳定。批注只经 `memory_recall` 到达模型。
+
+## 二、现在能用的东西
 
 | 入口 | 座位 | 状态 |
 |---|---|---|
-| 左侧栏「叙事记忆」图标 | `sidebar.panellist` + `main`（同 id `narrative-memory`） | **两个页：工作区气候可写、全库只读** |
-| 会话右栏「本场记忆」页签 | `sidebarRightTabs.register` + `sidebar.right.pane.tab(-title)` | **已接真实数据** |
-| 会话页头「本场记忆」按钮 | `conversation.session.header.utilities` | 装了 better-sidebar 时自动隐藏（入口用它的开始页卡片） |
+| 左侧栏「叙事记忆」图标 | `sidebar.panellist` + `main`（同 id `narrative-memory`） | 四个页（下详） |
+| 会话右栏「本场记忆」页签 | `sidebarRightTabs.register` + `sidebar.right.pane.tab(-title)` | 接真实数据，五节 |
+| 会话页头「本场记忆」按钮 | `conversation.session.header.utilities` | 装了 better-sidebar 时自动隐藏 |
 
 右栏页签自上而下五节：
 
 1. **工作记录** —— 她读完这一屏之后留的意见，以及模型写在下面的回执。一份长期维护的 md，可增可删，见第五节。
 2. **此刻在场 / 本场事实与更正 / 本场未完** —— 读 `page.md` 的三个锚点区。
-3. **决定账本** —— 只列**本场诞生**的判断（`claims.json` 里 `originSessionId` 匹配的那几条），现行一行一条，已推翻的划掉并带理由；行内可「标作废 / 恢复」（模型自己换掉的那条不给「恢复」，否则同一主题上会站起两条现行判断）；底下附全库计数，全库浏览留给全局面板。
+3. **决定账本** —— 只列**本场诞生**的判断（`claims.json` 里 `originSessionId` 匹配的那几条），现行一行一条，已推翻的划掉并带理由；行内可「标作废 / 恢复」；底下附全库计数。
 4. **第一现场** —— 本场 `scenes/` 列表，点一条就地展开正文与原话。
-5. **本场手记** —— 本场诞生的全局记忆（`Global/Work|Companion/` 里 `originSessionId` 匹配），带形态与出处档，点开就地展开；已作废的划掉并显示理由，行内可「标作废 / 恢复」，也可以「置顶 / 已置顶」。
+5. **本场手记** —— 本场诞生的全局记忆，带形态与出处档，点开就地展开；已作废的划掉并显示理由，行内可「标作废 / 恢复」「置顶 / 已置顶」。
 
-标题显示宿主的**当前**会话名；如果和库里记录的旧名不同，底下多一行灰字「库里记的标题：…」。
+标题显示宿主的**当前**会话名；和库里记录的旧名不同时，底下多一行灰字「库里记的标题：…」。
 
 ### 左栏四个页
 
-- **工作区**：库里每个工作区一行（几场会话、气候写过没有），点进去写三栏气候。
-- **全库**：一次读回整个库（每一条手记、整本判断账本），带一个搜索框，按标题 / 正文 / 判断 / 实体名做子串过滤；点一行就地展开正文。**只读**——要作废就回那一场的页签，那里看得见上下文，全库视图只负责「这个库到底知道什么」。**置顶在这里可以按**：那是唯一一个作用于之后每一场的动作，所以它属于全库，不属于某一场。
-  右列只写例外：手记写日期 + `已作废` / `陪伴`（这两样会改变怎么读它），判断写属性名 + `已推翻` / `有争议`。常态（work 轨、derived 出处档、同属一个 entity）一律不写——那几行全库都是同一个值，重复 23 遍只是噪音。想看全的，点开那一行。
-- **视界**：`Global/narrative-horizon.md` 的两栏。**常驻底盘只有她能写**——`writeHorizon` 在 actor 不是 human 时会抛 `Refused to modify Horizon standing`，这是代码硬边界，不是界面约定；**本季**整理时由模型更新，她手改也会记成人类 diff，下一次整理能看到。带「看上一次」：取 `Global/_history/` 里最新那份快照，按段落列出 `−`/`+`（只列变了的段，没变的不占地方）。字数显示上限 300，但**不拦她**——那条规矩管的是模型（`linguistics/lint.ts:543`），人写的只记录不评判（`ROADMAP.md:76`）。
-- **我们**：`Us.md`（库根）的两段。**底盘可写**，走新加的 `writeUsStanding`——它**没有 `actor` 参数**，永远是 human，模型连伪造成 actor 的机会都没有。**近况只读**，原因是那条路有自己的长度门（`writeUsSeason` 会过 `lintNarrativeCandidate`，120 字，超了整次作废保留上一版）；界面替她写就等于绕过这道门，而 `ROADMAP.md:80` 明确不许「直接改绕过长度门」。要改近况的意思，就在那一场留批注。
+- **工作区**：库里每个工作区一行（几场会话、气候写过没有），点进去写三栏气候。保存走 `ProjectClimateStore.updateClimate`（按锚点局部覆写、保留人改过的中文标题），并补一条 `journal`（`actor: human`）。这是 `updateClimate` 的第一个也是唯一一个调用者。
+- **全库**：一次读回整个库（每条手记 + 整本账本），带一个搜索框，按标题 / 正文 / 判断 / 实体名做子串过滤；点一行就地展开。**只读**——作废要回那一场的页签，那里看得见上下文。**置顶在这里可以按**：那是唯一一个作用于之后每一场的动作。右列只写例外（日期 / `已作废` / `陪伴` / `已推翻` / `有争议`），常态不写。
+- **视界**：`Global/horizon.md` 两栏。**常驻底盘只有她能写**——`writeHorizon` 在 actor 不是 human 时抛 `Refused to modify Horizon standing`（代码硬边界，不是界面约定）；**本季**整理时由模型更新，她手改会记成人类 diff，下一次整理能看到。带「看上一次」：取 `_history/` 最新那份快照，**按段落只列 `−`/`+`**。字数显示 300 上限但不拦她——那条规矩管模型。
+- **我们**：`Us.md`（库根）两段。**底盘可写**，走 `writeUsStanding`——它**没有 `actor` 参数**，永远是 human。**近况只读**：那条路自带 120 字长度门（`writeUsSeason` 过 `lintNarrativeCandidate`，超了整次作废），界面替她写等于绕过门，而 `ROADMAP.md:80` 明令不许。
 
-搜索是在界面里对已读回的数组做子串匹配，没有发查询给库、也没有索引。几百条以内够用；真慢下来再谈派生索引（`ROADMAP.md` 第七节）。
+搜索是在界面里对已读回数组做子串匹配，没有查询下推、没有索引。几百条够用；真慢了再谈派生索引（`ROADMAP.md` 第七节）。
 
-## 二、怎么跑、怎么验
+## 三、怎么跑、怎么验
 
 ```bash
-npm run check     # 类型 + 规范 + 全部测试（当前 110 条）
+npm run check     # 类型 + 规范 + 全部测试（119 条）
 npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 ```
 
 - 构建只增量写 `dist/`，**换路线或回退后先删 `dist/` 再 build**，否则残留产物会误导。
-- 客户端 `client.js` 不参与 `tsc`，改它**不需要 build**，但需要重启 DSH（或客户端热重载生效）。
-- 重启后日志里应能看到 `dsh-narrative-memory: panel api registered at /dsh-narrative-memory/api`；看不到就是路由没挂上。
+- `client.js` 不参与 `tsc`：改它**不用 build，刷新页面即可**；改 `src/` 里的宿主代码**必须 build + 重启 DSH**。
+- 重启后日志里应有 `dsh-narrative-memory: panel api registered at /dsh-narrative-memory/api`；没有就是路由没挂上。
 - 真机验证只认截图：注册成功 ≠ 渲染正确。
 
-## 三、数据通道（这是本轮的主要成果）
+## 四、数据通道与全部路由（唯一权威表）
 
-宿主注册一条前缀路由，客户端同源 `fetch`。信封统一 `{ ok: true, value }` / `{ ok: false, error, message }`。
+宿主注册一条前缀路由 `/dsh-narrative-memory/api`，客户端同源 `fetch`。信封统一 `{ ok: true, value }` / `{ ok: false, error, message }`。
+
+**带 `hostId` 的**（会话内，右栏用）——两种 id 形状都收（`session-<uuid>` 与裸 `<uuid>`），因为 `Sessions/host-session-map.json` 里两种都有：
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/session-page?hostId=` | 此刻页三节 + 注解文本 + 宿主当前标题 |
-| GET | `/scenes?hostId=` | 本场第一现场（去掉 `filePath`） |
+| GET | `/session-page?hostId=` | 此刻页三节 + 工作记录 + 气候 + 宿主当前标题 |
+| GET | `/scenes?hostId=` | 本场第一现场 |
 | GET | `/claims?hostId=` | 本场判断 + 全库计数 |
-| GET | `/memories?hostId=` | 本场手记（去掉 `filePath`） |
-| POST | `/annotation` `{hostId, text}` | **唯一的写路径**；空字符串即清空 |
+| GET | `/memories?hostId=` | 本场手记 |
+| POST | `/notes` `{hostId, text, target?}` | 写一条意见 |
+| POST | `/notes/remove` `{hostId, index}` | 删一条（连同它的 `→` 行） |
+| POST | `/memory-verdict` `{hostId, id, voided, reason?}` | 手记作废 / 恢复 |
 
-`hostId` 两种形状都接受（`session-<uuid>` 与裸 `<uuid>`），因为 `Sessions/host-session-map.json` 里两种都有。
+**不带 `hostId` 的**（文档或全局对象，左栏用）：
 
-### 三条硬约束
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/workspaces` | 工作区列表 |
+| POST | `/workspace-climate` `{slug, pitfalls?, rhythm?, tone?}` | 写气候（人写） |
+| GET | `/vault` → `{memories, claims, pinnedLimit}` | 整库一次读回 |
+| POST | `/memory-pin` `{id, pinned}` → `{memory, pinnedCount, pinnedLimit}` | 置顶 / 取消 |
+| POST | `/claim-verdict` `{id, voided, reason?}` | 判断作废 / 恢复 |
+| GET | `/horizon` → `{horizon \| null, limit}` | 视界两栏 + 历史文件名 |
+| POST | `/horizon` `{standing?, season?}` | 按锚点局部覆写两栏 |
+| GET | `/horizon-snapshot?name=…` | 读回某一版（见下「安全」） |
+| GET | `/us` → `{us \| null, seasonLimit}` | 我们两段 |
+| POST | `/us` `{standing}` | **只收底盘**，`season` 传了也不读 |
 
-1. **服务必须先声明再读。** Cordis 只物化声明过的服务，`ctx.get('webServer')` 在没声明时拿到的就是 `undefined`，界面会**静默**没有数据。正确写法是 `ctx.inject(['webServer'], (scoped) => …)`；`agents` 同理。
-2. **服务方法必须当方法调用。** 把 `register` 解构成变量再调用会丢 `this`，宿主内部读 `this.options.policy` 直接抛 `Cannot read properties of undefined`。写成 `scoped.webServer.register(route)`。
-3. **座位要按活插槽表来，不要照文档猜名。** 用 `cordis_inspect_query`（client 的 `Slots.listSubTree`）读当前安装的插槽树。上一轮踩过"注入里放一个不存在的服务，整个界面不出现"的坑。
+几条口径：
 
-## 四、这一轮踩过的坑（按代价排）
+- **作废只动状态与理由**，正文 / 判断文本一律不重写；理由空着直接 400（`MISSING_REASON`），不是「算你没写」。
+- **置顶要把数字一起回**：开场快照只带**最近改过的 3 条**（`MAX_PINNED_ITEMS`，另有 300 token 预算），第 4 条会被静默挤掉、超预算那条整条不进。只回一句「已置顶」是半句真话。
+- **快照名的安全**：`name` 来自界面，所以先 `basename(name) === name`，再对 `listHistorySnapshots()` 的实际列表做成员检查，**不拼路径**。
 
-1. **界面消失不报错。** 注入声明里放未证明存在的服务，工厂永远等不到，界面直接不出。出事先回退到最后一版能用的，再照已证实的实现重写。
-2. **服务未声明 = 静默无数据。** 见上。
-3. **方法解构丢 this。** 见上。
-4. **纯 JS 客户端没有类型检查。** 用到未声明变量（`claims`、`totals`）只有真机才炸，还好 better-sidebar 的错误边界接住了，没有整栏白屏。已加 `tests/client-smoke.test.ts`：用假 React 把每个注册组件渲染一遍，能抓住这类错误。**这道闸用「先抽掉那一行让它变红」验证过。**
-5. **标题不同步。** 页的 `title` 只在建场时写一次，宿主改名不会回流。现在读时向宿主 `sessionTitle` 要当前标题，库里那份作为脚注显示。
-6. **客户端与宿主不一起生效。** `client.js` 改了立刻有（loader 直接读文件），宿主 `dist/` 的改动必须**重启 DSH**。表现是界面已经是新的、接口却返回 404，很容易误判成写坏了。判断方法：看 DSH 进程启动时间是否早于最后一次 `npm run build`。
+## 五、在 DSH 上做前端要知道的（按代价排）
 
-## 五、工作记录（这一节 2026-12-10 晚重写，之前的「信箱」方案已废）
+1. **界面消失不报错。** 注入里放一个未证明存在的服务，工厂永远等不到，整个界面不出现、控制台也不说。出事先回退到最后一版能用的，再照已证实的实现重写。
+2. **服务必须先声明再读。** Cordis 只物化声明过的服务，`ctx.get('webServer')` 拿到 `undefined` 就**静默没数据**。正确写法 `ctx.inject(['webServer'], (scoped) => …)`；`agents` 同理。
+3. **服务方法必须当方法调用。** `const { register } = webServer` 再调用会丢 `this`，宿主内部读 `this.options` 直接抛错。写成 `scoped.webServer.register(route)`。
+4. **客户端与宿主生效方式不同。** `client.js` 改了刷新就有；`dist/` 改了必须**重启 DSH**。表现是界面已经是新的、接口却 404，极易误判成写坏了。判据：**宿主进程启动时间 vs `dist/` 最后写入时间**。
+5. **404 有两种含义，要分清。** 信封里 `message` 是**路由名**（`"GET /horizon"`）= 宿主还是上一次启动的进程；`message` 是**某个 id**（`"claim-ghost"`）= 路由在，只是查无此条。我在这一轮把后者误读成前者一次，白等了一轮重启。
+6. **纯 JS 客户端没有类型检查。** 用到未声明变量只有真机才炸。`tests/client-smoke.test.ts` 用假 React 把每个注册组件渲染一遍兜底。**新增 `useState` 只能追加在数组末尾**——假 React 按调用顺序发种子值，插在中间会让后面所有 seed 错位；每次断言前调 `resetHooks()`。
+7. **零静态 `@deepseek-ai/*` import。** `src/` 与 `tests/` 都禁，lint-guard 会拦。宿主服务一律走 `ctx.get` / `ctx.inject` / 守卫式动态 `import()`。
+8. **CSS data URI 里的 `#` 只能编码一次。** 写成 `%23`；`%2523` 会让 SVG 解析不到、图**静默不画**（花枝那次就是这么白画的）。smoke test 里有断言。
+9. **座位名按活插槽树查，不要照文档猜。** `cordis_inspect_query`（client 的 `Slots.listSubTree`）读当前安装的插槽树。
+10. **标题不同步。** 页的 `title` 只在建场时写一次，宿主改名不回流；读时向宿主 `sessionTitle` 要当前标题，库里那份当脚注显示。
+
+## 六、工作记录（这个中介）
 
 ### 它是什么
 
@@ -96,69 +136,44 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 ```
 
 - 人写的批注：一行 `- `。
-- 模型写的回执：紧贴在下面、`  → ` 开头的行，可以有好几行。
-- 批注若是在某一行旁边点「留给它」写的，正文末尾会带 `〔指向 memory:<id>〕`——**只是上下文，不触发任何东西**。
-- 别的行（标题、空行、人随手写的一段散文）解析时一律跳过，删除时也不碰。
+- 模型写的回执：紧贴在下面、`  → ` 开头的行，可以好几行。
+- 在行内点「留给它」写的批注，正文末尾带 `〔指向 memory:<id>〕`——**只是上下文，不触发任何东西**。
+- 标题、空行、人随手写的散文解析时一律跳过，删除时也不碰。
 
-### 分工（这是整件事的关键）
+### 分工
 
 | 谁 | 做什么 |
 |---|---|
 | 人 | 读模型写的报告 → 写批注 → 以后自己删或改 |
 | 会话里的模型 | 人叫它读（`memory_recall` 会带上没回的批注）→ 处理 → **亲手在文件里写 `→` 回执** |
-| 整理（后台） | **完全不参与**。它看不到这份文件，也不该看到 |
+| 整理（后台） | **完全不参与**，看不到这份文件，也不该看到 |
 
 模型写回执**不需要工具**：它像改一份笔记一样改这个 md。
 
-### 明确不做的事（都是走过一遍又拆掉的）
+### 明确不做的事（都走过一遍又拆掉了）
 
-- **不做未收/已收状态**：没有投递就没有"收"。有没有回执，看那条下面有没有 `→`。
-- **不做自动回执**：曾经有过 `planReceipts()` + `ack` 事件，按"那条记忆变没变"由代码打勾。拆了——那不是任何模型在回执，是账在旁边记，和"人读完提意见、模型回答"是两件事。
-- **不做事件流**：曾经是 `mailbox.jsonl` 的 append-only 日志。拆了——人删一条就该删掉，不必留一条"已撤回"的记录。
-- **不把批注注入开场快照**：那会让 KV 缓存字节不稳定。批注只经 `memory_recall` 到达模型。
+- **不做未收 / 已收状态**：没有投递就没有「收」。有没有回执，看那条下面有没有 `→`。
+- **不做自动回执**：曾经有过 `planReceipts()` + `ack` 事件，按「那条记忆变没变」由代码打勾。拆了——那不是任何模型在回执，是账在旁边记。
+- **不做事件流**：曾经是 `mailbox.jsonl` 的 append-only 日志。拆了——人删一条就该删掉，不必留一条「已撤回」。
 
-### 接口
+## 七、已知未决
 
-- `GET /session-page` → `notes: [{index, text, replies[]}]`
-- `POST /notes` `{hostId, text, target?}`
-- `POST /notes/remove` `{hostId, index}` —— 按文件里的位置删，连同它的 `→` 行
-- `POST /memory-verdict` `{hostId, id, voided, reason?}` —— 手记的作废 / 恢复
-- `POST /claim-verdict` `{id, voided, reason?}` —— 账本同上；判断属于账本不属于某一场，所以**不带 hostId**
-- `GET /vault` → `{memories, claims, pinnedLimit}` —— 整库一次读回（每个工作区、每一场的手记 + 整本账本），不带 hostId
-- `POST /memory-pin` `{id, pinned}` —— 置顶 / 取消；回 `{memory, pinnedCount, pinnedLimit}`
-- `GET /horizon` → `{horizon: {standing, season, version, updatedAt, lastEditedBy, history[]} | null, limit}`
-- `POST /horizon` `{standing?, season?}` —— 两栏各自按锚点局部覆写（中文标题保留），记一条 `journal`（`actor: human`）
-- `GET /horizon-snapshot?name=…` —— 读回某一版；**name 只接受 `_history/` 目录里已有的文件名**（先 `basename(name) === name` 再对目录列表做成员检查，不拼路径）
-- `GET /us` → `{us: {standing, season, updatedAt, lastEditedBy} | null, seasonLimit: 120}`
-- `POST /us` `{standing}` —— **只收底盘**；`season` 字段即使传了也不读（那条路有它自己的长度门）
-
-**置顶为什么要把数字一起回**：开场快照只带**最近改过的 3 条**（`injector/index.ts:44` `MAX_PINNED_ITEMS`，另有 300 token 预算），第 4 条会被静默挤掉、超预算的那条整条不进。只回一句「已置顶」就是半句真话，所以界面上会有「置顶 4 条 · 开场只带最近改过的 3 条」。
-
-作废都只动状态与理由，正文/判断文本一律不重写；理由空着直接 400（`MISSING_REASON`），不是"算你没写"。
-
-### 剩下的（按建议顺序）
-
-1. ~~项目气候写入~~ **定论**：`ROADMAP.md:48` 早就决过——只有人能写，模型不自动写。`updateClimate` 从"零调用者"变成了"人的唯一写入口"，不是补模型写入。
-2. ~~左栏全局面板~~ **第一版已完成**：点左栏图标 → 工作区列表（slug、几场会话、气候写过没有）→ 点一个工作区 → 三栏气候可编辑，保存走 `ProjectClimateStore.updateClimate`（按锚点局部覆写、保留人改过的中文标题），并补一条 `journal`（`actor: human`）。路由 `GET /workspaces`（不需要 hostId）、`POST /workspace-climate`。
-   **本场页签里只读**：气候属于整个工作区，那里只显示三栏 + 文件路径，不给编辑入口——理由是一在会话里能改，就会忘记自己是在哪一场改的。
-   **全库浏览已补**：左栏第二个页一次读回整库（`GET /vault`），带子串过滤，手记行可置顶。**视界也补了**：常驻底盘 + 本季可改，附「看上一次」的段落级对比。**还没做**：归档入口、按会话翻（左栏现在按工作区分组，还没到会话这一层）、封存按钮、真正的跨会话检索（现在是界面里筛数组）。
-3. ~~决定账本的「标作废」~~ **已补**：`ClaimsStore` 原来只有整理流程能翻账，现在有一条人工作废方法（`markSuperseded` / `restoreSuperseded`，只动状态、`validTo`、理由）。判断自己就是记录，正文不重写；被模型换掉的那条不给撤——`supersededBy` 在，复活它会让同一主题站起两条现行判断。
-4. 旧库里的 `mailbox.jsonl` 已无人读取，可以在 Obsidian 里直接删掉。
-
-### 已知未决
-
-- 批注指向 `memory:<id>` 时，模型的合法动作只有"写一条新记回应 + 标旧条"——**没有直接改单条记忆的工具，且这是有意的**。不要为了"改得快"去加这个工具。
-- **整理时模型看不到这份文件**，也不该看到。别把"回执"接到整理上——那会让代码替模型表态。
-- **置顶不等于"一定带上"。** 开场快照按 `updatedAt` 倒序取前 `MAX_PINNED_ITEMS`（3）条，另有 300 token 预算；被挤掉的、超预算的那条都不进，而文件里的 `pinned: true` 仍然在。界面必须继续把这两个数说出来，别为了好看改成"已置顶 ✓"。
+- 批注指向 `memory:<id>` 时，模型的合法动作只有「写一条新记回应 + 标旧条」——**没有直接改单条记忆的工具，且这是有意的**。
+- **整理时模型看不到工作记录**，也不该看到。别把回执接到整理上。
+- **置顶不等于「一定带上」**：按 `updatedAt` 倒序取前 3 条，另有 token 预算，被挤掉的那条文件里 `pinned: true` 仍然在。界面必须继续把数字说出来，别改成「已置顶 ✓」。
+- **风格页的那个回退**（见第一节表格）没修之前，不要给它加保存按钮。
 - 芯片标题 `本场记忆` 在 better-sidebar 的标签位仍可能被截成 `本场记`。
+- 旧库里的 `mailbox.jsonl` 已无人读取，可在 Obsidian 里直接删掉（不是前端工作）。
 
-## 六、给下一个会话的三句话
+## 八、给下一个会话的三句话
 
 - **先读 `docs/ROADMAP.md` 的已否决与已放下，再动任何东西。** 这一层的诱惑是加机制。
 - **改界面之前先确认它现在真的在跑**：日志有那一行、页签能出数据、`npm run check` 全绿。
-- **作者的判断优先于任何设计文档**，包括这份。她说"先回退"就回退，她说"不要加"就不加。
+- **作者的判断优先于任何设计文档**，包括这份。她说「先回退」就回退，她说「不要加」就不加。
 
-## 七、提交索引（分支 `frontend/v2.2-probe`）
+## 九、提交索引（分支 `frontend/v2.2-probe`）
+
+> docs 提交只更新本索引，不单列。本表按时间顺序，越靠下越新。
 
 | 提交 | 内容 |
 |---|---|
@@ -177,7 +192,7 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 | `5a9f5a7` | 信箱：一条批注、锚点区块、唯一写路径 |
 | `fbd990d` | 信箱独立成 `mailbox.jsonl` 事件流；界面未收/已收折叠 |
 | `ddecd6f` | 文档：信箱收尾，记下回执没通路 |
-| `ab25485` | 回执：整理时按"它指的东西动了没"自动回执 |
+| `ab25485` | 回执：整理时按「它指的东西动了没」自动回执 |
 | `84c25e6` | 指向：每行「留给它」，写信框就地长在那一行下面 |
 | `65b3d98` | 标作废：手记加 `superseded` 与写手；回执改存指针 |
 | `a21ff5f` | 人动手：每行「标作废」要理由 / 「恢复」清干净 |
@@ -198,5 +213,6 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 | `8f768b5` | 置顶：`POST /memory-pin`；回数字（3 条上限），不假装「一定带上」 |
 | `11af413` | 置顶在全库行里只在悬停时出现，已置顶常驻——状态与动作分开 |
 | `4596545` | 右列压成只写例外（日期 / 已作废 / 陪伴 / 已推翻 / 有争议） |
-| `9ab40b7` | 左栏第三页「视界」：底盘 / 本季可写 + 「看上一次」段落级对比；快照名只认目录里有的 |
+| `9ab40b7` | 左栏第三页「视界」：两栏可写 + 「看上一次」段落级对比；快照名只认目录里有的 |
+| `31f1cea` | 视界两个输入框按用途定高（底盘 4 行 / 本季 8 行） |
 | `8b95afb` | 左栏第四页「我们」：底盘可写（新 `writeUsStanding`，无 actor 参数），近况只读 |

@@ -10,7 +10,7 @@
 
 它不把过去谈成的结论当作无时间坐标的事实灌回提示词，而是记下**处境**：什么正在发生、什么刚翻过去、什么还没了结、什么一向如此。所有记忆都是纯 Markdown，可以直接用 Obsidian 打开、阅读、手改。
 
-> **状态**：后端 v2.1 已维护一轮（当前分支 `maintenance/backend-20261210`；此前 `claude/refactor` 版本已备份在标签 `claude-backup-20261210`），已在 DSH 上跑过真机测试；前端尚未开始。进度见 [docs/PROGRESS.md](./docs/PROGRESS.md)。
+> **状态**：后端 v2.1 已维护一轮（`maintenance/backend-20261210`；此前 `claude/refactor` 版本已备份在标签 `claude-backup-20261210`），已在 DSH 上跑过真机测试。前端 v2.2 在另一条分支 `frontend/v2.2-probe` 上做到「左栏四页 + 会话右栏一页签」，移交见 [docs/FRONTEND-PROGRESS.md](./docs/FRONTEND-PROGRESS.md)，后端进度见 [docs/PROGRESS.md](./docs/PROGRESS.md)。
 
 ---
 
@@ -103,6 +103,7 @@ node scripts/vault-doctor.mjs "<你的记忆库路径>"
 | [CONFIG](./docs/CONFIG.md) | 可以调的东西，和库里可以手改的文件 |
 | [ROADMAP](./docs/ROADMAP.md) | 以后做什么、哪些方案被否了、可选模块会不会动到主干 |
 | [PROGRESS](./docs/PROGRESS.md) | 每一步改了什么、为什么 |
+| [FRONTEND-PROGRESS](./docs/FRONTEND-PROGRESS.md) | 界面这一层：现在到哪了、在 DSH 上做前端的坑、还剩什么（移交包） |
 | [MIGRATION-GUIDE](./docs/MIGRATION-GUIDE.md) | 从别的记忆系统手动迁移 |
 
 这个中文版是正源，先行存在；英文姊妹仓库 **Aspectual Memory** 是后来从它派生的分支。两者共享同一套想法——每段记忆都要说清自己的「体」（在进行 / 刚翻过去 / 还没了结 / 一向如此）——但落法不同：英文把体做进了动词变形，于是句子有了四槽的固定形状；中文的体靠「在 / 了 / 过 / 还没」这些词，不靠动词变形，所以结构只落在少数承重点上。英文仓库的理论（内时间、解释学循环、句法指纹）写在它自己的 `docs/` 里。
