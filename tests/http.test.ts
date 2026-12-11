@@ -632,6 +632,48 @@ describe('panel api', () => {
     expect(ghost.status).toBe(404)
   })
 
+  it('reads 「我们」 and takes only her base text, never the 近况 paragraph', async () => {
+    const saved: string[] = []
+    const us = {
+      standing: '我们之间不客套。',
+      season: '她近来在读博尔赫斯。',
+      updatedAt: '2026-12-10T10:00:00.000Z',
+      lastEditedBy: 'human',
+    }
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      readUs: () => Promise.resolve(us),
+      saveUsStanding: (standing) => {
+        saved.push(standing)
+        return Promise.resolve({ ...us, standing })
+      },
+    })
+
+    const read = await call(handler, `${NARRATIVE_API_PREFIX}/us`)
+    expect(read.status).toBe(200)
+    expect(read.body).toMatchObject({
+      ok: true,
+      value: { us: { standing: '我们之间不客套。' }, seasonLimit: 120 },
+    })
+
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/us`, { standing: '新的底盘' })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({ ok: true, value: { us: { standing: '新的底盘' } } })
+    expect(saved).toEqual(['新的底盘'])
+
+    // A stray `season` key is not read: this route has no way to touch that paragraph.
+    const ignored = await callPost(handler, `${NARRATIVE_API_PREFIX}/us`, {
+      standing: 'x',
+      season: 'y',
+    })
+    expect(ignored.status).toBe(200)
+    expect(saved).toEqual(['新的底盘', 'x'])
+
+    const nothing = await callPost(handler, `${NARRATIVE_API_PREFIX}/us`, {})
+    expect(nothing.status).toBe(400)
+    expect(nothing.body).toMatchObject({ ok: false, error: 'NOTHING_TO_SAVE' })
+  })
+
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)

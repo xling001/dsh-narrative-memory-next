@@ -498,6 +498,29 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         if (snapshot === null) return null
         return { name: snapshot.name, standing: snapshot.standing, season: snapshot.season }
       },
+      // 「我们」: she owns the base, the model keeps the 近况 paragraph. `writeUsStanding`
+      // has no actor parameter, so there is no way for this side to fake one.
+      readUs: async () => {
+        const doc = await globalStore.readUs()
+        if (doc === null) {
+          return { standing: '', season: '', updatedAt: '', lastEditedBy: '' }
+        }
+        return {
+          standing: doc.standing,
+          season: doc.season,
+          updatedAt: doc.updatedAt,
+          lastEditedBy: doc.lastEditedBy,
+        }
+      },
+      saveUsStanding: async (standing) => {
+        const doc = await globalStore.writeUsStanding({ standing, reason: '界面里手写' })
+        return {
+          standing: doc.standing,
+          season: doc.season,
+          updatedAt: doc.updatedAt,
+          lastEditedBy: doc.lastEditedBy,
+        }
+      },
       // Renames never reach the vault, so the panel asks the host for the title it
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {

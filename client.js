@@ -78,6 +78,9 @@ window.__ModuleLoader__.load({
         season: '',
         message: '',
       });
+      // 「我们」: her base text is hers to write; the 近况 paragraph stays read-only here.
+      const [us, setUs] = React.useState({ phase: 'idle', data: null, seasonLimit: 120, message: '' });
+      const [udraft, setUDraft] = React.useState('');
 
       const load = () => {
         callApi('/workspaces')
@@ -149,6 +152,34 @@ window.__ModuleLoader__.load({
       const showHorizon = () => {
         setPane('horizon');
         if (horizon.phase === 'idle') loadHorizon();
+      };
+
+      const loadUs = () => {
+        setUs((current) => ({ ...current, phase: 'loading' }));
+        callApi('/us')
+          .then((value) => {
+            const data = (value && value.us) || null;
+            setUs({
+              phase: data === null ? 'empty' : 'ok',
+              data: data,
+              seasonLimit: Number(value && value.seasonLimit) || 120,
+              message: '',
+            });
+            setUDraft(data === null ? '' : data.standing || '');
+          })
+          .catch((error) =>
+            setUs({
+              phase: 'error',
+              data: null,
+              seasonLimit: 120,
+              message: String((error && error.message) || error),
+            }),
+          );
+      };
+
+      const showUs = () => {
+        setPane('us');
+        if (us.phase === 'idle') loadUs();
       };
 
       const pick = (workspace) => {
@@ -249,6 +280,24 @@ window.__ModuleLoader__.load({
               message: String((error && error.message) || error),
             }),
           );
+      };
+
+      // The base only. The 近况 paragraph has the model's own length gate, and a panel
+      // that wrote it here would be walking around that gate.
+      const saveUs = () => {
+        setSaving(true);
+        setNotice('');
+        postJson('/us', { standing: udraft })
+          .then((value) => {
+            const saved = (value && value.us) || null;
+            if (saved !== null) {
+              setUs({ phase: 'ok', data: saved, seasonLimit: us.seasonLimit, message: '' });
+              setUDraft(saved.standing || '');
+            }
+            setNotice('已写进底盘 · 下一场开场会带着它');
+          })
+          .catch((error) => setNotice('没写成：' + String((error && error.message) || error)))
+          .finally(() => setSaving(false));
       };
 
       const current = state.items.filter((item) => item.slug === selected)[0];
@@ -601,6 +650,75 @@ window.__ModuleLoader__.load({
           : null,
       );
 
+      // Reading the 近况 is enough here: it is written in companion sessions, where the
+      // length gate and the person rules apply, so changing it belongs there.
+      const usPane = h(
+        'section',
+        { className: 'nm-card' },
+        h('h2', { className: 'nm-h2' }, '我们', h('em', { className: 'nm-en' }, 'us')),
+        us.phase === 'loading'
+          ? h('p', { className: 'nm-line nm-dim' }, '正在读……')
+          : us.phase === 'error'
+            ? h(
+                'p',
+                { className: 'nm-line' },
+                us.message === STALE_HOST ? STALE_HOST : '读不到：' + us.message,
+              )
+            : h(
+                'div',
+                null,
+                h(
+                  'div',
+                  { className: 'nm-field' },
+                  h('span', { className: 'nm-fieldlabel' }, '底盘'),
+                  h(
+                    'p',
+                    { className: 'nm-line nm-dim nm-climatehelp' },
+                    '我们之间是怎么一种关系、分寸在哪；只有你能写，模型没有通向这里的路。',
+                  ),
+                  h('textarea', {
+                    className: 'nm-textarea',
+                    rows: 6,
+                    value: udraft,
+                    placeholder: '她累的时候我把话说短；想深聊的时候我慢下来……',
+                    onChange: (event) => setUDraft(event.target.value),
+                  }),
+                ),
+                h('p', { className: 'nm-line nm-dim nm-pinhelp' }, '底盘 ' + counted(udraft) + ' 字'),
+                h(
+                  'div',
+                  { className: 'nm-boxrow' },
+                  h(
+                    'button',
+                    { className: 'nm-btn', type: 'button', disabled: saving, onClick: saveUs },
+                    saving ? '写入中…' : '写进底盘',
+                  ),
+                  h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: loadUs }, '重读'),
+                ),
+                h(
+                  'div',
+                  { className: 'nm-field nm-usseason' },
+                  h('span', { className: 'nm-fieldlabel' }, '近况'),
+                  h(
+                    'p',
+                    { className: 'nm-line nm-dim nm-climatehelp' },
+                    '这一栏由模型在陪伴会话里写，最多 ' +
+                      String(us.seasonLimit) +
+                      ' 字；这里只让你看。',
+                  ),
+                  us.data !== null && (us.data.season || '').trim().length > 0
+                    ? h('p', { className: 'nm-note' }, us.data.season)
+                    : h('p', { className: 'nm-line nm-dim' }, '还没有近况。'),
+                  h(
+                    'p',
+                    { className: 'nm-line nm-dim nm-climatehelp' },
+                    '要改它的意思，就去那一场留一句批注——那条长度门是给模型的，界面不替你绕过去。',
+                  ),
+                ),
+              ),
+        notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
+      );
+
       const footLeft =
         pane === 'vault'
           ? vault.phase === 'ok'
@@ -610,9 +728,13 @@ window.__ModuleLoader__.load({
             ? horizon.phase === 'ok' && horizon.data !== null
               ? '第 ' + String(horizon.data.version) + ' 版 · 历史 ' + String((horizon.data.history || []).length) + ' 份'
               : ''
-            : state.phase === 'ok'
-              ? state.items.length + ' 个工作区'
-              : '';
+            : pane === 'us'
+              ? us.phase === 'ok' && us.data !== null
+                ? '底盘 ' + String(counted(us.data.standing)) + ' 字'
+                : ''
+              : state.phase === 'ok'
+                ? state.items.length + ' 个工作区'
+                : '';
 
       return h(
         'div',
@@ -654,12 +776,23 @@ window.__ModuleLoader__.load({
             },
             '视界',
           ),
+          h(
+            'button',
+            {
+              className: pane === 'us' ? 'nm-pane nm-paneon' : 'nm-pane',
+              type: 'button',
+              onClick: showUs,
+            },
+            '我们',
+          ),
         ),
         pane === 'vault'
           ? vaultPane
           : pane === 'horizon'
             ? horizonPane
-            : h(
+            : pane === 'us'
+              ? usPane
+              : h(
         'div',
         null,
         h(
@@ -744,7 +877,7 @@ window.__ModuleLoader__.load({
             { className: 'nm-meta' },
             pane === 'vault'
               ? '整库 · 只读'
-              : pane === 'horizon'
+              : pane === 'horizon' || pane === 'us'
                 ? '底盘只由人写'
                 : '气候只由人写',
           ),
@@ -1876,6 +2009,7 @@ window.__ModuleLoader__.load({
       .nm-vmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;
         letter-spacing:.04em}
       .nm-pinhelp{font-size:11px;margin:-6px 0 12px}
+      .nm-usseason{margin-top:18px;padding-top:14px;border-top:1px dotted var(--nm-rule)}
       /* What changed between the previous version and the box she is looking at. */
       .nm-diff{margin-top:14px;padding-top:12px;border-top:1px dotted var(--nm-rule)}
       .nm-diffblock + .nm-diffblock{margin-top:10px}

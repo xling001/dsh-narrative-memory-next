@@ -476,6 +476,56 @@ describe('client half', () => {
     expect(textOf(rows)).not.toContain('这一季在接前端数据')
   })
 
+  it('opens 「我们」 with her base writable and the 近况 paragraph read-only', async () => {
+    // Page hook order: state, selected, drafts, label, saving, notice, pane, vault,
+    // query, openRow, all, horizon, hdraft, hopen, hsnap, us, udraft
+    const registrations = await loadClient([
+      { phase: 'ok', items: [], message: '' },
+      '',
+      { pitfalls: '', rhythm: '', tone: '' },
+      '她',
+      false,
+      '',
+      'us',
+      { phase: 'ok', memories: [], claims: [], pinnedLimit: 3, message: '' },
+      '',
+      '',
+      false,
+      { phase: 'idle', data: null, limit: 300, message: '' },
+      { standing: '', season: '' },
+      false,
+      { phase: 'idle', name: '', standing: '', season: '', message: '' },
+      {
+        phase: 'ok',
+        seasonLimit: 120,
+        message: '',
+        data: {
+          standing: '我们之间不客套。',
+          season: '她近来在读博尔赫斯。',
+          updatedAt: '2026-12-10T10:00:00.000Z',
+          lastEditedBy: 'human',
+        },
+      },
+      '我们之间不客套。',
+    ])
+    const page = registrations.find((entry) => entry.slot === 'main')
+    const tree = { type: page?.component as never, props: {}, children: [] }
+    resetHooks()
+    const text = textOf(tree)
+    expect(text).toContain('我们')
+    expect(text).toContain('底盘')
+    expect(text).toContain('只有你能写，模型没有通向这里的路')
+    // The paragraph is shown, and the reason it cannot be edited here is stated.
+    expect(text).toContain('她近来在读博尔赫斯。')
+    expect(text).toContain('最多 120 字；这里只让你看')
+    expect(text).toContain('界面不替你绕过去')
+    // Exactly one box: the base. The paragraph is a blockquote, not a textarea.
+    resetHooks()
+    const boxes = findNodes(tree, (node) => node.type === 'textarea')
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]?.props.value).toBe('我们之间不客套。')
+  })
+
   it('injects its stylesheet', async () => {
     await loadClient([])
     expect(lastStyle).toContain('.nm-tab{')

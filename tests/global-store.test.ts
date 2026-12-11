@@ -775,6 +775,36 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     await globalStore.restoreMemoryRaw(changed[0]!.filePath, changed[0]!.previousRaw)
   })
 
+  it('人写底盘: the base is written by hand and the 近况 paragraph is left alone', async () => {
+    await globalStore.ensureUsPage('她', new Date('2026-12-09T10:00:00.000Z'))
+    await globalStore.writeUsSeason({
+      season: '她近来在读博尔赫斯。',
+      actor: 'model',
+      now: new Date('2026-12-09T11:00:00.000Z'),
+    })
+
+    const written = await globalStore.writeUsStanding({
+      standing: '我们之间不客套，说短一点。',
+      now: new Date('2026-12-10T10:00:00.000Z'),
+    })
+    expect(written.standing).toBe('我们之间不客套，说短一点。')
+    // The model's paragraph survives a base edit — they are separate anchors.
+    expect(written.season).toBe('她近来在读博尔赫斯。')
+    expect(written.lastEditedBy).toBe('human')
+
+    const journal = await globalStore.listJournal({ target: 'us' })
+    expect(journal[journal.length - 1]?.actor).toBe('human')
+    expect(journal[journal.length - 1]?.nextText).toBe('我们之间不客套，说短一点。')
+
+    // Replacing a non-empty base keeps the previous version on disk.
+    await globalStore.writeUsStanding({ standing: '第二版底盘', now: new Date('2026-12-11T10:00:00.000Z') })
+    const history = await globalStore.listHistorySnapshots('us')
+    expect(history.length).toBeGreaterThan(0)
+    const snapshot = await globalStore.readHistorySnapshot(history[history.length - 1]!)
+    expect(snapshot?.raw).toContain('我们之间不客套，说短一点。')
+    expect((await globalStore.readUs())?.season).toBe('她近来在读博尔赫斯。')
+  })
+
   it('读回上一版: a snapshot reads back by its section, and only by a name on disk', async () => {
     await globalStore.writeHorizon({
       standing: '第一版底盘',

@@ -971,8 +971,54 @@ export class GlobalStore {
     return (await this.readUs())!
   }
 
-  // ── Portrait (`Global/narrative-portrait.md`) ──────────────────────────────
+  /**
+   * Overwrite only the human base (`us-standing`). There is deliberately no `actor`
+   * parameter: this is the one path that writes that section, and it belongs to the
+   * panel, so the model has no way in at all. No formal lint either — the length and
+   * person rules are constraints on what the model writes, not on her own words.
+   */
+  async writeUsStanding(input: {
+    standing: string
+    reason?: string
+    now?: Date
+  }): Promise<UsDoc> {
+    const now = input.now ?? new Date()
+    await this.ensureUsPage('她', now)
+    const existing = (await this.readUs())!
+    const nextStanding = input.standing.trim()
+    let nextBody: string
+    try {
+      nextBody = replaceAnchorSection(
+        existing.body,
+        US_ANCHORS.standing,
+        nextStanding,
+        this.paths.usFile(),
+      )
+    } catch {
+      nextBody = renderUsBody(nextStanding, existing.season)
+    }
+    const doc = serializeFrontmatterDoc(
+      { last_edited_by: 'human', updatedAt: now.toISOString() },
+      nextBody.trim(),
+    )
+    let historyFile: string | undefined
+    if (existing.standing.trim().length > 0) {
+      historyFile = basename(await this.snapshotBeforeOverwrite('us', existing.raw, 'human', now))
+    }
+    await writeFileAtomic(this.paths.usFile(), doc)
+    await this.appendJournal({
+      target: 'us',
+      actor: 'human',
+      previousText: existing.standing,
+      nextText: nextStanding,
+      ...(input.reason === undefined ? {} : { reason: input.reason }),
+      ...(historyFile === undefined ? {} : { historyFile }),
+      now,
+    })
+    return (await this.readUs())!
+  }
 
+  // ── Portrait (`Global/narrative-portrait.md`) ──────────────────────────────
   async readPortrait(): Promise<PortraitDoc | null> {
     try {
       const raw = await readFile(this.paths.portraitFile(), 'utf8')

@@ -128,6 +128,18 @@ export interface PanelHorizonSnapshot {
   readonly season: string
 }
 
+/**
+ * 「我们」: her base text, plus the recent-condition paragraph the model keeps. Only the
+ * base is written from the panel — the paragraph has a length gate of its own and
+ * editing it here would walk around that gate.
+ */
+export interface PanelUs {
+  readonly standing: string
+  readonly season: string
+  readonly updatedAt: string
+  readonly lastEditedBy: string
+}
+
 export interface NarrativeHttpDeps {
   readonly hostSessionMap: HostSessionMap
   /** Resolves a canonical `ns-…` id to its page; null when the id is unknown. */
@@ -205,6 +217,9 @@ export interface NarrativeHttpDeps {
     season?: string
   }) => Promise<PanelHorizon | null>
   readonly readHorizonSnapshot?: (name: string) => Promise<PanelHorizonSnapshot | null>
+  /** 「我们」: the base is hers, the 近况 paragraph is the model's. */
+  readonly readUs?: () => Promise<PanelUs | null>
+  readonly saveUsStanding?: (standing: string) => Promise<PanelUs>
 }
 
 function toPanelMemory(record: GlobalMemoryRecord): PanelMemory {
@@ -307,6 +322,7 @@ export function createNarrativeApiHandler(
       route !== '/memory-pin' &&
       route !== '/horizon' &&
       route !== '/horizon-snapshot' &&
+      route !== '/us' &&
       route !== '/vault' &&
       route !== '/workspaces' &&
       route !== '/workspace-climate'
@@ -385,6 +401,44 @@ export function createNarrativeApiHandler(
           message: error instanceof Error ? error.message : String(error),
         })
       }
+      return
+    }
+
+    // 「我们」 lives at the vault root and belongs to no session either. Only the base
+    // text is writable here: the 近况 paragraph carries the model's own length gate,
+    // and a panel that overwrote it would be walking around that gate.
+    if (route === '/us') {
+      if ((req.method ?? 'GET') === 'POST') {
+        if (deps.saveUsStanding === undefined) {
+          sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+          return
+        }
+        const body = await readJsonBody(req)
+        if (typeof body?.standing !== 'string') {
+          sendJson(res, 400, { ok: false, error: 'NOTHING_TO_SAVE' })
+          return
+        }
+        try {
+          const saved = await deps.saveUsStanding(body.standing)
+          sendJson(res, 200, { ok: true, value: { us: saved } })
+        } catch (error) {
+          sendJson(res, 500, {
+            ok: false,
+            error: 'INTERNAL',
+            message: error instanceof Error ? error.message : String(error),
+          })
+        }
+        return
+      }
+      if (deps.readUs === undefined) {
+        sendJson(res, 503, { ok: false, error: 'READ_UNAVAILABLE' })
+        return
+      }
+      const us = await deps.readUs()
+      sendJson(res, 200, {
+        ok: true,
+        value: { us, seasonLimit: getLinguisticRule('us').length.maxChars ?? 120 },
+      })
       return
     }
 
