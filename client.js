@@ -521,7 +521,7 @@ window.__ModuleLoader__.load({
                   ),
                   h('textarea', {
                     className: 'nm-textarea',
-                    rows: 5,
+                    rows: 4,
                     value: hdraft.standing,
                     placeholder: '我一直站在哪儿、按什么标准出手……',
                     onChange: (event) => setHDraft((prev) => ({ ...prev, standing: event.target.value })),
@@ -538,7 +538,7 @@ window.__ModuleLoader__.load({
                   ),
                   h('textarea', {
                     className: 'nm-textarea',
-                    rows: 4,
+                    rows: 8,
                     value: hdraft.season,
                     placeholder: '这一季正在推进什么、还没了结什么……',
                     onChange: (event) => setHDraft((prev) => ({ ...prev, season: event.target.value })),
