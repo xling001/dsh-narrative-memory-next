@@ -23,12 +23,13 @@
 
 标题显示宿主的**当前**会话名；如果和库里记录的旧名不同，底下多一行灰字「库里记的标题：…」。
 
-### 左栏三个页
+### 左栏四个页
 
 - **工作区**：库里每个工作区一行（几场会话、气候写过没有），点进去写三栏气候。
 - **全库**：一次读回整个库（每一条手记、整本判断账本），带一个搜索框，按标题 / 正文 / 判断 / 实体名做子串过滤；点一行就地展开正文。**只读**——要作废就回那一场的页签，那里看得见上下文，全库视图只负责「这个库到底知道什么」。**置顶在这里可以按**：那是唯一一个作用于之后每一场的动作，所以它属于全库，不属于某一场。
   右列只写例外：手记写日期 + `已作废` / `陪伴`（这两样会改变怎么读它），判断写属性名 + `已推翻` / `有争议`。常态（work 轨、derived 出处档、同属一个 entity）一律不写——那几行全库都是同一个值，重复 23 遍只是噪音。想看全的，点开那一行。
 - **视界**：`Global/narrative-horizon.md` 的两栏。**常驻底盘只有她能写**——`writeHorizon` 在 actor 不是 human 时会抛 `Refused to modify Horizon standing`，这是代码硬边界，不是界面约定；**本季**整理时由模型更新，她手改也会记成人类 diff，下一次整理能看到。带「看上一次」：取 `Global/_history/` 里最新那份快照，按段落列出 `−`/`+`（只列变了的段，没变的不占地方）。字数显示上限 300，但**不拦她**——那条规矩管的是模型（`linguistics/lint.ts:543`），人写的只记录不评判（`ROADMAP.md:76`）。
+- **我们**：`Us.md`（库根）的两段。**底盘可写**，走新加的 `writeUsStanding`——它**没有 `actor` 参数**，永远是 human，模型连伪造成 actor 的机会都没有。**近况只读**，原因是那条路有自己的长度门（`writeUsSeason` 会过 `lintNarrativeCandidate`，120 字，超了整次作废保留上一版）；界面替她写就等于绕过这道门，而 `ROADMAP.md:80` 明确不许「直接改绕过长度门」。要改近况的意思，就在那一场留批注。
 
 搜索是在界面里对已读回的数组做子串匹配，没有发查询给库、也没有索引。几百条以内够用；真慢下来再谈派生索引（`ROADMAP.md` 第七节）。
 
@@ -128,6 +129,8 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 - `GET /horizon` → `{horizon: {standing, season, version, updatedAt, lastEditedBy, history[]} | null, limit}`
 - `POST /horizon` `{standing?, season?}` —— 两栏各自按锚点局部覆写（中文标题保留），记一条 `journal`（`actor: human`）
 - `GET /horizon-snapshot?name=…` —— 读回某一版；**name 只接受 `_history/` 目录里已有的文件名**（先 `basename(name) === name` 再对目录列表做成员检查，不拼路径）
+- `GET /us` → `{us: {standing, season, updatedAt, lastEditedBy} | null, seasonLimit: 120}`
+- `POST /us` `{standing}` —— **只收底盘**；`season` 字段即使传了也不读（那条路有它自己的长度门）
 
 **置顶为什么要把数字一起回**：开场快照只带**最近改过的 3 条**（`injector/index.ts:44` `MAX_PINNED_ITEMS`，另有 300 token 预算），第 4 条会被静默挤掉、超预算的那条整条不进。只回一句「已置顶」就是半句真话，所以界面上会有「置顶 4 条 · 开场只带最近改过的 3 条」。
 
@@ -196,3 +199,4 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 | `11af413` | 置顶在全库行里只在悬停时出现，已置顶常驻——状态与动作分开 |
 | `4596545` | 右列压成只写例外（日期 / 已作废 / 陪伴 / 已推翻 / 有争议） |
 | `9ab40b7` | 左栏第三页「视界」：底盘 / 本季可写 + 「看上一次」段落级对比；快照名只认目录里有的 |
+| `8b95afb` | 左栏第四页「我们」：底盘可写（新 `writeUsStanding`，无 actor 参数），近况只读 |
