@@ -13,6 +13,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { ClaimRecord, GlobalMemoryRecord } from '../global-store/types.js'
 import { MAX_PINNED_ITEMS } from '../injector/index.js'
+import { getLinguisticRule } from '../linguistics/constitution.js'
 import type { NoteEntry } from '../session-store/notes.js'
 import type { SceneRecord, SessionPageData } from '../session-store/types.js'
 
@@ -106,6 +107,27 @@ export interface PanelVaultClaim extends PanelClaim {
   readonly recordedAt: string
 }
 
+/**
+ * The Horizon: the one document both of us write. `standing` is hers alone — the store
+ * refuses the model there — while `season` is what consolidation keeps current.
+ */
+export interface PanelHorizon {
+  readonly standing: string
+  readonly season: string
+  readonly version: number
+  readonly updatedAt: string
+  readonly lastEditedBy: string
+  /** Generational snapshots in `Global/_history/`, oldest first. */
+  readonly history: readonly string[]
+}
+
+/** One earlier version, split the same way, so the panel can show what changed. */
+export interface PanelHorizonSnapshot {
+  readonly name: string
+  readonly standing: string
+  readonly season: string
+}
+
 export interface NarrativeHttpDeps {
   readonly hostSessionMap: HostSessionMap
   /** Resolves a canonical `ns-…` id to its page; null when the id is unknown. */
@@ -175,6 +197,14 @@ export interface NarrativeHttpDeps {
     id: string
     pinned: boolean
   }) => Promise<{ memory: GlobalMemoryRecord; pinnedCount: number } | null>
+  /** The Horizon as it stands, history filenames included. Null when there is none yet. */
+  readonly readHorizon?: () => Promise<PanelHorizon | null>
+  /** Her hand edit of it. Over-limit text is not refused here: the length rule binds the model. */
+  readonly saveHorizon?: (input: {
+    standing?: string
+    season?: string
+  }) => Promise<PanelHorizon | null>
+  readonly readHorizonSnapshot?: (name: string) => Promise<PanelHorizonSnapshot | null>
 }
 
 function toPanelMemory(record: GlobalMemoryRecord): PanelMemory {
@@ -275,6 +305,8 @@ export function createNarrativeApiHandler(
       route !== '/memory-verdict' &&
       route !== '/claim-verdict' &&
       route !== '/memory-pin' &&
+      route !== '/horizon' &&
+      route !== '/horizon-snapshot' &&
       route !== '/vault' &&
       route !== '/workspaces' &&
       route !== '/workspace-climate'
@@ -353,6 +385,74 @@ export function createNarrativeApiHandler(
           message: error instanceof Error ? error.message : String(error),
         })
       }
+      return
+    }
+
+    // The Horizon belongs to the vault, not to a session, so none of these need a hostId.
+    // Without it there is simply nothing to show — the panel says so.
+    if (route === '/horizon' || route === '/horizon-snapshot') {
+      if (route === '/horizon-snapshot') {
+        if ((req.method ?? 'GET') !== 'GET') {
+          sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
+          return
+        }
+        if (deps.readHorizonSnapshot === undefined) {
+          sendJson(res, 503, { ok: false, error: 'READ_UNAVAILABLE' })
+          return
+        }
+        const name = url.searchParams.get('name') ?? ''
+        if (name.trim().length === 0) {
+          sendJson(res, 400, { ok: false, error: 'MISSING_NAME' })
+          return
+        }
+        const snapshot = await deps.readHorizonSnapshot(name.trim())
+        if (snapshot === null) {
+          sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: name })
+          return
+        }
+        sendJson(res, 200, { ok: true, value: { snapshot } })
+        return
+      }
+      if ((req.method ?? 'GET') === 'POST') {
+        if (deps.saveHorizon === undefined) {
+          sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+          return
+        }
+        const body = await readJsonBody(req)
+        const patch: { standing?: string; season?: string } = {}
+        for (const key of ['standing', 'season'] as const) {
+          const value = body?.[key]
+          if (typeof value === 'string') patch[key] = value
+        }
+        if (Object.keys(patch).length === 0) {
+          sendJson(res, 400, { ok: false, error: 'NOTHING_TO_SAVE' })
+          return
+        }
+        try {
+          const saved = await deps.saveHorizon(patch)
+          if (saved === null) {
+            sendJson(res, 500, { ok: false, error: 'INTERNAL', message: 'horizon missing after write' })
+            return
+          }
+          sendJson(res, 200, { ok: true, value: { horizon: saved } })
+        } catch (error) {
+          sendJson(res, 500, {
+            ok: false,
+            error: 'INTERNAL',
+            message: error instanceof Error ? error.message : String(error),
+          })
+        }
+        return
+      }
+      if (deps.readHorizon === undefined) {
+        sendJson(res, 503, { ok: false, error: 'READ_UNAVAILABLE' })
+        return
+      }
+      const horizon = await deps.readHorizon()
+      sendJson(res, 200, {
+        ok: true,
+        value: { horizon, limit: getLinguisticRule('horizon').length.maxChars ?? 300 },
+      })
       return
     }
 

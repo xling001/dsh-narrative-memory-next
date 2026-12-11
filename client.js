@@ -67,6 +67,17 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState('');
       const [openRow, setOpenRow] = React.useState('');
       const [all, setAll] = React.useState(false);
+      // The Horizon: two sections she can edit, and the previous version to compare with.
+      const [horizon, setHorizon] = React.useState({ phase: 'idle', data: null, limit: 300, message: '' });
+      const [hdraft, setHDraft] = React.useState({ standing: '', season: '' });
+      const [hopen, setHOpen] = React.useState(false);
+      const [hsnap, setHSnap] = React.useState({
+        phase: 'idle',
+        name: '',
+        standing: '',
+        season: '',
+        message: '',
+      });
 
       const load = () => {
         callApi('/workspaces')
@@ -106,6 +117,38 @@ window.__ModuleLoader__.load({
       const showVault = () => {
         setPane('vault');
         if (vault.phase === 'idle') loadVault();
+      };
+
+      const loadHorizon = () => {
+        setHorizon((current) => ({ ...current, phase: 'loading' }));
+        callApi('/horizon')
+          .then((value) => {
+            const data = (value && value.horizon) || null;
+            setHorizon({
+              phase: data === null ? 'empty' : 'ok',
+              data: data,
+              limit: Number(value && value.limit) || 300,
+              message: '',
+            });
+            setHDraft(
+              data === null
+                ? { standing: '', season: '' }
+                : { standing: data.standing || '', season: data.season || '' },
+            );
+          })
+          .catch((error) =>
+            setHorizon({
+              phase: 'error',
+              data: null,
+              limit: 300,
+              message: String((error && error.message) || error),
+            }),
+          );
+      };
+
+      const showHorizon = () => {
+        setPane('horizon');
+        if (horizon.phase === 'idle') loadHorizon();
       };
 
       const pick = (workspace) => {
@@ -155,6 +198,57 @@ window.__ModuleLoader__.load({
           })
           .catch((error) => setNotice('没改成：' + String((error && error.message) || error)))
           .finally(() => setSaving(false));
+      };
+
+      // Both sections go as one write: the store patches each anchor in place, so her
+      // edited headings survive and the model's `season` text is not lost either.
+      const saveHorizon = () => {
+        setSaving(true);
+        setNotice('');
+        postJson('/horizon', { standing: hdraft.standing, season: hdraft.season })
+          .then((value) => {
+            const saved = (value && value.horizon) || null;
+            if (saved !== null) {
+              setHorizon({ phase: 'ok', data: saved, limit: horizon.limit, message: '' });
+              setHDraft({ standing: saved.standing || '', season: saved.season || '' });
+            }
+            setNotice(saved === null ? '写进去了，但没读到版本号' : '已写进视界 · 第 ' + String(saved.version) + ' 版');
+          })
+          .catch((error) => setNotice('没写成：' + String((error && error.message) || error)))
+          .finally(() => setSaving(false));
+      };
+
+      // The newest snapshot is the version this write replaced, so it is the one worth
+      // showing. Only its two sections are compared, since that is what she edits.
+      const openSnapshot = () => {
+        const history = (horizon.data && horizon.data.history) || [];
+        const name = history.length === 0 ? '' : history[history.length - 1];
+        setHOpen(true);
+        if (name.length === 0) {
+          setHSnap({ phase: 'none', name: '', standing: '', season: '', message: '' });
+          return;
+        }
+        setHSnap({ phase: 'loading', name: name, standing: '', season: '', message: '' });
+        callApi('/horizon-snapshot?name=' + encodeURIComponent(name))
+          .then((value) => {
+            const snapshot = (value && value.snapshot) || {};
+            setHSnap({
+              phase: 'ok',
+              name: snapshot.name || name,
+              standing: snapshot.standing || '',
+              season: snapshot.season || '',
+              message: '',
+            });
+          })
+          .catch((error) =>
+            setHSnap({
+              phase: 'error',
+              name: name,
+              standing: '',
+              season: '',
+              message: String((error && error.message) || error),
+            }),
+          );
       };
 
       const current = state.items.filter((item) => item.slug === selected)[0];
@@ -360,14 +454,165 @@ window.__ModuleLoader__.load({
         notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
       );
 
+      // Only the changed paragraphs are listed: an unchanged line tells her nothing,
+      // and the whole point of looking back is to see what moved.
+      const diffBlock = (label, before, after) => {
+        const rows = diffLines(before, after);
+        if (rows.length === 0) return null;
+        return h(
+          'div',
+          { className: 'nm-diffblock' },
+          h('p', { className: 'nm-vhead' }, label),
+          rows.map((row, i) =>
+            h(
+              'p',
+              { className: row.sign === '+' ? 'nm-diffrow nm-add' : 'nm-diffrow nm-del', key: String(i) },
+              h('span', { className: 'nm-diffsign' }, row.sign),
+              row.text,
+            ),
+          ),
+        );
+      };
+
+      const diffRows = (() => {
+        if (hsnap.phase !== 'ok') return [];
+        return [
+          diffBlock('常驻底盘', hsnap.standing, hdraft.standing),
+          diffBlock('本季', hsnap.season, hdraft.season),
+        ].filter((row) => row !== null);
+      })();
+
+      const counted = (text) => String(String(text || '').replace(/\s/g, '').length);
+
+      const horizonPane = h(
+        'section',
+        { className: 'nm-card' },
+        h('h2', { className: 'nm-h2' }, '此刻视界', h('em', { className: 'nm-en' }, 'horizon')),
+        horizon.phase === 'ok' && horizon.data !== null
+          ? h(
+              'p',
+              { className: 'nm-line nm-dim nm-climatehelp' },
+              '第 ' +
+                String(horizon.data.version) +
+                ' 版 · 上次改的是' +
+                (horizon.data.lastEditedBy === 'human' ? '你' : '模型') +
+                (horizon.data.updatedAt ? ' · ' + horizon.data.updatedAt.slice(0, 10) : ''),
+            )
+          : null,
+        horizon.phase === 'loading'
+          ? h('p', { className: 'nm-line nm-dim' }, '正在读……')
+          : horizon.phase === 'error'
+            ? h(
+                'p',
+                { className: 'nm-line' },
+                horizon.message === STALE_HOST ? STALE_HOST : '读不到：' + horizon.message,
+              )
+            : h(
+                'div',
+                null,
+                h(
+                  'div',
+                  { className: 'nm-field' },
+                  h('span', { className: 'nm-fieldlabel' }, '常驻底盘'),
+                  h(
+                    'p',
+                    { className: 'nm-line nm-dim nm-climatehelp' },
+                    '只有你能写这一栏——模型想改，代码会直接拒掉。',
+                  ),
+                  h('textarea', {
+                    className: 'nm-textarea',
+                    rows: 5,
+                    value: hdraft.standing,
+                    placeholder: '我一直站在哪儿、按什么标准出手……',
+                    onChange: (event) => setHDraft((prev) => ({ ...prev, standing: event.target.value })),
+                  }),
+                ),
+                h(
+                  'div',
+                  { className: 'nm-field' },
+                  h('span', { className: 'nm-fieldlabel' }, '本季'),
+                  h(
+                    'p',
+                    { className: 'nm-line nm-dim nm-climatehelp' },
+                    '这一栏整理时会由模型更新；你手改的，下一次整理会看到 diff。',
+                  ),
+                  h('textarea', {
+                    className: 'nm-textarea',
+                    rows: 4,
+                    value: hdraft.season,
+                    placeholder: '这一季正在推进什么、还没了结什么……',
+                    onChange: (event) => setHDraft((prev) => ({ ...prev, season: event.target.value })),
+                  }),
+                ),
+                h(
+                  'p',
+                  { className: 'nm-line nm-dim nm-pinhelp' },
+                  '底盘 ' +
+                    counted(hdraft.standing) +
+                    ' 字 · 本季 ' +
+                    counted(hdraft.season) +
+                    ' 字（' +
+                    String(horizon.limit) +
+                    ' 字是给模型的约束；你写超了不会被拒）',
+                ),
+                h(
+                  'div',
+                  { className: 'nm-boxrow' },
+                  h(
+                    'button',
+                    { className: 'nm-btn', type: 'button', disabled: saving, onClick: saveHorizon },
+                    saving ? '写入中…' : '写进视界',
+                  ),
+                  h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: loadHorizon }, '重读'),
+                  h(
+                    'button',
+                    { className: 'nm-btn nm-ghost', type: 'button', onClick: openSnapshot },
+                    '看上一次',
+                  ),
+                ),
+              ),
+        notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
+        hopen === true
+          ? h(
+              'div',
+              { className: 'nm-diff' },
+              h(
+                'p',
+                { className: 'nm-vhead' },
+                hsnap.phase === 'ok' ? '上一次 · ' + hsnap.name : '上一次',
+              ),
+              hsnap.phase === 'loading'
+                ? h('p', { className: 'nm-line nm-dim' }, '正在读……')
+                : hsnap.phase === 'none'
+                  ? h('p', { className: 'nm-line nm-dim' }, '还没有上一版——这份视界是第一次写下。')
+                  : hsnap.phase === 'error'
+                    ? h('p', { className: 'nm-line' }, '读不到那一版：' + hsnap.message)
+                    : diffRows.length === 0
+                      ? h('p', { className: 'nm-line nm-dim' }, '和上一版一样。')
+                      : diffRows,
+              hsnap.phase === 'ok'
+                ? h(
+                    'p',
+                    { className: 'nm-line nm-dim nm-pinhelp' },
+                    '− 是上一版有、+ 是现在框里有。保存过才会成为「现在」。',
+                  )
+                : null,
+            )
+          : null,
+      );
+
       const footLeft =
         pane === 'vault'
           ? vault.phase === 'ok'
             ? '手记 ' + String(vault.memories.length) + ' · 判断 ' + String(vault.claims.length)
             : ''
-          : state.phase === 'ok'
-            ? state.items.length + ' 个工作区'
-            : '';
+          : pane === 'horizon'
+            ? horizon.phase === 'ok' && horizon.data !== null
+              ? '第 ' + String(horizon.data.version) + ' 版 · 历史 ' + String((horizon.data.history || []).length) + ' 份'
+              : ''
+            : state.phase === 'ok'
+              ? state.items.length + ' 个工作区'
+              : '';
 
       return h(
         'div',
@@ -400,10 +645,21 @@ window.__ModuleLoader__.load({
             },
             '全库',
           ),
+          h(
+            'button',
+            {
+              className: pane === 'horizon' ? 'nm-pane nm-paneon' : 'nm-pane',
+              type: 'button',
+              onClick: showHorizon,
+            },
+            '视界',
+          ),
         ),
         pane === 'vault'
           ? vaultPane
-          : h(
+          : pane === 'horizon'
+            ? horizonPane
+            : h(
         'div',
         null,
         h(
@@ -483,7 +739,15 @@ window.__ModuleLoader__.load({
           'footer',
           { className: 'nm-foot' },
           h('span', null, footLeft),
-          h('span', { className: 'nm-meta' }, pane === 'vault' ? '整库 · 只读' : '气候只由人写'),
+          h(
+            'span',
+            { className: 'nm-meta' },
+            pane === 'vault'
+              ? '整库 · 只读'
+              : pane === 'horizon'
+                ? '底盘只由人写'
+                : '气候只由人写',
+          ),
         ),
       );
     }
@@ -536,6 +800,48 @@ window.__ModuleLoader__.load({
         return '已置顶 · 现在有 ' + String(count) + ' 条，开场只带最近改过的 ' + String(limit) + ' 条';
       }
       return '已置顶 · 下一场开场会带它';
+    }
+
+    // Paragraph-level diff by longest common subsequence. The Horizon is a couple of
+    // hundred characters, so an honest O(n·m) walk is cheaper than a dependency, and
+    // paragraph granularity matches how it is written.
+    function diffLines(before, after) {
+      const a = String(before || '').split('\n');
+      const b = String(after || '').split('\n');
+      const n = a.length;
+      const m = b.length;
+      const table = [];
+      for (let i = 0; i <= n; i += 1) table.push(new Array(m + 1).fill(0));
+      for (let i = n - 1; i >= 0; i -= 1) {
+        for (let j = m - 1; j >= 0; j -= 1) {
+          table[i][j] =
+            a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+        }
+      }
+      const out = [];
+      let i = 0;
+      let j = 0;
+      while (i < n && j < m) {
+        if (a[i] === b[j]) {
+          i += 1;
+          j += 1;
+        } else if (table[i + 1][j] >= table[i][j + 1]) {
+          out.push({ sign: '-', text: a[i] });
+          i += 1;
+        } else {
+          out.push({ sign: '+', text: b[j] });
+          j += 1;
+        }
+      }
+      while (i < n) {
+        out.push({ sign: '-', text: a[i] });
+        i += 1;
+      }
+      while (j < m) {
+        out.push({ sign: '+', text: b[j] });
+        j += 1;
+      }
+      return out.filter((row) => row.text.trim().length > 0);
     }
 
     function sessionIdFromProps(props) {      const candidates = [
@@ -1570,6 +1876,13 @@ window.__ModuleLoader__.load({
       .nm-vmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;
         letter-spacing:.04em}
       .nm-pinhelp{font-size:11px;margin:-6px 0 12px}
+      /* What changed between the previous version and the box she is looking at. */
+      .nm-diff{margin-top:14px;padding-top:12px;border-top:1px dotted var(--nm-rule)}
+      .nm-diffblock + .nm-diffblock{margin-top:10px}
+      .nm-diffrow{display:flex;gap:8px;margin:0 0 4px;font:400 12.5px/1.8 "Songti SC","Source Han Serif SC",serif}
+      .nm-diffsign{flex:0 0 auto;color:var(--nm-ink2);font:400 10px/2 ui-monospace,Consolas,monospace}
+      .nm-diffrow.nm-add{color:var(--nm-hover)}
+      .nm-diffrow.nm-del{color:var(--nm-ink2);text-decoration:line-through;opacity:.85}
       .nm-tab{--nm-ink:var(--dsw-alias-label-primary);--nm-ink2:var(--dsw-alias-label-secondary);
         --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
         --nm-accent:#A79BC7;

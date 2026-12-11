@@ -415,6 +415,67 @@ describe('client half', () => {
     expect(text).not.toContain('写进气候文件')
   })
 
+  it('opens the Horizon with its two sections, and shows what the last version said', async () => {
+    // Page hook order: state, selected, drafts, label, saving, notice, pane, vault,
+    // query, openRow, all, horizon, hdraft, hopen, hsnap
+    const registrations = await loadClient([
+      { phase: 'ok', items: [], message: '' },
+      '',
+      { pitfalls: '', rhythm: '', tone: '' },
+      '她',
+      false,
+      '',
+      'horizon',
+      { phase: 'ok', memories: [], claims: [], pinnedLimit: 3, message: '' },
+      '',
+      '',
+      false,
+      {
+        phase: 'ok',
+        limit: 300,
+        message: '',
+        data: {
+          standing: '我一直按证据说话',
+          season: '这一季在接前端数据',
+          version: 7,
+          updatedAt: '2026-12-11T10:00:00.000Z',
+          lastEditedBy: 'human',
+          history: ['horizon-humanbak-20261211.md'],
+        },
+      },
+      { standing: '我一直按证据说话', season: '这一季在接前端数据' },
+      true,
+      {
+        phase: 'ok',
+        name: 'horizon-humanbak-20261211.md',
+        standing: '旧底盘',
+        season: '这一季在接前端数据',
+        message: '',
+      },
+    ])
+    const page = registrations.find((entry) => entry.slot === 'main')
+    const tree = { type: page?.component as never, props: {}, children: [] }
+    resetHooks()
+    const text = textOf(tree)
+    expect(text).toContain('此刻视界')
+    expect(text).toContain('常驻底盘')
+    // The boundary between the two sections is the whole point of the page.
+    expect(text).toContain('只有你能写这一栏')
+    expect(text).toContain('这一栏整理时会由模型更新')
+    expect(text).toContain('第 7 版')
+    expect(text).toContain('上次改的是你')
+    expect(text).toContain('300 字是给模型的约束')
+    expect(text).toContain('上一次 · horizon-humanbak-20261211.md')
+    // Only the paragraph that moved is listed: one line out, one line in. The season
+    // did not change, so it draws no rows at all.
+    resetHooks()
+    const rows = findNodes(tree, (node) => String(node.props.className || '').includes('nm-diffrow'))
+    expect(rows).toHaveLength(2)
+    expect(textOf(rows)).toContain('旧底盘')
+    expect(textOf(rows)).toContain('我一直按证据说话')
+    expect(textOf(rows)).not.toContain('这一季在接前端数据')
+  })
+
   it('injects its stylesheet', async () => {
     await loadClient([])
     expect(lastStyle).toContain('.nm-tab{')

@@ -457,6 +457,47 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         const pinnedNow = await globalStore.listPinnedMemories(Number.MAX_SAFE_INTEGER)
         return { memory, pinnedCount: pinnedNow.length }
       },
+      // The Horizon is the one document both of us write. `standing` is hers alone —
+      // the store refuses actor="model" there — and `season` is what consolidation
+      // keeps current. Her edit is journalled as a human diff, which is how the next
+      // consolidation learns what moved.
+      readHorizon: async () => {
+        const doc = await globalStore.readHorizon()
+        const history = await globalStore.listHistorySnapshots('horizon').catch(() => [])
+        if (doc === null) {
+          return { standing: '', season: '', version: 0, updatedAt: '', lastEditedBy: '', history }
+        }
+        return {
+          standing: doc.standing,
+          season: doc.season,
+          version: doc.version,
+          updatedAt: doc.updatedAt,
+          lastEditedBy: doc.lastEditedBy,
+          history,
+        }
+      },
+      saveHorizon: async (input) => {
+        const doc = await globalStore.writeHorizon({
+          ...(input.standing === undefined ? {} : { standing: input.standing }),
+          ...(input.season === undefined ? {} : { season: input.season }),
+          actor: 'human',
+          reason: '界面里手写',
+        })
+        const history = await globalStore.listHistorySnapshots('horizon').catch(() => [])
+        return {
+          standing: doc.standing,
+          season: doc.season,
+          version: doc.version,
+          updatedAt: doc.updatedAt,
+          lastEditedBy: doc.lastEditedBy,
+          history,
+        }
+      },
+      readHorizonSnapshot: async (name) => {
+        const snapshot = await globalStore.readHistorySnapshot(name)
+        if (snapshot === null) return null
+        return { name: snapshot.name, standing: snapshot.standing, season: snapshot.season }
+      },
       // Renames never reach the vault, so the panel asks the host for the title it
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {

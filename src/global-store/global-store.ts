@@ -321,6 +321,29 @@ export class GlobalStore {
   }
 
   /**
+   * Read one generational snapshot back, for showing her what the previous version
+   * said. The name arrives from the panel, so it is accepted only if it is a plain
+   * filename that is already in the directory listing — never sanitised into a path.
+   */
+  async readHistorySnapshot(
+    name: string,
+  ): Promise<{ name: string; raw: string; standing: string; season: string } | null> {
+    if (basename(name) !== name || !name.endsWith('.md')) return null
+    const known = await this.listHistorySnapshots()
+    if (!known.includes(name)) return null
+    let raw: string
+    try {
+      raw = await readFile(join(this.paths.globalHistoryRoot(), name), 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+    const parsed = parseFrontmatterDoc(raw)
+    const sections = this.parseHorizonBodySections(parsed.body.trim())
+    return { name, raw, standing: sections.standing, season: sections.season }
+  }
+
+  /**
    * Delete history snapshots that did not exist in `before`. Used by Stage B
    * rollback: a failed transaction must not leave orphan rewrite backups
    * behind (they would also misleadingly look like successful generations).

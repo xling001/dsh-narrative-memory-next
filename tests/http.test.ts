@@ -572,6 +572,66 @@ describe('panel api', () => {
     expect(unwired.status).toBe(503)
   })
 
+  it('lets her read and write the Horizon, and look at the version before this one', async () => {
+    const saved: { standing?: string; season?: string }[] = []
+    const horizon = {
+      standing: '我一直按证据说话',
+      season: '这一季在接前端数据',
+      version: 7,
+      updatedAt: '2026-12-11T10:00:00.000Z',
+      lastEditedBy: 'human',
+      history: ['horizon-humanbak-20261211-100000.md'],
+    }
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      readHorizon: () => Promise.resolve(horizon),
+      saveHorizon: (input) => {
+        saved.push({ ...input })
+        return Promise.resolve({
+          ...horizon,
+          version: 8,
+          ...(input.standing === undefined ? {} : { standing: input.standing }),
+        })
+      },
+      readHorizonSnapshot: (name) =>
+        Promise.resolve(
+          name === 'horizon-humanbak-20261211-100000.md'
+            ? { name, standing: '旧底盘', season: '旧本季' }
+            : null,
+        ),
+    })
+
+    const read = await call(handler, `${NARRATIVE_API_PREFIX}/horizon`)
+    expect(read.status).toBe(200)
+    expect(read.body).toMatchObject({
+      ok: true,
+      value: { horizon: { version: 7, standing: '我一直按证据说话' }, limit: 300 },
+    })
+
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/horizon`, { season: '这一季改了' })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({ ok: true, value: { horizon: { version: 8 } } })
+    expect(saved).toEqual([{ season: '这一季改了' }])
+
+    const nothing = await callPost(handler, `${NARRATIVE_API_PREFIX}/horizon`, {})
+    expect(nothing.status).toBe(400)
+    expect(nothing.body).toMatchObject({ ok: false, error: 'NOTHING_TO_SAVE' })
+
+    const snap = await call(
+      handler,
+      `${NARRATIVE_API_PREFIX}/horizon-snapshot?name=horizon-humanbak-20261211-100000.md`,
+    )
+    expect(snap.status).toBe(200)
+    expect(snap.body).toMatchObject({ ok: true, value: { snapshot: { standing: '旧底盘' } } })
+
+    const noName = await call(handler, `${NARRATIVE_API_PREFIX}/horizon-snapshot`)
+    expect(noName.status).toBe(400)
+    expect(noName.body).toMatchObject({ ok: false, error: 'MISSING_NAME' })
+
+    const ghost = await call(handler, `${NARRATIVE_API_PREFIX}/horizon-snapshot?name=horizon-nope.md`)
+    expect(ghost.status).toBe(404)
+  })
+
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)

@@ -775,6 +775,33 @@ describe('M3 global-store & bitemporal claims ledger', () => {
     await globalStore.restoreMemoryRaw(changed[0]!.filePath, changed[0]!.previousRaw)
   })
 
+  it('读回上一版: a snapshot reads back by its section, and only by a name on disk', async () => {
+    await globalStore.writeHorizon({
+      standing: '第一版底盘',
+      season: '第一季',
+      actor: 'human',
+      now: new Date('2026-12-09T10:00:00.000Z'),
+    })
+    await globalStore.writeHorizon({
+      standing: '第二版底盘',
+      season: '第二季',
+      actor: 'human',
+      now: new Date('2026-12-10T10:00:00.000Z'),
+    })
+
+    const history = await globalStore.listHistorySnapshots('horizon')
+    expect(history).toHaveLength(1)
+    const snap = await globalStore.readHistorySnapshot(history[0]!)
+    expect(snap?.standing).toBe('第一版底盘')
+    expect(snap?.season).toBe('第一季')
+
+    // A name that is not in the listing never resolves, however it is spelled: the
+    // panel supplies this string, so it must not be able to walk out of the folder.
+    expect(await globalStore.readHistorySnapshot('../../narrative-horizon.md')).toBeNull()
+    expect(await globalStore.readHistorySnapshot('horizon-nope-20260101.md')).toBeNull()
+    expect(await globalStore.readHistorySnapshot(`${history[0]!}/../x.md`)).toBeNull()
+  })
+
   it('人的作废: a decision keeps its statement, gains the reason, and only an unreplaced one comes back', async () => {
     const alone = await claimsStore.upsertClaim({
       entity: 'project:dshproject',
