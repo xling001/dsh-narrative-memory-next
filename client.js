@@ -213,7 +213,7 @@ window.__ModuleLoader__.load({
               : h(
                   'button',
                   {
-                    className: 'nm-leave',
+                    className: pin.pinned ? 'nm-leave nm-pinned' : 'nm-leave',
                     type: 'button',
                     onClick: () => pinVault(pin, pin.pinned !== true),
                     title: pin.pinned
@@ -1677,6 +1677,12 @@ window.__ModuleLoader__.load({
       /* Two verbs on one decision read as one cluster at the right edge. */
       .nm-claim .nm-leave + .nm-leave{margin-left:0}
       .nm-claimbox:hover .nm-leave,.nm-rowline:hover .nm-leave,.nm-leave:focus-visible{opacity:.9}
+      /* Twice-pinned is a state and stays legible; the act of pinning only surfaces
+         under the pointer, so twenty rows do not read as twenty verbs. */
+      .nm-vrow .nm-leave:not(.nm-pinned){opacity:0}
+      .nm-vrow:hover .nm-leave:not(.nm-pinned){opacity:.4}
+      .nm-vrow .nm-leave.nm-pinned{opacity:.55}
+      .nm-vrow:hover .nm-leave.nm-pinned{opacity:.9}
       .nm-leave:hover{color:var(--nm-hover);border-bottom-color:var(--nm-accent)}
       .nm-rowline{display:flex;align-items:center;gap:8px}
       .nm-rowline .nm-scenerow{flex:1;min-width:0}
