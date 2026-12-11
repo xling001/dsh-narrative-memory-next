@@ -401,7 +401,10 @@ describe('client half', () => {
     expect(text).toContain('第二次才会把 dist 写全。')
     expect(text).not.toContain('紫罗兰明天再调')
     expect(text).toContain('构建日志只看本场')
-    expect(text).toContain('project:dshproject')
+    // The row is told by its attribute alone; the entity is repeated once per row
+    // otherwise, and it is the same for every judgement in the vault.
+    expect(text).toContain('panel_scope')
+    expect(text).not.toContain('project:dshproject')
     // Every memory row can be pinned from here; a claim row cannot.
     expect(text).toContain('置顶')
     resetHooks()

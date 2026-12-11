@@ -191,6 +191,10 @@ window.__ModuleLoader__.load({
       const pinnedNow = vault.memories.filter((memory) => memory.pinned && memory.status === 'active');
       const pinLimit = vault.pinnedLimit || 3;
 
+      // The right-hand column names only what is exceptional. Nearly every entry in
+      // this vault is work-track and derived, so repeating that on every row is noise;
+      // a companion-track entry and a voided or contested one do say so — those change
+      // how the row should be read. Everything else stays on the date alone.
       const vaultRow = (key, name, meta, text, voided, pin) =>
         h(
           'div',
@@ -302,8 +306,8 @@ window.__ModuleLoader__.load({
                         memory.kind ? memory.kind + ' · ' + (memory.title || memory.id) : memory.title || memory.id,
                         [
                           memory.dateStamp,
-                          memory.track,
-                          memory.status === 'superseded' ? '已作废' : memory.provenance,
+                          memory.status === 'superseded' ? '已作废' : '',
+                          memory.track === 'companion' ? '陪伴' : '',
                         ]
                           .filter(Boolean)
                           .join(' · '),
@@ -323,15 +327,18 @@ window.__ModuleLoader__.load({
                       vaultRow(
                         'c:' + claim.id,
                         claim.statement || claim.id,
-                        (claim.entity || '') +
-                          ' · ' +
-                          (claim.attribute || '') +
+                        (claim.attribute || '') +
                           (claim.status === 'superseded'
                             ? ' · 已推翻'
                             : claim.status === 'disputed'
                               ? ' · 有争议'
                               : ''),
-                        claim.correctionNote || '',
+                        [
+                          claim.entity ? claim.entity + ' · ' + (claim.attribute || '') : '',
+                          claim.correctionNote ? '理由：' + claim.correctionNote : '',
+                        ]
+                          .filter(Boolean)
+                          .join('\n'),
                         claim.status === 'superseded',
                       ),
                     ),
