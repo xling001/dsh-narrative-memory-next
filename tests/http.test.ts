@@ -73,6 +73,33 @@ const page: SessionPageData = {
   raw: '',
 }
 
+/**
+ * A memory born in a session other than this one. The vault route must show it; the
+ * session routes must not — that difference is the whole point of the wide view.
+ */
+const otherSessionNote = {
+  id: 'note-2',
+  kind: 'note' as const,
+  track: 'work' as const,
+  title: '别的场次写的手记',
+  slug: 'elsewhere',
+  dateStamp: '20261201',
+  shortId: '2b34',
+  filePath: 'ignored',
+  createdAt: '2026-12-01T11:00:00.000Z',
+  updatedAt: '2026-12-01T11:00:00.000Z',
+  provenance: 'derived' as const,
+  originSessionId: 'ns-other',
+  originSceneIds: [],
+  originTurnIds: [],
+  digestedIds: [],
+  tinted: false,
+  tones: [],
+  binding: 'session' as const,
+  status: 'active' as const,
+  body: '她说构建要跑两次才稳。',
+}
+
 function deps(mapped: Record<string, string>) {
   return {
     hostSessionMap: {
@@ -462,6 +489,44 @@ describe('panel api', () => {
     })
     expect(ghost.status).toBe(404)
   })
+  it('reads the whole vault in one call: every memory and the full ledger, no hostId', async () => {
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      listAllMemories: () => Promise.resolve([otherSessionNote]),
+    })
+    const result = await call(handler, `${NARRATIVE_API_PREFIX}/vault`)
+    expect(result.status).toBe(200)
+    const value = (
+      result.body as {
+        value: {
+          memories: { id: string; title: string; dateStamp: string; originSessionId: string }[]
+          claims: { id: string; entity: string; attribute: string; status: string }[]
+        }
+      }
+    ).value
+
+    // A memory born elsewhere still shows up here: this view is not session-scoped.
+    expect(value.memories.map((memory) => memory.id)).toEqual(['note-2'])
+    expect(value.memories[0]).toMatchObject({
+      title: '别的场次写的手记',
+      dateStamp: '20261201',
+      originSessionId: 'ns-other',
+    })
+    // And the ledger arrives whole, superseded entries included.
+    expect(value.claims.map((claim) => claim.id)).toEqual(['claim-1', 'claim-2'])
+    expect(value.claims[0]).toMatchObject({
+      entity: 'project:dshproject',
+      attribute: 'panel_scope',
+      status: 'valid',
+    })
+
+    // Without a reader on the host side the route says so instead of pretending empty.
+    const blind = createNarrativeApiHandler(deps({}))
+    const missing = await call(blind, `${NARRATIVE_API_PREFIX}/vault`)
+    expect(missing.status).toBe(503)
+    expect(missing.body).toMatchObject({ ok: false, error: 'READ_UNAVAILABLE' })
+  })
+
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)

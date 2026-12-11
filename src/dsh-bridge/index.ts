@@ -313,6 +313,11 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
             includeSuperseded: true,
           })
           .catch(() => []),
+      // The left panel is the only caller: every memory in the vault, no session filter.
+      listAllMemories: () =>
+        globalStore
+          .listMemories({ includeCold: true, includeDigested: true, includeSuperseded: true })
+          .catch(() => []),
       readNotes: (nsId) =>
         isCanonicalNsSessionId(nsId) ? notes.read(nsId) : Promise.resolve([]),
       appendNote: (nsId, input) => notes.append(nsId, input),

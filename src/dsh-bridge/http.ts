@@ -92,6 +92,19 @@ export interface PanelMemory {
   readonly pinned: boolean
 }
 
+/** One memory as the vault view lists it: the same record, plus where and when it was born. */
+export interface PanelVaultMemory extends PanelMemory {
+  readonly dateStamp: string
+  readonly originSessionId: string
+}
+
+/** One decision with the subject it is about — that is how a ledger reads from above. */
+export interface PanelVaultClaim extends PanelClaim {
+  readonly entity: string
+  readonly attribute: string
+  readonly recordedAt: string
+}
+
 export interface NarrativeHttpDeps {
   readonly hostSessionMap: HostSessionMap
   /** Resolves a canonical `ns-…` id to its page; null when the id is unknown. */
@@ -105,6 +118,11 @@ export interface NarrativeHttpDeps {
   readonly listClaims: () => Promise<ClaimRecord[]>
   /** Memories this session gave birth to, whatever track or lifecycle state. */
   readonly listMemories: (nsId: string) => Promise<GlobalMemoryRecord[]>
+  /**
+   * Every memory in the vault, whatever track or lifecycle state. The session tab
+   * shows one session's own; the left panel is the only place that sees them all.
+   */
+  readonly listAllMemories?: () => Promise<GlobalMemoryRecord[]>
   /**
    * Current host title for a session id. The vault records the title as it was
    * when the page was created; renames never reach it, so the panel asks the host
@@ -146,6 +164,21 @@ export interface NarrativeHttpDeps {
     voided: boolean
     reason?: string
   }) => Promise<ClaimRecord | null>
+}
+
+function toPanelMemory(record: GlobalMemoryRecord): PanelMemory {
+  return {
+    id: record.id,
+    kind: record.kind,
+    title: record.title,
+    track: record.track,
+    provenance: record.provenance,
+    status: record.status,
+    ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
+    ...(record.supersededReason === undefined ? {} : { supersededReason: record.supersededReason }),
+    body: record.body,
+    pinned: record.pinned === true,
+  }
 }
 
 /** One decision, trimmed to what a reader needs to see it was decided and then overruled. */
@@ -230,10 +263,38 @@ export function createNarrativeApiHandler(
       route !== '/notes/remove' &&
       route !== '/memory-verdict' &&
       route !== '/claim-verdict' &&
+      route !== '/vault' &&
       route !== '/workspaces' &&
       route !== '/workspace-climate'
     ) {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: `${req.method ?? 'GET'} ${route}` })
+      return
+    }
+
+    // The whole vault, in one read: every memory of every session and the full
+    // ledger. The session tab is deliberately narrower; this is the only wide view.
+    if (route === '/vault') {
+      if (deps.listAllMemories === undefined) {
+        sendJson(res, 503, { ok: false, error: 'READ_UNAVAILABLE' })
+        return
+      }
+      const [records, claims] = await Promise.all([deps.listAllMemories(), deps.listClaims()])
+      const memories = records.map(
+        (record): PanelVaultMemory => ({
+          ...toPanelMemory(record),
+          dateStamp: record.dateStamp,
+          originSessionId: record.originSessionId,
+        }),
+      )
+      const ledger = claims.map(
+        (claim): PanelVaultClaim => ({
+          ...toPanelClaim(claim),
+          entity: claim.entity,
+          attribute: claim.attribute,
+          recordedAt: claim.recordedAt,
+        }),
+      )
+      sendJson(res, 200, { ok: true, value: { memories, claims: ledger } })
       return
     }
 
@@ -480,23 +541,7 @@ export function createNarrativeApiHandler(
       }
       if (route === '/memories') {
         const records = await deps.listMemories(nsId)
-        const value = records.map(
-          (record): PanelMemory => ({
-            id: record.id,
-            kind: record.kind,
-            title: record.title,
-            track: record.track,
-            provenance: record.provenance,
-            status: record.status,
-            ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
-            ...(record.supersededReason === undefined
-              ? {}
-              : { supersededReason: record.supersededReason }),
-            body: record.body,
-            pinned: record.pinned === true,
-          }),
-        )
-        sendJson(res, 200, { ok: true, value: { hostId, nsId, memories: value } })
+        sendJson(res, 200, { ok: true, value: { hostId, nsId, memories: records.map(toPanelMemory) } })
         return
       }
       const scenes = await deps.listScenes(nsId)

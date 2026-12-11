@@ -342,6 +342,74 @@ describe('client half', () => {
     expect(boxes[0]?.props.value).toBe('范围记反了')
   })
 
+  it('reads the whole vault in the second pane, and narrows it by what she types', async () => {
+    // Page hook order: state, selected, drafts, label, saving, notice, pane, vault,
+    // query, openRow, all
+    const registrations = await loadClient([
+      { phase: 'ok', items: [], message: '' },
+      '',
+      { pitfalls: '', rhythm: '', tone: '' },
+      '她',
+      false,
+      '',
+      'vault',
+      {
+        phase: 'ok',
+        message: '',
+        memories: [
+          {
+            id: 'note-1',
+            kind: 'note',
+            title: '构建要跑两次才稳',
+            dateStamp: '20261210',
+            track: 'work',
+            provenance: 'derived',
+            status: 'active',
+            body: '第二次才会把 dist 写全。',
+          },
+          {
+            id: 'note-2',
+            kind: 'note',
+            title: '紫罗兰明天再调',
+            dateStamp: '20261209',
+            track: 'work',
+            provenance: 'derived',
+            status: 'superseded',
+            body: '后来发现不是颜色的问题。',
+          },
+        ],
+        claims: [
+          {
+            id: 'claim-1',
+            statement: '构建日志只看本场',
+            status: 'valid',
+            entity: 'project:dshproject',
+            attribute: 'panel_scope',
+          },
+        ],
+      },
+      '构建',
+      'm:note-1',
+    ])
+    const page = registrations.find((entry) => entry.slot === 'main')
+    const tree = { type: page?.component as never, props: {}, children: [] }
+    resetHooks()
+    const text = textOf(tree)
+    expect(text).toContain('全库')
+    // The match survives; what she did not ask for is filtered out of both lists.
+    expect(text).toContain('构建要跑两次才稳')
+    expect(text).toContain('第二次才会把 dist 写全。')
+    expect(text).not.toContain('紫罗兰明天再调')
+    expect(text).toContain('构建日志只看本场')
+    expect(text).toContain('project:dshproject')
+    resetHooks()
+    const search = findNodes(tree, (node) => node.props.type === 'search')
+    expect(search).toHaveLength(1)
+    expect(search[0]?.props.value).toBe('构建')
+    // Reading is all this pane does.
+    expect(text).not.toContain('写进气候文件')
+  })
+
   it('injects its stylesheet', async () => {
     await loadClient([])
     expect(lastStyle).toContain('.nm-tab{')

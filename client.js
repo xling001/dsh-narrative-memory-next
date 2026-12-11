@@ -54,6 +54,13 @@ window.__ModuleLoader__.load({
       const [label, setLabel] = React.useState('她');
       const [saving, setSaving] = React.useState(false);
       const [notice, setNotice] = React.useState('');
+      // Two panes: the workspaces whose climate she writes, and the whole vault read
+      // from above. The second one loads only when she asks for it.
+      const [pane, setPane] = React.useState('workspaces');
+      const [vault, setVault] = React.useState({ phase: 'idle', memories: [], claims: [], message: '' });
+      const [query, setQuery] = React.useState('');
+      const [openRow, setOpenRow] = React.useState('');
+      const [all, setAll] = React.useState(false);
 
       const load = () => {
         callApi('/workspaces')
@@ -63,10 +70,36 @@ window.__ModuleLoader__.load({
           );
       };
 
+      const loadVault = () => {
+        setVault((current) => ({ ...current, phase: 'loading' }));
+        callApi('/vault')
+          .then((value) =>
+            setVault({
+              phase: 'ok',
+              memories: (value && value.memories) || [],
+              claims: (value && value.claims) || [],
+              message: '',
+            }),
+          )
+          .catch((error) =>
+            setVault({
+              phase: 'error',
+              memories: [],
+              claims: [],
+              message: String((error && error.message) || error),
+            }),
+          );
+      };
+
       React.useEffect(() => {
         load();
         return undefined;
       }, []);
+
+      const showVault = () => {
+        setPane('vault');
+        if (vault.phase === 'idle') loadVault();
+      };
 
       const pick = (workspace) => {
         setSelected(workspace.slug);
@@ -113,6 +146,155 @@ window.__ModuleLoader__.load({
           }),
         );
 
+      // The search is a plain substring match held here, not a query sent to the
+      // vault: a few hundred rows filter instantly and there is nothing to index.
+      const needle = query.trim().toLowerCase();
+      const matches = (...parts) => parts.join(' ').toLowerCase().includes(needle);
+      const hitMemories = vault.memories.filter(
+        (memory) =>
+          needle.length === 0 ||
+          matches(memory.title || '', memory.body || '', memory.kind || ''),
+      );
+      const hitClaims = vault.claims.filter(
+        (claim) =>
+          needle.length === 0 ||
+          matches(claim.statement || '', claim.entity || '', claim.attribute || ''),
+      );
+
+      const vaultRow = (key, name, meta, text, voided) =>
+        h(
+          'div',
+          { className: 'nm-vbox', key: key },
+          h(
+            'button',
+            {
+              className: 'nm-vrow',
+              type: 'button',
+              onClick: () => setOpenRow(openRow === key ? '' : key),
+              'aria-expanded': openRow === key,
+            },
+            h('span', { className: voided ? 'nm-vname nm-struck' : 'nm-vname' }, name),
+            h('span', { className: 'nm-vmeta' }, meta),
+          ),
+          openRow === key
+            ? h(
+                'div',
+                { className: 'nm-scenebody' },
+                (text || '').split('\n').map((line, i) =>
+                  line.trim().length > 0 ? h('p', { className: 'nm-line', key: String(i) }, line) : null,
+                ),
+              )
+            : null,
+        );
+
+      const vaultHead = (title, count, rest) =>
+        h(
+          'p',
+          { className: 'nm-vhead' },
+          title + ' ' + String(count),
+          rest === undefined ? null : h('span', { className: 'nm-vmore' }, rest),
+        );
+
+      // Nothing in the vault pane writes: voiding stays in the session tab, where the
+      // context that justified the entry is still on screen.
+      const vaultPane = h(
+        'section',
+        { className: 'nm-card' },
+        h('h2', { className: 'nm-h2' }, '全库', h('em', { className: 'nm-en' }, 'vault')),
+        h(
+          'p',
+          { className: 'nm-line nm-dim nm-climatehelp' },
+          '整个库，不论哪一场写的；只读。要作废就回那一场的页签，那里看得见上下文。',
+        ),
+        h('input', {
+          className: 'nm-search',
+          type: 'search',
+          value: query,
+          placeholder: '搜标题、正文、判断……',
+          onChange: (event) => setQuery(event.target.value),
+        }),
+        vault.phase === 'loading'
+          ? h('p', { className: 'nm-line nm-dim' }, '正在读库……')
+          : vault.phase === 'error'
+            ? h(
+                'p',
+                { className: 'nm-line' },
+                vault.message === STALE_HOST ? STALE_HOST : '读不到库：' + vault.message,
+              )
+            : h(
+                'div',
+                null,
+                vaultHead('手记', hitMemories.length, needle.length === 0 ? undefined : '对上'),
+                hitMemories.length === 0
+                  ? h(
+                      'p',
+                      { className: 'nm-line nm-dim' },
+                      needle.length === 0 ? '库里还没有手记。' : '没有对上的手记。',
+                    )
+                  : (all ? hitMemories : hitMemories.slice(0, 12)).map((memory) =>
+                      vaultRow(
+                        'm:' + memory.id,
+                        memory.kind ? memory.kind + ' · ' + (memory.title || memory.id) : memory.title || memory.id,
+                        [
+                          memory.dateStamp,
+                          memory.track,
+                          memory.status === 'superseded' ? '已作废' : memory.provenance,
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                        memory.body,
+                        memory.status === 'superseded',
+                      ),
+                    ),
+                vaultHead('判断', hitClaims.length),
+                hitClaims.length === 0
+                  ? h(
+                      'p',
+                      { className: 'nm-line nm-dim' },
+                      needle.length === 0 ? '库里还没有判断。' : '没有对上的判断。',
+                    )
+                  : (all ? hitClaims : hitClaims.slice(0, 12)).map((claim) =>
+                      vaultRow(
+                        'c:' + claim.id,
+                        claim.statement || claim.id,
+                        (claim.entity || '') +
+                          ' · ' +
+                          (claim.attribute || '') +
+                          (claim.status === 'superseded'
+                            ? ' · 已推翻'
+                            : claim.status === 'disputed'
+                              ? ' · 有争议'
+                              : ''),
+                        claim.correctionNote || '',
+                        claim.status === 'superseded',
+                      ),
+                    ),
+              ),
+        vault.phase === 'ok' && !all && hitMemories.length + hitClaims.length > 24
+          ? h(
+              'button',
+              { className: 'nm-btn nm-ghost', type: 'button', onClick: () => setAll(true) },
+              '还要看全部 ' + String(hitMemories.length + hitClaims.length) + ' 条',
+            )
+          : null,
+        vault.phase === 'ok'
+          ? h(
+              'div',
+              { className: 'nm-boxrow' },
+              h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: loadVault }, '重读'),
+            )
+          : null,
+      );
+
+      const footLeft =
+        pane === 'vault'
+          ? vault.phase === 'ok'
+            ? '手记 ' + String(vault.memories.length) + ' · 判断 ' + String(vault.claims.length)
+            : ''
+          : state.phase === 'ok'
+            ? state.items.length + ' 个工作区'
+            : '';
+
       return h(
         'div',
         { className: 'nm-page' },
@@ -123,6 +305,33 @@ window.__ModuleLoader__.load({
           h('h1', { className: 'nm-title' }, '叙事记忆'),
           h('span', { className: 'nm-chip' }, '全局面板'),
         ),
+        h(
+          'nav',
+          { className: 'nm-panes' },
+          h(
+            'button',
+            {
+              className: pane === 'workspaces' ? 'nm-pane nm-paneon' : 'nm-pane',
+              type: 'button',
+              onClick: () => setPane('workspaces'),
+            },
+            '工作区',
+          ),
+          h(
+            'button',
+            {
+              className: pane === 'vault' ? 'nm-pane nm-paneon' : 'nm-pane',
+              type: 'button',
+              onClick: showVault,
+            },
+            '全库',
+          ),
+        ),
+        pane === 'vault'
+          ? vaultPane
+          : h(
+        'div',
+        null,
         h(
           'section',
           { className: 'nm-card' },
@@ -195,11 +404,12 @@ window.__ModuleLoader__.load({
               notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
               h('p', { className: 'nm-line nm-dim nm-wspath' }, current.climatePath),
             ),
+          ),
         h(
           'footer',
           { className: 'nm-foot' },
-          h('span', null, state.phase === 'ok' ? state.items.length + ' 个工作区' : ''),
-          h('span', { className: 'nm-meta' }, '全局面板 · 第一版'),
+          h('span', null, footLeft),
+          h('span', { className: 'nm-meta' }, pane === 'vault' ? '整库 · 只读' : '气候只由人写'),
         ),
       );
     }
@@ -1222,6 +1432,31 @@ window.__ModuleLoader__.load({
         font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.06em}
       .nm-climatehelp{font-size:11px;margin-bottom:12px}
       .nm-wspath{font-size:10px;margin-top:10px}
+      /* Two panes under the title: the workspaces, and the whole vault. */
+      .nm-panes{display:flex;gap:18px;max-width:720px;margin:0 0 14px;padding:0 2px}
+      .nm-pane{padding:0 0 3px;border:none;border-bottom:1px solid transparent;background:none;
+        cursor:pointer;color:var(--nm-ink2);font:400 12.5px/1.6 "Songti SC","Source Han Serif SC",serif;
+        letter-spacing:.1em}
+      .nm-pane:hover{color:var(--nm-hover)}
+      .nm-pane.nm-paneon{color:var(--nm-accent);border-bottom-color:var(--nm-accent)}
+      .nm-search{display:block;width:100%;box-sizing:border-box;margin:2px 0 14px;padding:5px 0;
+        background:none;border:none;border-bottom:1px solid var(--nm-rule);color:inherit;outline:none;
+        font:400 13px/1.7 "Songti SC","Source Han Serif SC",serif}
+      .nm-search::placeholder{color:var(--nm-ink2);opacity:.6}
+      .nm-search:focus{border-bottom-color:var(--nm-accent)}
+      .nm-vhead{display:flex;align-items:baseline;gap:8px;margin:14px 0 2px;color:var(--nm-ink2);
+        font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.1em}
+      .nm-vhead:first-child{margin-top:2px}
+      .nm-vmore{margin-left:auto;letter-spacing:.04em;opacity:.8}
+      .nm-vbox{border-top:1px dotted var(--nm-rule)}
+      .nm-vbox:first-of-type{border-top:none}
+      .nm-vrow{display:flex;align-items:baseline;gap:10px;width:100%;padding:6px 0;background:none;
+        border:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
+      .nm-vrow:hover .nm-vname{color:var(--nm-hover)}
+      .nm-vname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+        font:400 13px/1.9 "Songti SC","Source Han Serif SC",serif}
+      .nm-vmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;
+        letter-spacing:.04em}
       .nm-tab{--nm-ink:var(--dsw-alias-label-primary);--nm-ink2:var(--dsw-alias-label-secondary);
         --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
         --nm-accent:#A79BC7;
