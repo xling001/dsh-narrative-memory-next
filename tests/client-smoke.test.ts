@@ -300,6 +300,48 @@ describe('client half', () => {
     expect(text).toContain('上面还有 2 条')
   })
 
+  it('opens the reason box on the decision she wants to void, and tells disputed ones apart', async () => {
+    // Hook order: state, expanded, notes, draft, editing, saving, notice, mailTarget,
+    // voiding, voidReason, showAll, folds
+    const registrations = await loadClient([
+      {
+        phase: 'ok',
+        page,
+        nsId: 'ns-20261210-abcd',
+        scenes: [],
+        claims: [
+          { id: 'claim-1', statement: '右栏只看本场', status: 'valid', provenance: 'original' },
+          { id: 'claim-2', statement: '右栏给全库', status: 'disputed', provenance: 'original' },
+        ],
+        totals: { active: 1, superseded: 0 },
+        memories: [],
+      },
+      '',
+      [],
+      '',
+      false,
+      false,
+      '',
+      'page',
+      'claim:claim-1',
+      '范围记反了',
+    ])
+    const tab = registrations.find((entry) => entry.slot === 'sidebar.right.pane.tab')
+    const tree = { type: tab?.component as never, props: { params: { sessionId: 'session-1' } }, children: [] }
+    resetHooks()
+    const text = textOf(tree)
+    // Every decision can be voided by hand, and a contested one says so instead of
+    // pretending to be current.
+    expect(text).toContain('标作废')
+    expect(text).toContain('有争议')
+    expect(text).toContain('作废理由')
+    expect(text).toContain('只改状态，不动判断文本')
+    resetHooks()
+    const boxes = findNodes(tree, (node) => node.type === 'textarea')
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]?.props.value).toBe('范围记反了')
+  })
+
   it('injects its stylesheet', async () => {
     await loadClient([])
     expect(lastStyle).toContain('.nm-tab{')

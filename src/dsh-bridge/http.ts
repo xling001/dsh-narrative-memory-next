@@ -137,6 +137,28 @@ export interface NarrativeHttpDeps {
     nsId: string,
     input: { id: string; voided: boolean; reason?: string },
   ) => Promise<{ id: string; status: string; supersededReason?: string } | null>
+  /**
+   * The same verdict on one decision in the ledger. Claims are global records with
+   * no session of their own, so this one takes no `nsId`.
+   */
+  readonly setClaimVerdict?: (input: {
+    id: string
+    voided: boolean
+    reason?: string
+  }) => Promise<ClaimRecord | null>
+}
+
+/** One decision, trimmed to what a reader needs to see it was decided and then overruled. */
+function toPanelClaim(claim: ClaimRecord): PanelClaim {
+  return {
+    id: claim.id,
+    statement: claim.statement,
+    status: claim.status,
+    provenance: claim.provenance,
+    validFrom: claim.validFrom,
+    ...(claim.supersededBy === undefined ? {} : { supersededBy: claim.supersededBy }),
+    ...(claim.correctionNote === undefined ? {} : { correctionNote: claim.correctionNote }),
+  }
 }
 
 /** Small JSON body reader; refuses anything oversized instead of buffering it. */
@@ -207,6 +229,7 @@ export function createNarrativeApiHandler(
       route !== '/notes' &&
       route !== '/notes/remove' &&
       route !== '/memory-verdict' &&
+      route !== '/claim-verdict' &&
       route !== '/workspaces' &&
       route !== '/workspace-climate'
     ) {
@@ -247,6 +270,50 @@ export function createNarrativeApiHandler(
           return
         }
         sendJson(res, 200, { ok: true, value: { workspace: saved } })
+      } catch (error) {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'INTERNAL',
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+      return
+    }
+
+    // A claim belongs to the ledger, not to a session, so her verdict on one needs no
+    // hostId either — the id is unique across the vault.
+    if (route === '/claim-verdict') {
+      if ((req.method ?? 'GET') !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' })
+        return
+      }
+      if (deps.setClaimVerdict === undefined) {
+        sendJson(res, 503, { ok: false, error: 'WRITE_UNAVAILABLE' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const id = typeof body?.id === 'string' ? body.id.trim() : ''
+      if (id.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'MISSING_ID' })
+        return
+      }
+      const voided = body?.voided === true
+      const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
+      if (voided && reason.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'MISSING_REASON' })
+        return
+      }
+      try {
+        const updated = await deps.setClaimVerdict({
+          id,
+          voided,
+          ...(reason.length === 0 ? {} : { reason }),
+        })
+        if (updated === null) {
+          sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: id })
+          return
+        }
+        sendJson(res, 200, { ok: true, value: { claim: toPanelClaim(updated) } })
       } catch (error) {
         sendJson(res, 500, {
           ok: false,
@@ -402,19 +469,7 @@ export function createNarrativeApiHandler(
       }
       if (route === '/claims') {
         const all = await deps.listClaims()
-        const mine = all
-          .filter((claim) => claim.originSessionId === nsId)
-          .map(
-            (claim): PanelClaim => ({
-              id: claim.id,
-              statement: claim.statement,
-              status: claim.status,
-              provenance: claim.provenance,
-              validFrom: claim.validFrom,
-              ...(claim.supersededBy === undefined ? {} : { supersededBy: claim.supersededBy }),
-              ...(claim.correctionNote === undefined ? {} : { correctionNote: claim.correctionNote }),
-            }),
-          )
+        const mine = all.filter((claim) => claim.originSessionId === nsId).map(toPanelClaim)
         const active = all.filter((claim) => claim.status !== 'superseded' && !claim.cold).length
         const superseded = all.filter((claim) => claim.status === 'superseded').length
         sendJson(res, 200, {

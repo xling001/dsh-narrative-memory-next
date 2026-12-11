@@ -430,6 +430,19 @@ export function apply(ctx: CordisLike, rawConfig?: DshBridgeConfig): DshBridgeRu
         await globalStore.restoreSuperseded([input.id])
         return (await current()) ?? null
       },
+      // The same verdict on one decision. A claim has no body to edit either — only
+      // its status and one line of reason move.
+      setClaimVerdict: async (input) => {
+        const touched = input.voided
+          ? await claimsStore.markSuperseded([input.id], input.reason?.trim() ?? '')
+          : await claimsStore.restoreSuperseded([input.id])
+        const record =
+          touched[0] ??
+          (
+            await claimsStore.listClaims({ includeSuperseded: true, includeCold: true })
+          ).find((claim) => claim.id === input.id)
+        return record ?? null
+      },
       // Renames never reach the vault, so the panel asks the host for the title it
       // should show. Missing service or unknown id degrades to the stored title.
       resolveHostTitle: async (hostId) => {

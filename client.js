@@ -330,15 +330,18 @@ window.__ModuleLoader__.load({
 
     function ClaimRow(props) {
       const claim = props.claim || {};
+      const status = claim.status || 'valid';
+      const voided = status === 'superseded';
+      const disputed = status === 'disputed';
       return h(
         'div',
-        { className: props.superseded ? 'nm-claim nm-superseded' : 'nm-claim' },
-        h('span', { className: 'nm-claimstat' }, props.superseded ? '已推翻' : '现行'),
+        { className: voided ? 'nm-claim nm-superseded' : 'nm-claim' },
+        h('span', { className: 'nm-claimstat' }, voided ? '已推翻' : disputed ? '有争议' : '现行'),
         h(
           'span',
           { className: 'nm-claimtext' },
           claim.statement || claim.value || '',
-          props.superseded && claim.correctionNote
+          claim.correctionNote
             ? h('span', { className: 'nm-claimnote' }, claim.correctionNote)
             : null,
         ),
@@ -346,6 +349,57 @@ window.__ModuleLoader__.load({
           'button',
           { className: 'nm-leave', type: 'button', onClick: props.onPoint, title: '指着这一条给模型留话' },
           '留给它',
+        ),
+        // A decision the model itself replaced is not hers to revive here: reviving it
+        // would leave two live claims on the same subject.
+        voided && claim.supersededBy
+          ? null
+          : h(
+              'button',
+              {
+                className: 'nm-leave',
+                type: 'button',
+                onClick: props.onVerdict,
+                title: voided ? '撤销作废，回到现行' : '标作废：只改状态，不动判断文本，要写一句理由',
+              },
+              voided ? '恢复' : '标作废',
+            ),
+      );
+    }
+
+    // One reason box for both ledgers: a verdict without a line saying why is only a
+    // missing entry, so the button stays disabled until she writes one.
+    function VoidBox(props) {
+      return h(
+        'div',
+        { className: 'nm-noteedit' },
+        h(
+          'div',
+          { className: 'nm-pointrow' },
+          h('span', { className: 'nm-pointlab' }, '作废理由'),
+          h('span', { className: 'nm-pointcue' }, props.cue),
+        ),
+        h('textarea', {
+          className: 'nm-textarea',
+          rows: 2,
+          value: props.value,
+          placeholder: '这条为什么不能再用……',
+          onChange: (event) => props.onChange(event.target.value),
+        }),
+        h(
+          'div',
+          { className: 'nm-boxrow' },
+          h(
+            'button',
+            {
+              className: 'nm-btn',
+              type: 'button',
+              disabled: props.saving || String(props.value).trim().length === 0,
+              onClick: props.onSubmit,
+            },
+            props.saving ? '标记中…' : '标作废',
+          ),
+          h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: props.onCancel }, '取消'),
         ),
       );
     }
@@ -608,36 +662,52 @@ window.__ModuleLoader__.load({
           .finally(() => setSaving(false));
       };
 
-      const patchMemory = (id, patch) => {
+      const patchRow = (listName, id, patch) => {
         setState((current) => ({
           ...current,
-          memories: (current.memories || []).map((memory) =>
-            memory.id === id ? { ...memory, ...patch } : memory,
-          ),
+          [listName]: (current[listName] || []).map((row) => (row.id === id ? { ...row, ...patch } : row)),
         }));
       };
 
       // Her verdict is a status change with a reason, never an edit to the text.
-      const submitVerdict = (memory, voided) => {
+      // Memories and decisions answer the same way, so they share this one path.
+      const submitVerdict = (kind, row, voided) => {
         const reason = voidReason.trim();
         if (voided && reason.length === 0) return;
+        const isClaim = kind === 'claim';
         setSaving(true);
         setNotice('');
-        postJson('/memory-verdict', {
-          hostId: hostId,
-          id: memory.id,
+        postJson(isClaim ? '/claim-verdict' : '/memory-verdict', {
+          ...(isClaim ? {} : { hostId: hostId }),
+          id: row.id,
           voided: voided,
           ...(voided ? { reason: reason } : {}),
         })
           .then((value) => {
-            const updated = (value && value.memory) || {};
-            patchMemory(memory.id, {
-              status: updated.status || (voided ? 'superseded' : 'active'),
-              ...(voided ? { supersededReason: reason } : { supersededReason: undefined }),
-            });
+            const updated = (isClaim ? value && value.claim : value && value.memory) || {};
+            const status = updated.status || (voided ? 'superseded' : isClaim ? 'valid' : 'active');
+            if (isClaim) {
+              patchRow('claims', row.id, {
+                status: status,
+                ...(voided
+                  ? { correctionNote: updated.correctionNote || reason }
+                  : { correctionNote: undefined }),
+              });
+            } else {
+              patchRow('memories', row.id, {
+                status: status,
+                ...(voided ? { supersededReason: reason } : { supersededReason: undefined }),
+              });
+            }
             setVoiding('');
             setVoidReason('');
-            setNotice(voided ? '已标作废 · 正文没动，召回不再带它' : '已恢复 · 它回到现行');
+            setNotice(
+              voided
+                ? isClaim
+                  ? '已标作废 · 它不再参与召回'
+                  : '已标作废 · 正文没动，召回不再带它'
+                : '已恢复 · 它回到现行',
+            );
           })
           .catch((error) => {
             setNotice('没改成：' + String((error && error.message) || error));
@@ -857,10 +927,29 @@ window.__ModuleLoader__.load({
                   { className: 'nm-claimbox', key: claim.id },
                   h(ClaimRow, {
                     claim,
-                    superseded: claim.status === 'superseded',
                     onPoint: () => openMailAt('claim:' + claim.id),
+                    onVerdict: () => {
+                      setNotice('');
+                      if (claim.status === 'superseded') {
+                        submitVerdict('claim', claim, false);
+                      } else {
+                        setEditing(false);
+                        setVoidReason('');
+                        setVoiding('claim:' + claim.id);
+                      }
+                    },
                   }),
                   editing && mailTarget === 'claim:' + claim.id ? mailEditor(false) : null,
+                  voiding === 'claim:' + claim.id
+                    ? h(VoidBox, {
+                        cue: '只改状态，不动判断文本',
+                        value: voidReason,
+                        onChange: setVoidReason,
+                        onSubmit: () => submitVerdict('claim', claim, true),
+                        onCancel: () => setVoiding(''),
+                        saving: saving,
+                      })
+                    : null,
                 ),
               ),
           h(MoreButton, {
@@ -945,53 +1034,25 @@ window.__ModuleLoader__.load({
                     onVerdict: () => {
                       setNotice('');
                       if (memory.status === 'superseded') {
-                        submitVerdict(memory, false);
+                        submitVerdict('memory', memory, false);
                       } else {
                         setEditing(false);
                         setVoidReason('');
-                        setVoiding(memory.id);
+                        setVoiding('memory:' + memory.id);
                       }
                     },
                     refLabel: refLabel,
                   }),
                   editing && mailTarget === 'memory:' + memory.id ? mailEditor(false) : null,
-                  voiding === memory.id
-                    ? h(
-                        'div',
-                        { className: 'nm-noteedit' },
-                        h(
-                          'div',
-                          { className: 'nm-pointrow' },
-                          h('span', { className: 'nm-pointlab' }, '作废理由'),
-                          h('span', { className: 'nm-pointcue' }, '只改状态，不动正文'),
-                        ),
-                        h('textarea', {
-                          className: 'nm-textarea',
-                          rows: 2,
-                          value: voidReason,
-                          placeholder: '这条为什么不能再用……',
-                          onChange: (event) => setVoidReason(event.target.value),
-                        }),
-                        h(
-                          'div',
-                          { className: 'nm-boxrow' },
-                          h(
-                            'button',
-                            {
-                              className: 'nm-btn',
-                              type: 'button',
-                              disabled: saving || voidReason.trim().length === 0,
-                              onClick: () => submitVerdict(memory, true),
-                            },
-                            saving ? '标记中…' : '标作废',
-                          ),
-                          h(
-                            'button',
-                            { className: 'nm-btn nm-ghost', type: 'button', onClick: () => setVoiding('') },
-                            '取消',
-                          ),
-                        ),
-                      )
+                  voiding === 'memory:' + memory.id
+                    ? h(VoidBox, {
+                        cue: '只改状态，不动正文',
+                        value: voidReason,
+                        onChange: setVoidReason,
+                        onSubmit: () => submitVerdict('memory', memory, true),
+                        onCancel: () => setVoiding(''),
+                        saving: saving,
+                      })
                     : null,
                 ),
               ),
@@ -1272,6 +1333,8 @@ window.__ModuleLoader__.load({
         background:none;cursor:pointer;opacity:.32;color:var(--nm-ink2);
         font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
       .nm-claim .nm-leave{margin-left:auto;align-self:center;border-bottom:none}
+      /* Two verbs on one decision read as one cluster at the right edge. */
+      .nm-claim .nm-leave + .nm-leave{margin-left:0}
       .nm-claimbox:hover .nm-leave,.nm-rowline:hover .nm-leave,.nm-leave:focus-visible{opacity:.9}
       .nm-leave:hover{color:var(--nm-hover);border-bottom-color:var(--nm-accent)}
       .nm-rowline{display:flex;align-items:center;gap:8px}

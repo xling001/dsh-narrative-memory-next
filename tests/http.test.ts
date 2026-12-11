@@ -404,6 +404,64 @@ describe('panel api', () => {
     })
     expect(ghost.status).toBe(404)
   })
+  it('takes her verdict on one decision, keyed by the claim id alone', async () => {
+    const seen: { id: string; voided: boolean; reason?: string }[] = []
+    const handler = createNarrativeApiHandler({
+      ...deps({ 'host-uuid': page.id }),
+      setClaimVerdict: (input) => {
+        seen.push({
+          id: input.id,
+          voided: input.voided,
+          ...(input.reason === undefined ? {} : { reason: input.reason }),
+        })
+        if (input.id === 'ghost') return Promise.resolve(null)
+        return Promise.resolve({
+          id: input.id,
+          entity: 'project:dshproject',
+          attribute: 'panel_scope',
+          subjectKey: 'project:dshproject::panel_scope',
+          value: 'session-only',
+          statement: '右栏只看本场',
+          status: input.voided ? 'superseded' : 'valid',
+          provenance: 'derived',
+          originSessionId: page.id,
+          originSceneIds: [],
+          validFrom: '2026-12-10T10:00:00.000Z',
+          recordedAt: '2026-12-10T10:00:00.000Z',
+          binding: 'session',
+          cold: false,
+          ...(input.voided && input.reason !== undefined ? { correctionNote: input.reason } : {}),
+        })
+      },
+    })
+
+    const noReason = await callPost(handler, `${NARRATIVE_API_PREFIX}/claim-verdict`, {
+      id: 'claim-1',
+      voided: true,
+    })
+    expect(noReason.status).toBe(400)
+    expect(noReason.body).toMatchObject({ ok: false, error: 'MISSING_REASON' })
+    expect(seen).toEqual([])
+
+    const ok = await callPost(handler, `${NARRATIVE_API_PREFIX}/claim-verdict`, {
+      id: 'claim-1',
+      voided: true,
+      reason: ' 这条把范围记反了 ',
+    })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toMatchObject({
+      ok: true,
+      value: { claim: { id: 'claim-1', status: 'superseded', correctionNote: '这条把范围记反了' } },
+    })
+    // No hostId in the body: a decision belongs to the ledger, not to one session.
+    expect(seen).toEqual([{ id: 'claim-1', voided: true, reason: '这条把范围记反了' }])
+
+    const ghost = await callPost(handler, `${NARRATIVE_API_PREFIX}/claim-verdict`, {
+      id: 'ghost',
+      voided: false,
+    })
+    expect(ghost.status).toBe(404)
+  })
   it('rejects a missing hostId and an unknown route with readable envelopes', async () => {
     const handler = createNarrativeApiHandler(deps({}))
     const missing = await call(handler, `${NARRATIVE_API_PREFIX}/session-page`)

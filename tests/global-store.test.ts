@@ -774,4 +774,78 @@ describe('M3 global-store & bitemporal claims ledger', () => {
 
     await globalStore.restoreMemoryRaw(changed[0]!.filePath, changed[0]!.previousRaw)
   })
+
+  it('人的作废: a decision keeps its statement, gains the reason, and only an unreplaced one comes back', async () => {
+    const alone = await claimsStore.upsertClaim({
+      entity: 'project:dshproject',
+      attribute: 'panel_scope',
+      value: 'session-only',
+      statement: '右栏只看本场',
+      provenance: 'derived',
+      originSessionId: 'ns-20261210-abcd',
+      binding: 'session',
+    })
+    const replaced = await claimsStore.upsertClaim({
+      entity: 'project:dshproject',
+      attribute: 'tone',
+      value: 'stiff',
+      statement: '语气该正式一点',
+      provenance: 'derived',
+      originSessionId: 'ns-20261210-abcd',
+      binding: 'session',
+    })
+    // The model replaced this one, so the pointer it carries is not hers to undo.
+    await claimsStore.upsertClaim(
+      {
+        entity: 'project:dshproject',
+        attribute: 'tone',
+        value: 'plain',
+        statement: '语气该直说',
+        provenance: 'derived',
+        originSessionId: 'ns-20261210-abcd',
+        binding: 'session',
+      },
+      { resolution: { mode: 'supersede', correctionNote: '她当场说别绕' } },
+    )
+
+    // Status and reason move; the statement is what was concluded, so it stays.
+    const voided = await claimsStore.markSuperseded(
+      [alone.claim.id, 'claim-19990101-zzzz'],
+      '  这条判断反了  ',
+      new Date('2026-12-11T10:00:00.000Z'),
+    )
+    expect(voided.map((c) => c.id)).toEqual([alone.claim.id])
+    expect(voided[0]!.status).toBe('superseded')
+    expect(voided[0]!.correctionNote).toBe('这条判断反了')
+    expect(voided[0]!.supersededBy).toBeUndefined()
+    expect(voided[0]!.validTo).toBe('2026-12-11T10:00:00.000Z')
+    expect(voided[0]!.statement).toBe('右栏只看本场')
+
+    // Idempotent, and a voided decision leaves the default list while staying in the ledger.
+    expect(await claimsStore.markSuperseded([alone.claim.id], '这条判断反了')).toEqual([])
+    expect((await claimsStore.listClaims()).some((c) => c.id === alone.claim.id)).toBe(false)
+    expect(
+      (await claimsStore.listClaims({ includeSuperseded: true })).find((c) => c.id === alone.claim.id)
+        ?.correctionNote,
+    ).toBe('这条判断反了')
+
+    // A replaced decision is not revivable: two live claims cannot share a subject.
+    expect(await claimsStore.restoreSuperseded([replaced.claim.id])).toEqual([])
+    expect(
+      (await claimsStore.listClaims({ includeSuperseded: true })).find((c) => c.id === replaced.claim.id)
+        ?.status,
+    ).toBe('superseded')
+
+    // Hers comes back: valid again, reason and end-time dropped, re-verified now.
+    const restored = await claimsStore.restoreSuperseded(
+      [alone.claim.id],
+      new Date('2026-12-11T11:00:00.000Z'),
+    )
+    expect(restored.map((c) => c.id)).toEqual([alone.claim.id])
+    expect(restored[0]!.status).toBe('valid')
+    expect(restored[0]!.correctionNote).toBeUndefined()
+    expect(restored[0]!.validTo).toBeUndefined()
+    expect(restored[0]!.lastVerifiedAt).toBe('2026-12-11T11:00:00.000Z')
+    expect(restored[0]!.statement).toBe('右栏只看本场')
+  })
 })

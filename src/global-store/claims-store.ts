@@ -330,6 +330,65 @@ export class ClaimsStore {
   }
 
   /**
+   * Declare one judgment wrong by hand. Only the status fields move: a claim records
+   * what was concluded at the time, so its statement is never rewritten. A human has
+   * no replacement entry, so `supersededBy` stays empty and the reason is kept as
+   * `correctionNote` — that empty pointer is also what marks the verdict as hers.
+   */
+  async markSuperseded(
+    ids: readonly string[],
+    reason: string,
+    now: Date = new Date(),
+  ): Promise<ClaimRecord[]> {
+    if (ids.length === 0) return []
+    const wanted = new Set(ids)
+    const note = reason.trim()
+    const isoNow = now.toISOString()
+    const ledger = await this.loadLedger()
+    const changed: ClaimRecord[] = []
+    ledger.claims = ledger.claims.map((claim) => {
+      if (!wanted.has(claim.id) || claim.status === 'superseded') return claim
+      const next: ClaimRecord = {
+        ...claim,
+        status: 'superseded',
+        validTo: claim.validTo ?? isoNow,
+        ...(note.length === 0 ? {} : { correctionNote: note }),
+      }
+      changed.push(next)
+      return next
+    })
+    if (changed.length === 0) return []
+    ledger.updatedAt = isoNow
+    await this.saveLedger(ledger)
+    return changed
+  }
+
+  /**
+   * Undo a hand-made verdict: back to `valid`, note and end-time dropped. Entries the
+   * model replaced stay put — they carry `supersededBy`, and reviving one would put a
+   * second claim on the same subject, so that verdict is not hers to reverse here.
+   */
+  async restoreSuperseded(ids: readonly string[], now: Date = new Date()): Promise<ClaimRecord[]> {
+    if (ids.length === 0) return []
+    const wanted = new Set(ids)
+    const isoNow = now.toISOString()
+    const ledger = await this.loadLedger()
+    const changed: ClaimRecord[] = []
+    ledger.claims = ledger.claims.map((claim) => {
+      if (!wanted.has(claim.id)) return claim
+      if (claim.status !== 'superseded' || claim.supersededBy !== undefined || claim.cold) return claim
+      const { correctionNote: _note, validTo: _end, ...rest } = claim
+      const next: ClaimRecord = { ...rest, status: 'valid', lastVerifiedAt: isoNow }
+      changed.push(next)
+      return next
+    })
+    if (changed.length === 0) return []
+    ledger.updatedAt = isoNow
+    await this.saveLedger(ledger)
+    return changed
+  }
+
+  /**
    * Return up to `limit` existing attribute keys for `entity` to guide
    * consolidation reuse of canonical `snake_case` keys (Chapter 4.2 #2).
    */
