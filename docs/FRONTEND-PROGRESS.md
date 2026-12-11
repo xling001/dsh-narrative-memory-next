@@ -9,7 +9,7 @@
 
 | 入口 | 座位 | 状态 |
 |---|---|---|
-| 左侧栏「叙事记忆」图标 | `sidebar.panellist` + `main`（同 id `narrative-memory`） | **占位页**，只有一段说明，未接数据 |
+| 左侧栏「叙事记忆」图标 | `sidebar.panellist` + `main`（同 id `narrative-memory`） | **工作区列表 + 气候可写**（人写，模型没有路径） |
 | 会话右栏「本场记忆」页签 | `sidebarRightTabs.register` + `sidebar.right.pane.tab(-title)` | **已接真实数据** |
 | 会话页头「本场记忆」按钮 | `conversation.session.header.utilities` | 装了 better-sidebar 时自动隐藏（入口用它的开始页卡片） |
 
@@ -17,7 +17,7 @@
 
 1. **工作记录** —— 她读完这一屏之后留的意见，以及模型写在下面的回执。一份长期维护的 md，可增可删，见第五节。
 2. **此刻在场 / 本场事实与更正 / 本场未完** —— 读 `page.md` 的三个锚点区。
-3. **决定账本** —— 只列**本场诞生**的判断（`claims.json` 里 `originSessionId` 匹配的那几条），现行一行一条，已推翻的划掉并带理由；底下附全库计数，全库浏览留给全局面板。
+3. **决定账本** —— 只列**本场诞生**的判断（`claims.json` 里 `originSessionId` 匹配的那几条），现行一行一条，已推翻的划掉并带理由；行内可「标作废 / 恢复」（模型自己换掉的那条不给「恢复」，否则同一主题上会站起两条现行判断）；底下附全库计数，全库浏览留给全局面板。
 4. **第一现场** —— 本场 `scenes/` 列表，点一条就地展开正文与原话。
 5. **本场手记** —— 本场诞生的全局记忆（`Global/Work|Companion/` 里 `originSessionId` 匹配），带形态与出处档，点开就地展开；已作废的划掉并显示理由，行内可「标作废 / 恢复」。
 
@@ -26,7 +26,7 @@
 ## 二、怎么跑、怎么验
 
 ```bash
-npm run check     # 类型 + 规范 + 全部测试（当前 88 条）
+npm run check     # 类型 + 规范 + 全部测试（当前 110 条）
 npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 ```
 
@@ -112,6 +112,10 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 - `GET /session-page` → `notes: [{index, text, replies[]}]`
 - `POST /notes` `{hostId, text, target?}`
 - `POST /notes/remove` `{hostId, index}` —— 按文件里的位置删，连同它的 `→` 行
+- `POST /memory-verdict` `{hostId, id, voided, reason?}` —— 手记的作废 / 恢复
+- `POST /claim-verdict` `{id, voided, reason?}` —— 账本同上；判断属于账本不属于某一场，所以**不带 hostId**
+
+作废都只动状态与理由，正文/判断文本一律不重写；理由空着直接 400（`MISSING_REASON`），不是"算你没写"。
 
 ### 剩下的（按建议顺序）
 
@@ -119,7 +123,7 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 2. ~~左栏全局面板~~ **第一版已完成**：点左栏图标 → 工作区列表（slug、几场会话、气候写过没有）→ 点一个工作区 → 三栏气候可编辑，保存走 `ProjectClimateStore.updateClimate`（按锚点局部覆写、保留人改过的中文标题），并补一条 `journal`（`actor: human`）。路由 `GET /workspaces`（不需要 hostId）、`POST /workspace-climate`。
    **本场页签里只读**：气候属于整个工作区，那里只显示三栏 + 文件路径，不给编辑入口——理由是一在会话里能改，就会忘记自己是在哪一场改的。
    **还没做**：全局的记忆/判断浏览、归档入口、跨会话搜索。
-3. **决定账本的「标作废」**：`ClaimsStore` 还没有人工作废单条的入口（模型是整理时靠 supersede 流程翻的）。要补就得动一次后端。
+3. ~~决定账本的「标作废」~~ **已补**：`ClaimsStore` 原来只有整理流程能翻账，现在有一条人工作废方法（`markSuperseded` / `restoreSuperseded`，只动状态、`validTo`、理由）。判断自己就是记录，正文不重写；被模型换掉的那条不给撤——`supersededBy` 在，复活它会让同一主题站起两条现行判断。
 4. 旧库里的 `mailbox.jsonl` 已无人读取，可以在 Obsidian 里直接删掉。
 
 ### 已知未决
@@ -168,3 +172,5 @@ npm run build     # 产出 dist/，DSH 经 Junction 直接加载
 | `008815e` | 撤掉压花，只留纸纹——**审美到此定稿：纸纹留，不加花** |
 | `5e8bd75` | 加「工作区气候」一节：只读显示三栏，说清文件在哪 |
 | `7956a9f` | 左栏全局面板第一版：工作区列表 + 气候可写（人写） |
+| `a89d2d3` | 修：路由 404 时直说「宿主还是上一次启动的进程」，不再只报路由名 |
+| `1b7fc9c` | 账本也能由人作废：`ClaimsStore` 加两条方法 + `/claim-verdict`，判断文本不重写 |
