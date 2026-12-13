@@ -22,6 +22,7 @@ export interface HttpAdapterDeps {
   readonly engine: NarrativeEngine
   readonly resolveSessionId: (hostOrNsId: string) => string | null
   readonly getLiveHostTitle?: (hostOrNsId: string) => Promise<string | null>
+  readonly onAfterSeal?: (nsId: string) => void
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -189,6 +190,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
           ? body['reason'].trim()
           : '用户在前端面板确认封存'
         await engine.sealSession(nsId, reason)
+        deps.onAfterSeal?.(nsId)
         return ok(res, { sealed: true, id: nsId })
       }
 

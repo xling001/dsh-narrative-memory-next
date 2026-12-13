@@ -213,11 +213,11 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     // GardenArchivePage hook order:
     // 0:pane, 1:notice, 2:busy, 3:workspaces, 4:selectedWs, 5:climateDraft, 6:wsSessions,
     // 7:previewSession, 8:vaultMemories, 9:pinnedInfo, 10:query, 11:kindFilter, 12:viewMode,
-    // 13:hoodById, 14:horizon, 15:hStandingDraft, 16:snapView, 17:usDoc, 18:usDraft,
-    // 19:styleState, 20:styleDraft
+    // 13:expandedIds, 14:hoodById, 15:horizon, 16:hStandingDraft, 17:snapView, 18:usDoc,
+    // 19:usDraft, 20:styleState, 21:styleDraft
     const seed = [
       'garden', '', false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {},
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
       null, '', null, null, '',
       corruptedStyle,
       {
@@ -231,10 +231,50 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const main = registrations.find((r) => r.slot === 'main')!
     resetHooks()
     const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('记忆花园')
     expect(text).toContain('记事笔法与预设补充')
     expect(text).toContain('对主对话预设的轻量补充')
     expect(text).toContain('检测到 .narrative/style.json 语法损坏')
     expect(text).toContain('备份损坏原稿并重置写入')
     expect(text).toContain('情绪停顿')
+  })
+
+  it('renders vault collapsible catalogue list collapsed by default and expanded on selection', async () => {
+    const sampleMemories = [
+      {
+        id: 'note-20261214-aa11-测试折叠',
+        kind: 'note',
+        title: '名录里的第一条手记',
+        track: 'work',
+        provenance: 'derived',
+        status: 'active',
+        workspace: 'dshproject',
+        originSessionId: 'ns-20261214-1cfe28',
+        dateStamp: '2026-12-14',
+        createdAt: '2026-12-14T00:00:00.000Z',
+        body: '这段正文只有在点开这条名录行时才应该展开显示。',
+        pinned: false,
+      },
+    ]
+    const collapsedSeed: unknown[] = [
+      'vault', '', false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      sampleMemories, { max: 3, active: 0 }, '', 'all', 'list', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+    ]
+    const { registrations, resetHooks } = await loadBuiltClient(collapsedSeed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const collapsedText = textOf({ type: main.component, props: {}, children: [] })
+    expect(collapsedText).toContain('名录里的第一条手记')
+    expect(collapsedText).not.toContain('这段正文只有在点开这条名录行时才应该展开显示')
+
+    const expandedSeed = [...collapsedSeed]
+    expandedSeed[13] = { 'note-20261214-aa11-测试折叠': true }
+    const { registrations: regs2, resetHooks: reset2 } = await loadBuiltClient(expandedSeed)
+    const main2 = regs2.find((r) => r.slot === 'main')!
+    reset2()
+    const expandedText = textOf({ type: main2.component, props: {}, children: [] })
+    expect(expandedText).toContain('这段正文只有在点开这条名录行时才应该展开显示')
   })
 })

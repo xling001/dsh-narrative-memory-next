@@ -410,6 +410,22 @@ export const CLIENT_CSS = `
 .nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .06em; color: var(--nm-ink2); }
 .nm-stub-actions { display: flex; align-items: center; gap: 6px; }
 
+/* Collapsible Catalogue List Rows */
+.nm-cat-list { display: flex; flex-direction: column; }
+.nm-cat-item { border-bottom: 1px dotted var(--nm-rule); }
+.nm-cat-item:last-child { border-bottom: none; }
+.nm-cat-row {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  padding: 9px 6px; background: none; border: none; color: inherit;
+  cursor: pointer; text-align: left; font: inherit;
+}
+.nm-cat-row:hover { background: var(--nm-accent-soft); border-radius: 4px; }
+.nm-cat-title { flex: 1; min-width: 0; font: 500 13px/1.45 var(--nm-serif); color: var(--nm-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nm-cat-void .nm-cat-title { text-decoration: line-through; color: var(--nm-ink2); }
+.nm-cat-meta { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; }
+.nm-cat-chevron { color: var(--nm-accent); font-size: 11px; width: 12px; text-align: center; }
+.nm-cat-body { padding: 2px 0 10px 6px; }
+
 /* Stamps & Quotes */
 .nm-stamp { padding: 1px 6px; border-radius: 3px; border: 1px solid var(--nm-rule-strong); font: 400 10px/1.4 var(--nm-body); color: var(--nm-accent); white-space: nowrap; }
 .nm-stamp-void { border-style: dotted; color: var(--nm-ink2); }

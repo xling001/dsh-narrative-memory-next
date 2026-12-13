@@ -124,7 +124,7 @@ export function createClientPlugin() {
 
       ctx.slots.inject('sidebar.panellist', () =>
         ctx.slots.register(
-          { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '花园记忆' },
+          { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '记忆花园' },
           GardenIcon as (props: Record<string, unknown>) => unknown,
         ),
       )

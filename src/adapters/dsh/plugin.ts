@@ -47,6 +47,7 @@ export interface DshPluginConfig extends TrackRules {
 export interface DshPluginRuntime {
   readonly engine: NarrativeEngine
   readonly llm: DshLlmAdapter
+  readonly ready: Promise<void>
   ensureMappedSession(hostSessionOrId: unknown, firstUserText?: string): Promise<string>
   getStandingSectionText(hostOrNsId: string): string
 }
@@ -186,22 +187,24 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
   const accMap = new Map<string, TurnAcc>()
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const queues = new Map<string, Promise<unknown>>()
-  let mapLoaded = false
+  let mapLoadPromise: Promise<void> | null = null
 
-  const loadHostMap = async (): Promise<void> => {
-    if (mapLoaded) return
-    mapLoaded = true
-    await engine.ensureInitialized()
-    const raw = await readTextIfExists(engine.paths.hostMapFile())
-    if (raw === null) return
-    try {
-      const parsed = JSON.parse(raw) as { hostToNs?: Record<string, string> }
-      for (const [k, v] of Object.entries(parsed.hostToNs ?? {})) {
-        hostToNs.set(k, v)
+  const loadHostMap = (): Promise<void> => {
+    if (mapLoadPromise !== null) return mapLoadPromise
+    mapLoadPromise = (async () => {
+      await engine.ensureInitialized()
+      const raw = await readTextIfExists(engine.paths.hostMapFile())
+      if (raw === null) return
+      try {
+        const parsed = JSON.parse(raw) as { hostToNs?: Record<string, string> }
+        for (const [k, v] of Object.entries(parsed.hostToNs ?? {})) {
+          hostToNs.set(k, v)
+        }
+      } catch {
+        // ignore corrupt host-map
       }
-    } catch {
-      // ignore corrupt host-map
-    }
+    })()
+    return mapLoadPromise
   }
 
   const saveHostMap = async (): Promise<void> => {
@@ -411,6 +414,9 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const handler = createNarrativeHttpHandler({
       engine,
       resolveSessionId: (id) => lookupNsId(id),
+      onAfterSeal: () => {
+        snapshotTextByNs.clear()
+      },
     })
     scoped.effect(
       () => webServer.register?.({ kind: 'prefix', path: NARRATIVE_API_PREFIX, handler }),
@@ -537,8 +543,22 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     }) as (...args: never[]) => unknown)
   }
 
-  // Kick off background host-map hydration
-  void loadHostMap().catch(() => undefined)
+  // Hydrate host-map & pre-warm recent mapped sessions so the very first turn after DSH restart has standing memory
+  const STARTUP_WARM_LIMIT = 12
+  const ready = (async () => {
+    await loadHostMap()
+    const mappedNsIds = new Set<string>(hostToNs.values())
+    if (mappedNsIds.size === 0) return
+    const sessions = await engine.folioStore.listSessions()
+    const targets = sessions
+      .filter((m) => mappedNsIds.has(m.id) && m.status !== 'sealed')
+      .slice(0, STARTUP_WARM_LIMIT)
+    for (const meta of targets) {
+      await warmSnapshot(meta.id)
+    }
+  })().catch((err) => {
+    ctx.logger?.warn('dsh-narrative-memory startup warmup: %s', err instanceof Error ? err.message : String(err))
+  })
 
-  return { engine, llm, ensureMappedSession, getStandingSectionText }
+  return { engine, llm, ensureMappedSession, getStandingSectionText, ready }
 }

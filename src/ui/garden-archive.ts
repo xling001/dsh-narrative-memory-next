@@ -13,8 +13,10 @@ import {
   apiRequest,
   computeParagraphDiff,
   formatCnDate,
+  formatShortStubDate,
   isSubmitKey,
   kindLabel,
+  shortTicketCode,
   trackLabel,
   type ContrastExampleItem,
   type NeighborhoodEdge,
@@ -25,7 +27,7 @@ import {
   type WorkspaceSummary,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket } from './theme.js'
+import { BotanicalFlourish, CollectorTicket, SpecimenCrest } from './theme.js'
 
 type PaneId = 'workspaces' | 'vault' | 'horizon' | 'us' | 'garden'
 
@@ -47,6 +49,7 @@ export function GardenArchivePage(): VNode {
   const [query, setQuery] = useState('')
   const [kindFilter, setKindFilter] = useState('all')
   const [viewMode, setViewMode] = useState<'list' | 'tickets'>('tickets')
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
   const [hoodById, setHoodById] = useState<Record<string, readonly NeighborhoodEdge[]>>({})
 
   // 03 Horizon
@@ -274,8 +277,8 @@ export function GardenArchivePage(): VNode {
       h(
         'header',
         { className: 'nm-masthead' },
-        h('div', { className: 'nm-mast-meta' }, h('span', null, 'GARDEN MEMORY'), h('span', null, formatCnDate())),
-        h('h1', { className: 'nm-mast-title' }, '花园记忆'),
+        h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())),
+        h('h1', { className: 'nm-mast-title' }, '记忆花园'),
         h(BotanicalFlourish, { wide: true }),
       ),
       h(
@@ -433,7 +436,7 @@ export function GardenArchivePage(): VNode {
                   className: 'nm-btn nm-btn-ghost nm-btn-sm',
                   onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
                 },
-                viewMode === 'tickets' ? '切单列视图' : '切卡片墙',
+                viewMode === 'tickets' ? '切名录视图' : '切卡片墙',
               ),
             ),
             h(
@@ -453,41 +456,108 @@ export function GardenArchivePage(): VNode {
               ),
             ),
             filteredVault.length === 0
-              ? h('div', { className: 'nm-muted' }, '未检索到匹配的典藏卡片。')
-              : h(
-                  'div',
-                  { className: viewMode === 'tickets' ? 'nm-ticket-grid' : '' },
-                  ...filteredVault.map((m) =>
-                    h(CollectorTicket, {
-                      key: m.id,
-                      memory: m,
-                      neighborhood: hoodById[m.id] ?? null,
-                      onJumpEdge: (edge: NeighborhoodEdge) => {
-                        if (edge.relation === 'origin_session') {
-                          setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`)
-                        } else {
-                          setQuery(edge.label)
-                        }
-                      },
-                      actions: h(
+              ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
+              : viewMode === 'tickets'
+                ? h(
+                    'div',
+                    { className: 'nm-ticket-grid' },
+                    ...filteredVault.map((m) =>
+                      h(CollectorTicket, {
+                        key: m.id,
+                        memory: m,
+                        neighborhood: hoodById[m.id] ?? null,
+                        onJumpEdge: (edge: NeighborhoodEdge) => {
+                          if (edge.relation === 'origin_session') {
+                            setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`)
+                          } else {
+                            setQuery(edge.label)
+                          }
+                        },
+                        actions: h(
+                          'div',
+                          { className: 'nm-row' },
+                          h(
+                            'button',
+                            { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
+                            hoodById[m.id] ? '收起关联' : '关联',
+                          ),
+                          m.status === 'active'
+                            ? h(
+                                'button',
+                                { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
+                                m.pinned ? '✦ 已置顶' : '置顶',
+                              )
+                            : null,
+                        ),
+                      }),
+                    ),
+                  )
+                : h(
+                    'div',
+                    { className: 'nm-cat-list' },
+                    ...filteredVault.map((m) => {
+                      const open = Boolean(expandedIds[m.id])
+                      return h(
                         'div',
-                        { className: 'nm-row' },
+                        { key: m.id, className: `nm-cat-item ${m.status === 'superseded' ? 'nm-cat-void' : ''}` },
                         h(
                           'button',
-                          { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
-                          hoodById[m.id] ? '收起关联' : '关联',
+                          {
+                            type: 'button',
+                            className: 'nm-cat-row',
+                            'aria-expanded': open,
+                            onClick: () =>
+                              setExpandedIds((prev) => ({
+                                ...prev,
+                                [m.id]: !prev[m.id],
+                              })),
+                          },
+                          h('span', { className: 'nm-cat-chevron' }, open ? '▾' : '▸'),
+                          h(SpecimenCrest, { kind: m.kind }),
+                          h('span', { className: 'nm-cat-title' }, `${m.pinned ? '✦ ' : ''}${m.title}`),
+                          h('span', { className: 'nm-stamp' }, kindLabel(m.kind)),
+                          h(
+                            'span',
+                            { className: 'nm-cat-meta' },
+                            `${trackLabel(m.track)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${shortTicketCode(m.id)}`,
+                          ),
                         ),
-                        m.status === 'active'
+                        open
                           ? h(
-                              'button',
-                              { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
-                              m.pinned ? '✦ 已置顶' : '置顶',
+                              'div',
+                              { className: 'nm-cat-body' },
+                              h(CollectorTicket, {
+                                memory: m,
+                                neighborhood: hoodById[m.id] ?? null,
+                                onJumpEdge: (edge: NeighborhoodEdge) => {
+                                  if (edge.relation === 'origin_session') {
+                                    setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`)
+                                  } else {
+                                    setQuery(edge.label)
+                                  }
+                                },
+                                actions: h(
+                                  'div',
+                                  { className: 'nm-row' },
+                                  h(
+                                    'button',
+                                    { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
+                                    hoodById[m.id] ? '收起关联' : '关联',
+                                  ),
+                                  m.status === 'active'
+                                    ? h(
+                                        'button',
+                                        { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
+                                        m.pinned ? '✦ 已置顶' : '置顶',
+                                      )
+                                    : null,
+                                ),
+                              }),
                             )
                           : null,
-                      ),
+                      )
                     }),
                   ),
-                ),
           )
         : null,
 

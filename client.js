@@ -413,6 +413,22 @@ window.__ModuleLoader__.load({
     .nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .06em; color: var(--nm-ink2); }
     .nm-stub-actions { display: flex; align-items: center; gap: 6px; }
 
+    /* Collapsible Catalogue List Rows */
+    .nm-cat-list { display: flex; flex-direction: column; }
+    .nm-cat-item { border-bottom: 1px dotted var(--nm-rule); }
+    .nm-cat-item:last-child { border-bottom: none; }
+    .nm-cat-row {
+      width: 100%; display: flex; align-items: center; gap: 8px;
+      padding: 9px 6px; background: none; border: none; color: inherit;
+      cursor: pointer; text-align: left; font: inherit;
+    }
+    .nm-cat-row:hover { background: var(--nm-accent-soft); border-radius: 4px; }
+    .nm-cat-title { flex: 1; min-width: 0; font: 500 13px/1.45 var(--nm-serif); color: var(--nm-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nm-cat-void .nm-cat-title { text-decoration: line-through; color: var(--nm-ink2); }
+    .nm-cat-meta { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; }
+    .nm-cat-chevron { color: var(--nm-accent); font-size: 11px; width: 12px; text-align: center; }
+    .nm-cat-body { padding: 2px 0 10px 6px; }
+
     /* Stamps & Quotes */
     .nm-stamp { padding: 1px 6px; border-radius: 3px; border: 1px solid var(--nm-rule-strong); font: 400 10px/1.4 var(--nm-body); color: var(--nm-accent); white-space: nowrap; }
     .nm-stamp-void { border-style: dotted; color: var(--nm-ink2); }
@@ -783,6 +799,7 @@ window.__ModuleLoader__.load({
         const [query, setQuery] = useState('');
         const [kindFilter, setKindFilter] = useState('all');
         const [viewMode, setViewMode] = useState('tickets');
+        const [expandedIds, setExpandedIds] = useState({});
         const [hoodById, setHoodById] = useState({});
         // 03 Horizon
         const [horizon, setHorizon] = useState(null);
@@ -967,7 +984,7 @@ window.__ModuleLoader__.load({
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
             onClick: () => setPane(id),
         }, h('span', { className: 'nm-navnum' }, num), label);
-        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'GARDEN MEMORY'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '花园记忆'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
+        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
         pane === 'workspaces'
             ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
@@ -1022,29 +1039,58 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
-            }, viewMode === 'tickets' ? '切单列视图' : '切卡片墙')), h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
+            }, viewMode === 'tickets' ? '切名录视图' : '切卡片墙')), h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
                 key: k,
                 type: 'button',
                 className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,
                 onClick: () => setKindFilter(k),
             }, k === 'all' ? '全部' : kindLabel(k)))), filteredVault.length === 0
-                ? h('div', { className: 'nm-muted' }, '未检索到匹配的典藏卡片。')
-                : h('div', { className: viewMode === 'tickets' ? 'nm-ticket-grid' : '' }, ...filteredVault.map((m) => h(CollectorTicket, {
-                    key: m.id,
-                    memory: m,
-                    neighborhood: hoodById[m.id] ?? null,
-                    onJumpEdge: (edge) => {
-                        if (edge.relation === 'origin_session') {
-                            setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`);
-                        }
-                        else {
-                            setQuery(edge.label);
-                        }
-                    },
-                    actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
-                        ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
-                        : null),
-                }))))
+                ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
+                : viewMode === 'tickets'
+                    ? h('div', { className: 'nm-ticket-grid' }, ...filteredVault.map((m) => h(CollectorTicket, {
+                        key: m.id,
+                        memory: m,
+                        neighborhood: hoodById[m.id] ?? null,
+                        onJumpEdge: (edge) => {
+                            if (edge.relation === 'origin_session') {
+                                setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`);
+                            }
+                            else {
+                                setQuery(edge.label);
+                            }
+                        },
+                        actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
+                            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
+                            : null),
+                    })))
+                    : h('div', { className: 'nm-cat-list' }, ...filteredVault.map((m) => {
+                        const open = Boolean(expandedIds[m.id]);
+                        return h('div', { key: m.id, className: `nm-cat-item ${m.status === 'superseded' ? 'nm-cat-void' : ''}` }, h('button', {
+                            type: 'button',
+                            className: 'nm-cat-row',
+                            'aria-expanded': open,
+                            onClick: () => setExpandedIds((prev) => ({
+                                ...prev,
+                                [m.id]: !prev[m.id],
+                            })),
+                        }, h('span', { className: 'nm-cat-chevron' }, open ? '▾' : '▸'), h(SpecimenCrest, { kind: m.kind }), h('span', { className: 'nm-cat-title' }, `${m.pinned ? '✦ ' : ''}${m.title}`), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), h('span', { className: 'nm-cat-meta' }, `${trackLabel(m.track)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${shortTicketCode(m.id)}`)), open
+                            ? h('div', { className: 'nm-cat-body' }, h(CollectorTicket, {
+                                memory: m,
+                                neighborhood: hoodById[m.id] ?? null,
+                                onJumpEdge: (edge) => {
+                                    if (edge.relation === 'origin_session') {
+                                        setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`);
+                                    }
+                                    else {
+                                        setQuery(edge.label);
+                                    }
+                                },
+                                actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
+                                    ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
+                                    : null),
+                            }))
+                            : null);
+                    })))
             : null, 
         // ── 03 Horizon ─────────────────────────────────────────────────────────
         pane === 'horizon'
@@ -1207,7 +1253,7 @@ window.__ModuleLoader__.load({
                             : undefined;
                     }), 'narrative-memory: better-sidebar tab');
                 }
-                ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '花园记忆' }, GardenIcon));
+                ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '记忆花园' }, GardenIcon));
                 ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, GardenArchivePage));
                 ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, SessionFolioTab));
                 ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: TAB_ID }, TabTitle));

@@ -225,5 +225,28 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(registeredPrefix).toBe(NARRATIVE_API_PREFIX)
     expect(registeredTools).toBe(4)
     expect(registeredSection).toBe(true)
+
+    // Simulate DSH restart: fresh plugin instance hydrates host-map & pre-warms recent sessions
+    let sectionTextFn: ((context?: unknown) => string) | null = null
+    const services2: Record<string, unknown> = {
+      webServer,
+      systemPrompt: {
+        section(spec: { text: (context?: unknown) => string }) {
+          sectionTextFn = spec.text
+        },
+      },
+      tools: { register() {} },
+    }
+    const ctx2: CordisLike = {
+      get: (k) => services2[k],
+      on: () => undefined,
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx2),
+    }
+    const rt2 = apply(ctx2, { vaultPath: tmpDir })
+    await rt2.ready
+    expect(sectionTextFn).not.toBeNull()
+    const firstTurnText = sectionTextFn!({ sessionId: 'session-abc' })
+    expect(firstTurnText).toContain('【记忆使用说明（服从当前预设）】')
   })
 })

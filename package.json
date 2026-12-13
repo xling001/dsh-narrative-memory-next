@@ -7,7 +7,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "meta": {
-    "title": "花园记忆",
+    "title": "记忆花园",
     "description": "轻量可移植的跨会话叙事记忆插件：本场叙事 × 页边交织慢回信 × 零模型 BM25 与一跳翻案召回 × 档案谱系生长。"
   },
   "exports": {

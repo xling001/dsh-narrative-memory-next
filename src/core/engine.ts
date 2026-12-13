@@ -3,9 +3,10 @@
  * Any host adapter (DSH plugin, future MCP server, CLI) talks ONLY to this facade.
  */
 
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { DigestRunner } from './digest.js'
-import { FolioStore, getOpenNotes } from './folio-store.js'
+import { extractSealedSnippets, FolioStore, getOpenNotes } from './folio-store.js'
 import { readTextIfExists, writeFileAtomic } from './fs-atomic.js'
 import { LivingDocStore } from './living-doc.js'
 import { MemoryStore } from './memory-store.js'
@@ -58,6 +59,7 @@ export class NarrativeEngine {
   readonly snapshotManager: StandingSnapshotManager
   private readonly workRecallIncludeCompanion: boolean
   private readonly turnsRetentionDays: number
+  private sealedSnippetsCache: readonly string[] | null = null
 
   constructor(options: EngineOptions) {
     this.paths = createVaultPaths(resolveVaultRoot(options.vaultPath))
@@ -96,6 +98,66 @@ export class NarrativeEngine {
     return writeNarrativeStyle(this.paths, style, options)
   }
 
+  async getSealedSnippets(extra?: readonly string[]): Promise<readonly string[]> {
+    if (this.sealedSnippetsCache === null) {
+      const collected = new Set<string>()
+      try {
+        const dir = this.paths.sealedDir()
+        const entries = await readdir(dir, { withFileTypes: true })
+        for (const entry of entries) {
+          if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+          try {
+            const rawText = await readTextIfExists(join(dir, entry.name))
+            if (rawText === null) continue
+            const raw = JSON.parse(rawText) as Record<string, unknown> | null
+            if (raw === null || typeof raw !== 'object') continue
+            if (Array.isArray(raw['snippets'])) {
+              for (const s of raw['snippets']) {
+                if (typeof s === 'string' && s.trim().length >= 4) collected.add(s.trim())
+              }
+              continue
+            }
+            // Fallback for older sealed files without precomputed `snippets`
+            const fallbackTexts: string[] = []
+            if (typeof raw['originalTitle'] === 'string') fallbackTexts.push(raw['originalTitle'])
+            if (Array.isArray(raw['turns'])) {
+              for (const t of raw['turns'] as Array<Record<string, unknown>>) {
+                if (typeof t?.['userText'] === 'string') fallbackTexts.push(t['userText'])
+                if (typeof t?.['assistantText'] === 'string') fallbackTexts.push(t['assistantText'])
+              }
+            }
+            if (Array.isArray(raw['scenes'])) {
+              for (const s of raw['scenes'] as Array<Record<string, unknown>>) {
+                if (typeof s?.['body'] === 'string') fallbackTexts.push(s['body'])
+                if (typeof s?.['quote'] === 'string') fallbackTexts.push(s['quote'])
+              }
+            }
+            if (Array.isArray(raw['notes'])) {
+              for (const n of raw['notes'] as Array<Record<string, unknown>>) {
+                if (typeof n?.['text'] === 'string') fallbackTexts.push(n['text'])
+                if (Array.isArray(n?.['replies'])) {
+                  for (const r of n['replies']) {
+                    if (typeof r === 'string') fallbackTexts.push(r)
+                  }
+                }
+              }
+            }
+            for (const s of extractSealedSnippets(fallbackTexts)) collected.add(s)
+          } catch {
+            // Skip unreadable sealed entry without blocking vault operations
+          }
+        }
+      } catch {
+        // .narrative/sealed does not exist yet
+      }
+      this.sealedSnippetsCache = [...collected]
+    }
+
+    if (extra === undefined || extra.length === 0) return this.sealedSnippetsCache
+    if (this.sealedSnippetsCache.length === 0) return extra
+    return [...new Set([...this.sealedSnippetsCache, ...extra])]
+  }
+
   async getStandingSnapshot(
     sessionId: string,
     options?: { sealedSnippets?: readonly string[]; now?: Date },
@@ -105,7 +167,7 @@ export class NarrativeEngine {
     const { style } = await this.readStyle()
     const isWork = folio.meta.track === 'work'
 
-    const [us, horizon, portrait, climate, pinned] = await Promise.all([
+    const [us, horizon, portrait, climate, pinned, sealedSnippets] = await Promise.all([
       this.livingDocs.readUs(),
       isWork ? this.livingDocs.readHorizon() : Promise.resolve(null),
       isWork ? this.livingDocs.readPortrait() : Promise.resolve(null),
@@ -113,6 +175,7 @@ export class NarrativeEngine {
         ? this.livingDocs.readWorkspaceClimate(folio.meta.workspace, style.userReferenceLabel)
         : Promise.resolve(null),
       this.memoryStore.listPinned(isWork ? ['work'] : ['work', 'companion']),
+      this.getSealedSnippets(options?.sealedSnippets),
     ])
 
     const horizonCombined =
@@ -130,7 +193,7 @@ export class NarrativeEngine {
       climate,
       ...(portrait === null || portrait.body.length === 0 ? {} : { portrait: portrait.body }),
       sessionPage: folio.page,
-      ...(options?.sealedSnippets === undefined ? {} : { sealedSnippets: options.sealedSnippets }),
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
       ...(options?.now === undefined ? {} : { now: options.now }),
     })
   }
@@ -183,9 +246,10 @@ export class NarrativeEngine {
     }
 
     // Mode 3: Zero-model BM25 + 1-hop hard-edge recall
-    const [allMemories, sessions] = await Promise.all([
+    const [allMemories, sessions, sealedSnippets] = await Promise.all([
       this.memoryStore.listMemories(),
       this.folioStore.listSessions(),
+      this.getSealedSnippets(input.sealedSnippets),
     ])
     const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
     for (const meta of sessions.slice(0, 30)) {
@@ -203,7 +267,7 @@ export class NarrativeEngine {
     })
     return renderRecallPayload({
       hits,
-      ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })
   }
 
@@ -227,8 +291,10 @@ export class NarrativeEngine {
     sealedSnippets?: readonly string[]
     now?: Date
   }): Promise<DigestResult> {
+    const sealedSnippets = await this.getSealedSnippets(input.sealedSnippets)
     const result = await this.digestRunner.digestSession({
       ...input,
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
       turnsRetentionDays: this.turnsRetentionDays,
     })
     if (!result.skipped) {
@@ -251,7 +317,8 @@ export class NarrativeEngine {
       diffSummary: `已将 ${sessionId} 原文物理移入封存区并擦洗前台`,
       now,
     })
-    this.snapshotManager.clear(sessionId)
+    this.sealedSnippetsCache = null
+    this.snapshotManager.clear()
     return res
   }
 }

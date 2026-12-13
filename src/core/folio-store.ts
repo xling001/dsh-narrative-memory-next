@@ -280,6 +280,24 @@ function scrubText(text: string, targets: readonly string[]): string {
   return out
 }
 
+const SEALED_CLAUSE_SPLIT_RE = /[\r\n。！？!?；;：:，,]+/
+
+export function extractSealedSnippets(rawTexts: readonly string[]): string[] {
+  const out = new Set<string>()
+  for (const raw of rawTexts) {
+    const trimmed = raw.trim()
+    if (trimmed.length < 4) continue
+    out.add(trimmed)
+    for (const clause of trimmed.split(SEALED_CLAUSE_SPLIT_RE)) {
+      const c = clause.trim()
+      if (c.length >= 8) out.add(c)
+    }
+  }
+  return [...out]
+}
+
+// ── Irreversible Physical Seal (0-byte foreground scrub) ───────────────────
+
 export class FolioStore {
   private readonly writeLocks = new Map<string, Promise<unknown>>()
 
@@ -789,14 +807,13 @@ export class FolioStore {
       const turns = await this.listTurns(sessionId)
       const evidence = await this.listEvidence(sessionId)
 
-      const snippets = [
+      const snippets = extractSealedSnippets([
         ...(input.extraSensitiveSnippets ?? []),
+        folio.meta.title,
         ...turns.flatMap((t) => [t.userText, t.assistantText]),
         ...folio.scenes.flatMap((s) => [s.body, s.quote ?? '']),
         ...folio.notes.flatMap((n) => [n.text, ...n.replies]),
-      ]
-        .map((s) => s.trim())
-        .filter((s) => s.length >= 4)
+      ])
 
       const sealedPath = this.paths.sealedFile(formatDateStamp(now), generateShortId(6))
       await writeJsonAtomic(sealedPath, {
@@ -804,6 +821,7 @@ export class FolioStore {
         sealedAt: now.toISOString(),
         reason: input.reason,
         originalTitle: folio.meta.title,
+        snippets,
         turns,
         scenes: folio.scenes,
         notes: folio.notes,

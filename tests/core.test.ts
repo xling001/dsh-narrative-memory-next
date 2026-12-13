@@ -357,4 +357,41 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(diff?.actor).toBe('human')
     expect(diff?.diffSummary).toContain('只保留有温度的真实判断')
   })
+
+  it('Runtime sealed-leak guard automatically loads .narrative/sealed across restarts without manual params', async () => {
+    const secretPhrase = '绝密口令木星九号'
+    const s1 = await engine.folioStore.createSession({ title: '敏感私密会话', workspace: 'ws', preset: 'companion' })
+    await engine.folioStore.appendTurn(s1.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: `请不要告诉任何人：${secretPhrase}`,
+      assistantText: '好的，我记下了。',
+    })
+    // A separate stray memory that accidentally echoes the phrase before sealing
+    const s2 = await engine.folioStore.createSession({ title: '普通会话', workspace: 'ws', preset: 'companion' })
+    const stray = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '含泄露句的普通手记',
+      body: `后来又有人提起了${secretPhrase}这件事。`,
+      provenance: 'derived',
+      workspace: 'ws',
+      originSessionId: s2.meta.id,
+    })
+    await engine.memoryStore.setPinned(stray.id, true)
+
+    await engine.sealSession(s1.meta.id, '敏感封存')
+
+    // Simulate a fresh process restart: brand new NarrativeEngine instance with zero manual sealedSnippets passed
+    const restarted = new NarrativeEngine({ vaultPath: tmpDir })
+    await expect(
+      restarted.recall({
+        sessionId: s2.meta.id,
+        query: '木星九号',
+        callerPreset: 'companion',
+      }),
+    ).rejects.toThrow(SealedLeakError)
+
+    await expect(restarted.getStandingSnapshot(s2.meta.id)).rejects.toThrow(SealedLeakError)
+  })
 })
