@@ -1,0 +1,229 @@
+/**
+ * DSH Thin Adapter & HTTP API Test Suite (`tests/dsh-adapter.test.ts`):
+ *  - Verifies tool description budget <= 320 tokens & DSH `output: { schema, render }`.
+ *  - Verifies interweaving `reply_note` & open-note tool-tail reminders.
+ *  - Verifies HTTP endpoints: session-page, notes, workspace-sessions, memory-neighborhood,
+ *    style corruption 409 lock, and irreversible seal shortId confirmation.
+ */
+
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  apply,
+  createDshToolHandlers,
+  createNarrativeHttpHandler,
+  DEFAULT_NARRATIVE_STYLE,
+  DSH_TOOL_SPECS,
+  MAX_COMBINED_TOOL_DESCRIPTION_TOKENS,
+  measureToolDescriptionTokens,
+  NARRATIVE_API_PREFIX,
+  NarrativeEngine,
+  throttleReasoningControls,
+  type CordisLike,
+} from '../src/index.js'
+
+interface MockResponse {
+  status: number
+  body: string
+  json: () => Record<string, unknown>
+}
+
+async function invokeRoute(
+  handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
+  method: string,
+  path: string,
+  payload?: unknown,
+): Promise<MockResponse> {
+  const raw = payload === undefined ? '' : JSON.stringify(payload)
+  const req = Readable.from(raw.length > 0 ? [Buffer.from(raw, 'utf8')] : []) as unknown as IncomingMessage
+  req.method = method
+  req.url = `${NARRATIVE_API_PREFIX}${path}`
+
+  let status = 200
+  let body = ''
+  const res = {
+    writeHead(code: number) {
+      status = code
+      return this
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk !== undefined) body += String(chunk)
+    },
+  } as unknown as ServerResponse
+
+  await handler(req, res)
+  return { status, body, json: () => JSON.parse(body) as Record<string, unknown> }
+}
+
+describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
+  let tmpDir: string
+  let engine: NarrativeEngine
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), 'dsh-garden-adapter-'))
+    engine = new NarrativeEngine({ vaultPath: tmpDir })
+    await engine.ensureInitialized()
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('keeps 4 tool descriptions <= 320 tokens and includes DSH output schema+render', () => {
+    expect(DSH_TOOL_SPECS).toHaveLength(4)
+    expect(measureToolDescriptionTokens()).toBeLessThanOrEqual(MAX_COMBINED_TOOL_DESCRIPTION_TOKENS)
+    for (const spec of DSH_TOOL_SPECS) {
+      expect(spec.output.schema).toBeTruthy()
+      expect(typeof spec.output.render).toBe('function')
+      expect(spec.output.render({}, { message: 'ok' })[0]?.type).toBe('text')
+    }
+  })
+
+  it('throttles only existing reasoning fields without inventing unsupported keys', () => {
+    expect(throttleReasoningControls({ temperature: 0.7 })).toEqual({ temperature: 0.7 })
+    expect(throttleReasoningControls({ reasoningEffort: 'high', thinkingBudget: 8192 })).toEqual({
+      reasoningEffort: 'low',
+      thinkingBudget: 1024,
+    })
+  })
+
+  it('surfaces open user notes at tool tail and allows direct reply_note write-back', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '工具交织测试',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.folioStore.appendNote(folio.meta.id, { text: '记得检查浅色主题对比度', target: 'theme.ts' })
+
+    const tools = createDshToolHandlers({ engine })
+    const first = await tools.narrative_page_update(
+      { sessionId: folio.meta.id, turn: 1, preset: 'engineering' },
+      { now: '我正在检查主题配色。' },
+    )
+    expect(first.message).toContain('页边交织')
+    expect(first.message).toContain('记得检查浅色主题对比度')
+
+    const replied = await tools.memory_recall(
+      { sessionId: folio.meta.id, turn: 2, preset: 'engineering' },
+      { reply_note: { index: 0, reply: '已复核，浅色下改用深鸢尾紫 #6E5D96。' } },
+    )
+    expect(replied.text).toContain('已向批注 [0] 写入回执')
+    expect(replied.text).not.toContain('未回批注')
+
+    const notesAfter = await engine.folioStore.readNotes(folio.meta.id)
+    expect(notesAfter[0]?.replies).toEqual(['已复核，浅色下改用深鸢尾紫 #6E5D96。'])
+  })
+
+  it('serves all HTTP routes including workspace-sessions, neighborhood, style corruption 409 lock, and seal confirmation', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '花园面板验证',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    const m1 = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '旧方案',
+      body: '旧方案正文',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+    const m2 = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '新方案',
+      body: '原以为旧方案可行，后来改为新方案。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+      supersedes: [m1.id],
+    })
+
+    const handler = createNarrativeHttpHandler({
+      engine,
+      resolveSessionId: (id) => (id === 'host-1' ? folio.meta.id : null),
+    })
+
+    // 1. Workspace sessions list
+    const wsSess = await invokeRoute(handler, 'GET', '/workspace-sessions?slug=dshproject')
+    expect(wsSess.status).toBe(200)
+    const wsVal = wsSess.json()['value'] as { sessions: { id: string }[] }
+    expect(wsVal.sessions.map((s) => s.id)).toContain(folio.meta.id)
+
+    // 2. 1-hop neighborhood graph
+    const hood = await invokeRoute(handler, 'GET', `/memory-neighborhood?id=${encodeURIComponent(m2.id)}`)
+    expect(hood.status).toBe(200)
+    const hoodVal = hood.json()['value'] as { edges: { relation: string; targetId: string }[] }
+    expect(hoodVal.edges.some((e) => e.relation === 'supersedes' && e.targetId === m1.id)).toBe(true)
+
+    // 3. Style corruption lock (409) & backup-and-reset recovery
+    await writeFile(engine.paths.styleFile(), '{ bad json', 'utf8')
+    const styleGet = await invokeRoute(handler, 'GET', '/style')
+    expect((styleGet.json()['value'] as { source: string }).source).toBe('corrupted')
+
+    const styleBlocked = await invokeRoute(handler, 'POST', '/style', { style: DEFAULT_NARRATIVE_STYLE })
+    expect(styleBlocked.status).toBe(409)
+
+    const styleReset = await invokeRoute(handler, 'POST', '/style', {
+      style: { ...DEFAULT_NARRATIVE_STYLE, userReferenceLabel: '溪泠' },
+      backupAndResetCorrupted: true,
+    })
+    expect(styleReset.status).toBe(200)
+
+    // 4. Irreversible seal requires exact 6-char shortId
+    const badSeal = await invokeRoute(handler, 'POST', '/seal', { hostId: 'host-1', confirmShortId: 'wrong' })
+    expect(badSeal.status).toBe(400)
+
+    const goodSeal = await invokeRoute(handler, 'POST', '/seal', {
+      hostId: 'host-1',
+      confirmShortId: folio.meta.shortId,
+      reason: '测试封存',
+    })
+    expect(goodSeal.status).toBe(200)
+    expect((await engine.folioStore.readFolio(folio.meta.id))?.meta.status).toBe('sealed')
+  })
+
+  it('registers cleanly on Cordis via ctx.inject without losing webServer `this`', async () => {
+    let registeredPrefix = ''
+    let registeredTools = 0
+    let registeredSection = false
+    const webServer = {
+      tag: 'ok',
+      register(this: { tag: string }, spec: { path: string }) {
+        if (this.tag !== 'ok') throw new Error('lost this')
+        registeredPrefix = spec.path
+      },
+    }
+    const services: Record<string, unknown> = {
+      webServer,
+      systemPrompt: {
+        section() {
+          registeredSection = true
+        },
+      },
+      tools: {
+        register() {
+          registeredTools += 1
+        },
+      },
+    }
+    const ctx: CordisLike = {
+      get: (k) => services[k],
+      on: () => undefined,
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+
+    const rt = apply(ctx, { vaultPath: tmpDir })
+    const nsId = await rt.ensureMappedSession({ id: 'session-abc', title: 'Cordis 启动测试' })
+    expect(nsId).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
+    expect(registeredPrefix).toBe(NARRATIVE_API_PREFIX)
+    expect(registeredTools).toBe(4)
+    expect(registeredSection).toBe(true)
+  })
+})

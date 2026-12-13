@@ -1,0 +1,282 @@
+/**
+ * Four compact DSH-compliant model tools (`src/adapters/dsh/tools.ts`):
+ *  - Combined description budget strictly <= 320 tokens.
+ *  - Every tool defines DSH-required `output: { schema, render }`.
+ *  - Carries interweaving open-note reminders at tool tails (never mutating systemPrompt)
+ *    and lets the model write `→` replies directly via `memory_recall`'s `reply_note`.
+ */
+
+import {
+  estimateTokens,
+  getOpenNotes,
+  type LlmClient,
+  type NarrativeEngine,
+  type ScenePreset,
+  type SessionPageSections,
+} from '../../core/index.js'
+
+export const PAGE_UPDATE_MIN_TURN_INTERVAL = 4
+export const MAX_COMBINED_TOOL_DESCRIPTION_TOKENS = 320
+
+export interface ToolTextBlock {
+  readonly type: 'text'
+  readonly text: string
+}
+
+export interface ToolSpec {
+  readonly name: 'narrative_capture' | 'narrative_page_update' | 'memory_recall' | 'narrative_consolidate'
+  readonly description: string
+  readonly parameters: Record<string, unknown>
+  readonly output: {
+    readonly schema: Record<string, unknown>
+    readonly render: (args: unknown, value: unknown) => ToolTextBlock[]
+  }
+}
+
+function renderResultText(value: unknown): ToolTextBlock[] {
+  if (typeof value === 'string') return [{ type: 'text', text: value }]
+  if (value !== null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>
+    if (typeof rec['text'] === 'string' && rec['text'].length > 0) return [{ type: 'text', text: rec['text'] }]
+    if (typeof rec['message'] === 'string' && rec['message'].length > 0) {
+      return [{ type: 'text', text: rec['message'] }]
+    }
+  }
+  return [{ type: 'text', text: JSON.stringify(value ?? { ok: true }) }]
+}
+
+export const DSH_TOOL_SPECS: readonly ToolSpec[] = [
+  {
+    name: 'narrative_capture',
+    description: '记值得留存的第一现场（≤80字，附用户原话或工具回执）；工程克制，杂问不记。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        body: { type: 'string' },
+        quote: { type: 'string' },
+        toolRef: { type: 'string' },
+        tinted: { type: 'boolean' },
+      },
+      required: ['title', 'body'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, sceneId: { type: 'string' }, provenance: { type: 'string' }, message: { type: 'string' } },
+        required: ['ok', 'message'],
+      },
+      render: (_a, v) => renderResultText(v),
+    },
+  },
+  {
+    name: 'narrative_page_update',
+    description: '覆写本场此刻页：now写正在推进的一件事（主线/分岔/搁置），可附facts/open；首版随时写，此后≥4轮。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        now: { type: 'string' },
+        facts: { type: 'string' },
+        open: { type: 'string' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, deferred: { type: 'boolean' }, message: { type: 'string' } },
+        required: ['ok', 'message'],
+      },
+      render: (_a, v) => renderResultText(v),
+    },
+  },
+  {
+    name: 'memory_recall',
+    description: '按需借阅记忆（BM25+1跳翻案边；"session:facts"看更正与批注，"session:<nsId>"借历史，reply_note给她的批注写回执）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: { type: 'string' },
+        include_cold: { type: 'boolean' },
+        reply_note: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            index: { type: 'number' },
+            reply: { type: 'string' },
+          },
+          required: ['index', 'reply'],
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, text: { type: 'string' }, includedCount: { type: 'number' } },
+        required: ['ok', 'text'],
+      },
+      render: (_a, v) => renderResultText(v),
+    },
+  },
+  {
+    name: 'narrative_consolidate',
+    description: '手动触发本场单步增量整理沉淀（同时吸收她的页边批注）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { force: { type: 'boolean' } },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, skipped: { type: 'boolean' }, message: { type: 'string' } },
+        required: ['ok', 'message'],
+      },
+      render: (_a, v) => renderResultText(v),
+    },
+  },
+]
+
+export function measureToolDescriptionTokens(): number {
+  return DSH_TOOL_SPECS.reduce((sum, s) => sum + estimateTokens(s.description), 0)
+}
+
+export interface ToolExecContext {
+  readonly sessionId: string
+  readonly turn: number
+  readonly turnId?: string
+  readonly preset: ScenePreset
+  readonly liveUserText?: string
+  readonly liveActions?: readonly string[]
+}
+
+export function createDshToolHandlers(deps: {
+  engine: NarrativeEngine
+  llm?: LlmClient
+  onAfterDigest?: (sessionId: string) => Promise<void>
+}) {
+  const bufferedPageUpdates = new Map<string, Partial<SessionPageSections>>()
+
+  const buildOpenNotesTail = async (sessionId: string): Promise<string> => {
+    const notes = await deps.engine.folioStore.readNotes(sessionId)
+    const open = getOpenNotes(notes)
+    if (open.length === 0) return ''
+    const lines = open.slice(0, 5).map(
+      (n) => `  [${String(n.index)}] ${n.text}${n.target ? ` 〔指向 ${n.target}〕` : ''}`,
+    )
+    return `\n\n【页边交织：她在工作记录里留了 ${String(open.length)} 条未回批注】\n${lines.join('\n')}\n（可在回复后用 memory_recall 的 reply_note 参数写回执）`
+  }
+
+  return {
+    async narrative_capture(
+      ctx: ToolExecContext,
+      args: { title: string; body: string; quote?: string; toolRef?: string; tinted?: boolean },
+    ) {
+      const scene = await deps.engine.folioStore.appendScene(ctx.sessionId, {
+        turn: ctx.turn,
+        ...(ctx.turnId === undefined ? {} : { turnId: ctx.turnId }),
+        title: args.title,
+        body: args.body,
+        ...(args.quote === undefined ? {} : { quote: args.quote }),
+        ...(args.toolRef === undefined ? {} : { toolRef: args.toolRef }),
+        ...(args.tinted === undefined ? {} : { tinted: args.tinted }),
+        ...(ctx.liveUserText === undefined ? {} : { liveUserText: ctx.liveUserText }),
+        ...(ctx.liveActions === undefined ? {} : { liveActions: ctx.liveActions }),
+      })
+      const tail = await buildOpenNotesTail(ctx.sessionId)
+      return {
+        ok: true,
+        sceneId: scene.id,
+        provenance: scene.provenance,
+        message: `已记录第一现场 ${scene.id}（provenance=${scene.provenance}）。${tail}`,
+      }
+    },
+
+    async narrative_page_update(
+      ctx: ToolExecContext,
+      args: { now?: string; facts?: string; open?: string },
+    ) {
+      const folio = await deps.engine.folioStore.readFolio(ctx.sessionId)
+      if (folio === null) return { ok: false, deferred: false, message: `未找到会话本 ${ctx.sessionId}` }
+      const pending = bufferedPageUpdates.get(ctx.sessionId) ?? {}
+      const merged: Partial<SessionPageSections> = {
+        ...pending,
+        ...(args.now === undefined ? {} : { now: args.now }),
+        ...(args.facts === undefined ? {} : { facts: args.facts }),
+        ...(args.open === undefined ? {} : { open: args.open }),
+      }
+      const isFirstWrite = folio.meta.pageUpdatedAtTurn === 0 && folio.page.now.trim().length === 0
+      const gap = ctx.turn - folio.meta.pageUpdatedAtTurn
+      if (!isFirstWrite && gap >= 0 && gap < PAGE_UPDATE_MIN_TURN_INTERVAL) {
+        bufferedPageUpdates.set(ctx.sessionId, merged)
+        const tail = await buildOpenNotesTail(ctx.sessionId)
+        return {
+          ok: true,
+          deferred: true,
+          message: `距上次写页不足 ${String(PAGE_UPDATE_MIN_TURN_INTERVAL)} 轮，改动已暂存并将自动并入下次写页。${tail}`,
+        }
+      }
+      bufferedPageUpdates.delete(ctx.sessionId)
+      await deps.engine.folioStore.updatePage(ctx.sessionId, merged, { turn: ctx.turn })
+      const tail = await buildOpenNotesTail(ctx.sessionId)
+      return { ok: true, deferred: false, message: `已更新本场此刻页（第 ${String(ctx.turn)} 轮）。${tail}` }
+    },
+
+    async memory_recall(
+      ctx: ToolExecContext,
+      args: { query?: string; include_cold?: boolean; reply_note?: { index: number; reply: string } },
+    ) {
+      const blocks: string[] = []
+      if (args.reply_note !== undefined) {
+        const updated = await deps.engine.folioStore.replyToNote(
+          ctx.sessionId,
+          args.reply_note.index,
+          args.reply_note.reply,
+        )
+        blocks.push(`已向批注 [${String(updated.index)}] 写入回执：→ ${args.reply_note.reply.trim()}`)
+      }
+
+      let includedCount = args.reply_note !== undefined ? 1 : 0
+      const q = (args.query ?? '').trim()
+      if (q.length > 0) {
+        const res = await deps.engine.recall({
+          sessionId: ctx.sessionId,
+          query: q,
+          callerPreset: ctx.preset,
+          ...(args.include_cold === undefined ? {} : { includeCold: args.include_cold }),
+        })
+        blocks.push(res.text)
+        includedCount += res.includedCount
+      }
+
+      if (q !== 'session:facts') {
+        const tail = await buildOpenNotesTail(ctx.sessionId)
+        if (tail.length > 0) blocks.push(tail.trim())
+      }
+      return {
+        ok: true,
+        text: blocks.join('\n\n') || '请提供 query 或 reply_note 参数。',
+        includedCount,
+      }
+    },
+
+    async narrative_consolidate(ctx: ToolExecContext) {
+      if (deps.llm === undefined) {
+        return { ok: false, skipped: true, message: '当前环境未挂载模型适配器，无法执行整理。' }
+      }
+      const res = await deps.engine.digestSession({ sessionId: ctx.sessionId, llm: deps.llm })
+      if (!res.skipped && deps.onAfterDigest !== undefined) {
+        await deps.onAfterDigest(ctx.sessionId)
+      }
+      return {
+        ok: true,
+        skipped: res.skipped,
+        message: res.skipped
+          ? `无需整理：${res.skipReason ?? '无增量'}`
+          : `整理完成：游标至第 ${String(res.promotedThroughTurn)} 轮；新增 ${String(res.createdMemoryIds.length)} 条，翻案 ${String(res.supersededMemoryIds.length)} 条，后来再看 ${String(res.revisitedMemoryIds.length)} 条。`,
+      }
+    },
+  }
+}

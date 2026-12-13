@@ -1,0 +1,407 @@
+/**
+ * Thin HTTP API face for the DSH web panel (`src/adapters/dsh/http.ts`).
+ * Envelope: `{ ok: true, value }` or `{ ok: false, error, message }`.
+ * All business logic lives in `NarrativeEngine` (`src/core/`).
+ */
+
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { relative } from 'node:path'
+import {
+  CorruptedStyleFileError,
+  LENGTH_LIMITS,
+  MAX_PINNED_ITEMS,
+  parseSessionId,
+  type MemoryRecord,
+  type NarrativeEngine,
+  type NarrativeStyle,
+} from '../../core/index.js'
+
+export const NARRATIVE_API_PREFIX = '/dsh-narrative-memory/api'
+
+export interface HttpAdapterDeps {
+  readonly engine: NarrativeEngine
+  readonly resolveSessionId: (hostOrNsId: string) => string | null
+  readonly getLiveHostTitle?: (hostOrNsId: string) => Promise<string | null>
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const raw = JSON.stringify(body)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  res.end(raw)
+}
+
+function ok(res: ServerResponse, value: unknown): void {
+  sendJson(res, 200, { ok: true, value })
+}
+
+function fail(res: ServerResponse, status: number, error: string, message: string): void {
+  sendJson(res, status, { ok: false, error, message })
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))
+    size += buf.length
+    if (size > 256_000) throw new Error('请求体超出 256KB 上限')
+    chunks.push(buf)
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim()
+  if (raw.length === 0) return {}
+  const parsed: unknown = JSON.parse(raw)
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('请求体必须是 JSON 对象')
+  }
+  return parsed as Record<string, unknown>
+}
+
+function toPanelMemory(m: MemoryRecord) {
+  return {
+    id: m.id,
+    kind: m.kind,
+    title: m.title,
+    track: m.track,
+    provenance: m.provenance,
+    status: m.status,
+    workspace: m.workspace,
+    originSessionId: m.originSessionId,
+    dateStamp: m.createdAt.slice(0, 10),
+    createdAt: m.createdAt,
+    body: m.body,
+    quote: m.quote,
+    tones: m.tones,
+    pinned: m.pinned,
+    supersedes: m.supersedes,
+    supersededBy: m.supersededBy,
+    supersededReason: m.supersededReason,
+    digestedIds: m.digestedIds,
+    digestedInto: m.digestedInto,
+  }
+}
+
+export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
+  const { engine } = deps
+
+  const resolveNsId = (rawId: string | null): string | null => {
+    if (rawId === null) return null
+    const clean = rawId.trim()
+    if (clean.length === 0) return null
+    if (parseSessionId(clean) !== null) return clean
+    return deps.resolveSessionId(clean)
+  }
+
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const method = (req.method ?? 'GET').toUpperCase()
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    const route = url.pathname.startsWith(NARRATIVE_API_PREFIX)
+      ? url.pathname.slice(NARRATIVE_API_PREFIX.length) || '/'
+      : url.pathname
+
+    try {
+      // ── 1. Session Folio & Interweaving Routes ─────────────────────────────
+      if (route === '/session-page' && method === 'GET') {
+        const hostId = url.searchParams.get('hostId')
+        const nsId = resolveNsId(hostId)
+        if (nsId === null) return fail(res, 404, 'not_found', `未找到会话映射：${hostId ?? ''}`)
+        const folio = await engine.folioStore.readFolio(nsId)
+        if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
+
+        const [{ style }, allSessionMemories, climate, liveTitle] = await Promise.all([
+          engine.readStyle(),
+          engine.memoryStore.listMemories({ originSessionId: nsId }),
+          folio.meta.workspace !== 'unknown'
+            ? engine.livingDocs.readWorkspaceClimate(folio.meta.workspace)
+            : Promise.resolve(null),
+          hostId !== null && deps.getLiveHostTitle !== undefined
+            ? deps.getLiveHostTitle(hostId).catch(() => null)
+            : Promise.resolve(null),
+        ])
+
+        return ok(res, {
+          id: folio.meta.id,
+          shortId: folio.meta.shortId,
+          title: liveTitle ?? folio.meta.title,
+          vaultTitle: folio.meta.title,
+          workspace: folio.meta.workspace,
+          track: folio.meta.track,
+          preset: folio.meta.preset,
+          status: folio.meta.status,
+          turnCount: folio.meta.turnCount,
+          updatedAt: folio.meta.updatedAt,
+          page: folio.page,
+          scenes: folio.scenes,
+          notes: folio.notes,
+          decisions: allSessionMemories.filter((m) => m.kind === 'decision').map(toPanelMemory),
+          memories: allSessionMemories.filter((m) => m.kind !== 'decision').map(toPanelMemory),
+          climate:
+            climate === null
+              ? null
+              : {
+                  workspace: climate.workspace,
+                  pitfalls: climate.pitfalls,
+                  rhythm: climate.rhythm,
+                  tone: climate.tone,
+                  userReferenceLabel: climate.userReferenceLabel || style.userReferenceLabel,
+                  updatedAt: climate.updatedAt,
+                },
+        })
+      }
+
+      if (route === '/notes' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
+        const text = typeof body['text'] === 'string' ? body['text'].trim() : ''
+        if (text.length === 0) return fail(res, 400, 'invalid_input', '批注不能为空')
+        const target = typeof body['target'] === 'string' ? body['target'].trim() : undefined
+        const entry = await engine.folioStore.appendNote(nsId, {
+          text,
+          ...(target === undefined || target.length === 0 ? {} : { target }),
+        })
+        return ok(res, { entry, notes: await engine.folioStore.readNotes(nsId) })
+      }
+
+      if (route === '/notes/remove' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
+        const index = typeof body['index'] === 'number' ? body['index'] : -1
+        const removed = await engine.folioStore.removeNote(nsId, index)
+        if (!removed) return fail(res, 404, 'not_found', `未找到索引 ${String(index)} 的批注`)
+        return ok(res, { removed: true, notes: await engine.folioStore.readNotes(nsId) })
+      }
+
+      if (route === '/seal' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
+        const folio = await engine.folioStore.readFolio(nsId)
+        if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
+        const confirmShortId = typeof body['confirmShortId'] === 'string' ? body['confirmShortId'].trim() : ''
+        if (confirmShortId !== folio.meta.shortId) {
+          return fail(res, 400, 'confirm_mismatch', `请输入本场 6 位短 ID「${folio.meta.shortId}」以确认不可逆封存`)
+        }
+        const reason = typeof body['reason'] === 'string' && body['reason'].trim().length > 0
+          ? body['reason'].trim()
+          : '用户在前端面板确认封存'
+        await engine.sealSession(nsId, reason)
+        return ok(res, { sealed: true, id: nsId })
+      }
+
+      // ── 2. Workspaces & Historical Session List ────────────────────────────
+      if (route === '/workspaces' && method === 'GET') {
+        const [sessions, climateSlugs, styleRes] = await Promise.all([
+          engine.folioStore.listSessions(),
+          engine.livingDocs.listWorkspaceSlugs(),
+          engine.readStyle(),
+        ])
+        const allSlugs = new Set<string>(climateSlugs)
+        for (const s of sessions) {
+          if (s.workspace.length > 0 && s.workspace !== 'unknown') allSlugs.add(s.workspace)
+        }
+        const items = await Promise.all(
+          [...allSlugs].sort().map(async (slug) => {
+            const wsSessions = sessions.filter((s) => s.workspace === slug)
+            const climate = await engine.livingDocs.readWorkspaceClimate(slug, styleRes.style.userReferenceLabel)
+            return {
+              slug,
+              sessionCount: wsSessions.length,
+              lastActiveAt: wsSessions[0]?.updatedAt ?? climate?.updatedAt ?? '',
+              pitfalls: climate?.pitfalls ?? '',
+              rhythm: climate?.rhythm ?? '',
+              tone: climate?.tone ?? '',
+              userReferenceLabel: climate?.userReferenceLabel ?? styleRes.style.userReferenceLabel,
+              climateUpdatedAt: climate?.updatedAt ?? '',
+              climatePath: relative(engine.paths.root, engine.paths.workspaceClimateFile(slug)).replace(/\\/g, '/'),
+            }
+          }),
+        )
+        return ok(res, { workspaces: items })
+      }
+
+      if (route === '/workspace-sessions' && method === 'GET') {
+        const slug = (url.searchParams.get('slug') ?? '').trim()
+        if (slug.length === 0) return fail(res, 400, 'invalid_input', '缺少工作区 slug')
+        const sessions = await engine.folioStore.listSessions({ workspace: slug })
+        return ok(res, {
+          workspace: slug,
+          sessions: sessions.map((m) => ({
+            id: m.id,
+            shortId: m.shortId,
+            title: m.title,
+            track: m.track,
+            preset: m.preset,
+            status: m.status,
+            turnCount: m.turnCount,
+            sceneCount: m.sceneCount,
+            updatedAt: m.updatedAt,
+          })),
+        })
+      }
+
+      if (route === '/workspace-climate' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const slug = typeof body['slug'] === 'string' ? body['slug'].trim() : ''
+        if (slug.length === 0) return fail(res, 400, 'invalid_input', '缺少工作区 slug')
+        const { style } = await engine.readStyle()
+        const saved = await engine.livingDocs.writeWorkspaceClimate({
+          workspace: slug,
+          pitfalls: typeof body['pitfalls'] === 'string' ? body['pitfalls'] : '',
+          rhythm: typeof body['rhythm'] === 'string' ? body['rhythm'] : '',
+          tone: typeof body['tone'] === 'string' ? body['tone'] : '',
+          userReferenceLabel: style.userReferenceLabel,
+        })
+        return ok(res, saved)
+      }
+
+      // ── 3. Collector's Vault, Pinning, Verdict & 1-Hop Neighborhood ────────
+      if (route === '/vault' && method === 'GET') {
+        const [allMemories, pinnedList] = await Promise.all([
+          engine.memoryStore.listMemories(),
+          engine.memoryStore.listPinned(),
+        ])
+        return ok(res, {
+          memories: allMemories.map(toPanelMemory),
+          maxPinnedItems: MAX_PINNED_ITEMS,
+          activePinnedCount: pinnedList.length,
+        })
+      }
+
+      if (route === '/memory-neighborhood' && method === 'GET') {
+        const id = (url.searchParams.get('id') ?? '').trim()
+        if (id.length === 0) return fail(res, 400, 'invalid_input', '缺少记忆 id')
+        const hood = await engine.getMemoryNeighborhood(id)
+        if (hood === null) return fail(res, 404, 'not_found', `未找到记忆：${id}`)
+        return ok(res, hood)
+      }
+
+      if (route === '/memory-pin' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const id = typeof body['id'] === 'string' ? body['id'].trim() : ''
+        const pinned = Boolean(body['pinned'])
+        const updated = await engine.memoryStore.setPinned(id, pinned)
+        if (updated === null) return fail(res, 404, 'not_found', `未找到记忆：${id}`)
+        const allPinned = await engine.memoryStore.listPinned([updated.track])
+        return ok(res, {
+          memory: toPanelMemory(updated),
+          maxPinnedItems: MAX_PINNED_ITEMS,
+          activePinnedCount: allPinned.length,
+        })
+      }
+
+      if ((route === '/memory-verdict' || route === '/claim-verdict') && method === 'POST') {
+        const body = await readJsonBody(req)
+        const id = typeof body['id'] === 'string' ? body['id'].trim() : ''
+        const action = typeof body['action'] === 'string' ? body['action'].trim() : ''
+        if (action === 'supersede') {
+          const reason = typeof body['reason'] === 'string' ? body['reason'].trim() : ''
+          if (reason.length === 0) return fail(res, 400, 'reason_required', '标作废必须写明理由')
+          const updated = await engine.memoryStore.markSuperseded({ memoryId: id, reason })
+          if (updated === null) return fail(res, 404, 'not_found', `未找到条目：${id}`)
+          await engine.livingDocs.appendJournal({
+            target: 'memory',
+            targetId: id,
+            actor: 'human',
+            reason,
+            diffSummary: `人工将 ${id} 标为已作废`,
+          })
+          return ok(res, { memory: toPanelMemory(updated) })
+        }
+        if (action === 'restore') {
+          const updated = await engine.memoryStore.restoreSuperseded(id)
+          if (updated === null) return fail(res, 404, 'not_found', `未找到条目：${id}`)
+          return ok(res, { memory: toPanelMemory(updated) })
+        }
+        return fail(res, 400, 'invalid_action', `不支持的操作：${action}`)
+      }
+
+      // ── 4. Horizon, Us, and Garden Style Settings (with corruption guard) ──
+      if (route === '/horizon' && method === 'GET') {
+        const [doc, snapshots] = await Promise.all([
+          engine.livingDocs.readHorizon(),
+          engine.livingDocs.listHistorySnapshots('horizon'),
+        ])
+        return ok(res, {
+          standing: doc?.standing ?? '',
+          season: doc?.season ?? '',
+          version: doc?.version ?? 0,
+          updatedAt: doc?.updatedAt ?? '',
+          lastEditedBy: doc?.lastEditedBy ?? '',
+          seasonMaxChars: LENGTH_LIMITS.horizonMax,
+          snapshots: snapshots.slice(-6).reverse(),
+        })
+      }
+
+      if (route === '/horizon' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const standing = typeof body['standing'] === 'string' ? body['standing'] : ''
+        const saved = await engine.livingDocs.writeHorizon({
+          actor: 'human',
+          standing,
+          reason: '在视界页更新常驻底盘',
+        })
+        return ok(res, saved)
+      }
+
+      if (route === '/horizon-snapshot' && method === 'GET') {
+        const name = (url.searchParams.get('name') ?? '').trim()
+        const content = await engine.livingDocs.readHistorySnapshot(name)
+        if (content === null) return fail(res, 404, 'not_found', `未找到快照：${name}`)
+        return ok(res, { name, content })
+      }
+
+      if (route === '/us' && method === 'GET') {
+        const doc = await engine.livingDocs.readUs()
+        return ok(res, {
+          standing: doc?.standing ?? '',
+          season: doc?.season ?? '',
+          version: doc?.version ?? 0,
+          updatedAt: doc?.updatedAt ?? '',
+          lastEditedBy: doc?.lastEditedBy ?? '',
+          seasonMaxChars: LENGTH_LIMITS.usSeasonMax,
+        })
+      }
+
+      if (route === '/us' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const standing = typeof body['standing'] === 'string' ? body['standing'] : ''
+        const saved = await engine.livingDocs.writeUsStanding({ standing, reason: '在「我们」页更新关系底盘' })
+        return ok(res, saved)
+      }
+
+      if (route === '/style' && method === 'GET') {
+        const resStyle = await engine.readStyle()
+        return ok(res, {
+          ...resStyle,
+          limits: LENGTH_LIMITS,
+        })
+      }
+
+      if (route === '/style' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const backupAndResetCorrupted = body['backupAndResetCorrupted'] === true
+        const styleInput = body['style'] as NarrativeStyle | undefined
+        if (styleInput === undefined || typeof styleInput !== 'object') {
+          return fail(res, 400, 'invalid_input', '缺少 style 对象')
+        }
+        try {
+          const saved = await engine.writeStyle(styleInput, { backupAndResetCorrupted })
+          return ok(res, { style: saved, source: 'file' })
+        } catch (err) {
+          if (err instanceof CorruptedStyleFileError) {
+            return fail(res, 409, 'style_corrupted', err.message)
+          }
+          throw err
+        }
+      }
+
+      return fail(res, 404, 'route_not_found', route)
+    } catch (error) {
+      return fail(res, 500, 'internal_error', error instanceof Error ? error.message : String(error))
+    }
+  }
+}

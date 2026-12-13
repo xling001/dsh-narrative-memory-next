@@ -1,16 +1,11 @@
 /**
- * DSH Host LLM Adapter (zero static `@deepseek-ai/*` imports):
- * Dynamically probes `ctx.get('llm')`, `ctx.get('agentDefaultModel')`, and
- * `@deepseek-ai/dsh-llm` at runtime while enforcing reasoning throttle rules
- * (`reasoningEffort: 'low'`, `thinkingBudget <= 1024`, `maxOutputTokens >= 12_000`).
+ * DSH Host LLM Adapter (`src/adapters/dsh/llm.ts`):
+ * Zero static `@deepseek-ai/*` imports; dynamically probes `ctx.get('llm')`,
+ * `ctx.get('agentDefaultModel')`, and `@deepseek-ai/dsh-llm` while enforcing
+ * background reasoning throttling (`reasoningEffort: 'low'`, `thinkingBudget <= 1024`).
  */
 
-import type {
-  ConsolidationLlmClient,
-  ConsolidationLlmRequest,
-  ConsolidationLlmResponse,
-} from '../consolidator/types.js'
-import { REASONING_THROTTLE_DEFAULTS } from '../linguistics/persona.js'
+import type { LlmClient, LlmRequest, LlmResponse } from '../../core/types.js'
 
 export interface CordisLike {
   get: (name: string) => unknown
@@ -40,58 +35,41 @@ interface DefaultModelLike {
 
 type CreateUserMessageFn = (input: Record<string, unknown>) => unknown
 
-export interface DshLlmAdapterOptions {
-  readonly timeoutMs?: number
-  readonly maxOutputTokens?: number
-  readonly modelOverride?: { readonly provider: string; readonly model: string } | null
-}
+const MAX_THINKING_BUDGET = 1024
+const MIN_OUTPUT_TOKENS = 12_000
 
-export interface StreamInspection {
-  readonly text: string
-  readonly reasoningChars: number
-  readonly errorMessage: string | null
-}
-
-/**
- * Enforce DSH background reasoning throttle (Platform Red Line #3 + P0-2):
- * ONLY lowers reasoning keys that ALREADY exist on `controls`, never inventing
- * unsupported parameters for non-reasoning models (prevents HTTP 400).
- */
+/** ONLY lowers reasoning keys already present on `controls` (never invents unsupported fields). */
 export function throttleReasoningControls(
   controls: Record<string, unknown>,
-  maxThinkingBudget: number = REASONING_THROTTLE_DEFAULTS.maxThinkingBudget,
+  maxThinkingBudget = MAX_THINKING_BUDGET,
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...controls }
-  const budgetCap = Math.min(maxThinkingBudget, REASONING_THROTTLE_DEFAULTS.maxThinkingBudget)
+  const cap = Math.min(maxThinkingBudget, MAX_THINKING_BUDGET)
 
   if ('reasoningEffort' in next) {
-    const val = next['reasoningEffort']
-    if (val === 'high' || val === 'medium' || val === 'xhigh' || val === undefined) {
-      next['reasoningEffort'] = REASONING_THROTTLE_DEFAULTS.reasoningEffort
+    const v = next['reasoningEffort']
+    if (v === 'high' || v === 'medium' || v === 'xhigh' || v === undefined) {
+      next['reasoningEffort'] = 'low'
     }
   }
-
-  if (
-    'thinkingBudget' in next &&
-    typeof next['thinkingBudget'] === 'number' &&
-    Number.isFinite(next['thinkingBudget'])
-  ) {
-    next['thinkingBudget'] = Math.min(next['thinkingBudget'], budgetCap)
+  if ('thinkingBudget' in next && typeof next['thinkingBudget'] === 'number' && Number.isFinite(next['thinkingBudget'])) {
+    next['thinkingBudget'] = Math.min(next['thinkingBudget'], cap)
   }
-
   const reasoning = next['reasoning']
   if (reasoning !== null && typeof reasoning === 'object' && !Array.isArray(reasoning)) {
     const r = reasoning as Record<string, unknown>
     if ('effort' in r && (r['effort'] === 'high' || r['effort'] === 'medium' || r['effort'] === 'xhigh')) {
-      next['reasoning'] = { ...r, effort: REASONING_THROTTLE_DEFAULTS.reasoningEffort }
+      next['reasoning'] = { ...r, effort: 'low' }
     }
   }
-
   return next
 }
 
-/** Inspect heterogeneous DSH stream chunks into prose, reasoning chars, and errors. */
-export function inspectDshStreamChunks(chunks: readonly unknown[]): StreamInspection {
+export function inspectStreamChunks(chunks: readonly unknown[]): {
+  text: string
+  reasoningChars: number
+  errorMessage: string | null
+} {
   const parts: string[] = []
   let reasoningChars = 0
   let errorMessage: string | null = null
@@ -104,7 +82,6 @@ export function inspectDshStreamChunks(chunks: readonly unknown[]): StreamInspec
     if (item === null || typeof item !== 'object') return
     const rec = item as Record<string, unknown>
     const kind = typeof rec['type'] === 'string' ? rec['type'] : undefined
-
     if (kind === 'error') {
       errorMessage =
         typeof rec['message'] === 'string'
@@ -120,53 +97,39 @@ export function inspectDshStreamChunks(chunks: readonly unknown[]): StreamInspec
       return
     }
     if (kind === 'reasoning-delta' || kind === 'thinking-delta' || kind === 'reasoning') {
-      const rText =
-        typeof rec['text'] === 'string'
-          ? rec['text']
-          : typeof rec['delta'] === 'string'
-            ? rec['delta']
-            : ''
-      reasoningChars += rText.length
+      const t = typeof rec['text'] === 'string' ? rec['text'] : typeof rec['delta'] === 'string' ? rec['delta'] : ''
+      reasoningChars += t.length
       return
     }
-    if (rec['chunk'] !== null && typeof rec['chunk'] === 'object') {
-      visit(rec['chunk'])
-    }
+    if (rec['chunk'] !== null && typeof rec['chunk'] === 'object') visit(rec['chunk'])
   }
 
   for (const chunk of chunks) visit(chunk)
   return { text: parts.join(''), reasoningChars, errorMessage }
 }
 
-export interface DshHostLlmAdapter extends ConsolidationLlmClient {
+export interface DshLlmAdapter extends LlmClient {
   readonly available: boolean
   readonly reason: string | undefined
   init(): Promise<void>
 }
 
-export function createDshHostLlmAdapter(
+export function createDshLlmAdapter(
   ctx: Pick<CordisLike, 'get'>,
-  options: DshLlmAdapterOptions = {},
-): DshHostLlmAdapter {
-  const timeoutMs = options.timeoutMs ?? 120_000
-  const floorOutputTokens = Math.max(
-    options.maxOutputTokens ?? REASONING_THROTTLE_DEFAULTS.minOutputTokens,
-    REASONING_THROTTLE_DEFAULTS.minOutputTokens,
-  )
-
+  options?: { timeoutMs?: number; modelOverride?: { provider: string; model: string } | null },
+): DshLlmAdapter {
+  const timeoutMs = options?.timeoutMs ?? 120_000
   let createUserMessage: CreateUserMessageFn | undefined
-  let reason: string | undefined = '模型访问尚未初始化'
+  let reason: string | undefined = '宿主模型尚未初始化'
   let initialized = false
 
   const init = async (): Promise<void> => {
     if (initialized) return
     try {
-      const dynamicModule = ['@deepseek-ai', 'dsh-llm'].join('/')
-      const loaded = (await import(/* @vite-ignore */ dynamicModule)) as {
-        createUserMessage?: CreateUserMessageFn
-      }
+      const modName = ['@deepseek-ai', 'dsh-llm'].join('/')
+      const loaded = (await import(/* @vite-ignore */ modName)) as { createUserMessage?: CreateUserMessageFn }
       if (typeof loaded.createUserMessage !== 'function') {
-        reason = '无法从宿主取得 createUserMessage'
+        reason = '无法从宿主获取 createUserMessage'
         return
       }
       createUserMessage = loaded.createUserMessage
@@ -174,55 +137,47 @@ export function createDshHostLlmAdapter(
         reason = '宿主未提供 ctx.llm'
         return
       }
-      if (ctx.get('agentDefaultModel') === undefined && !options.modelOverride) {
+      if (ctx.get('agentDefaultModel') === undefined && !options?.modelOverride) {
         reason = '宿主未提供 ctx.agentDefaultModel'
         return
       }
       reason = undefined
       initialized = true
     } catch (error) {
-      reason = `无法动态加载宿主 LLM 工具：${error instanceof Error ? error.message : String(error)}`
-      // Stay uninitialized: the next call retries probing instead of pinning a
-      // transient host-not-ready failure for the whole process lifetime.
+      reason = `动态加载宿主 LLM 工具失败：${error instanceof Error ? error.message : String(error)}`
     }
   }
 
   return {
-    get available(): boolean {
+    get available() {
       return initialized && createUserMessage !== undefined && reason === undefined
     },
-    get reason(): string | undefined {
+    get reason() {
       return reason
     },
     init,
-
-    async completeText(
-      request: ConsolidationLlmRequest,
-      signal: AbortSignal,
-    ): Promise<ConsolidationLlmResponse> {
+    async completeText(request: LlmRequest, signal: AbortSignal): Promise<LlmResponse> {
       if (!initialized) await init()
-      if (createUserMessage === undefined) throw new Error(reason ?? '宿主模型访问不可用')
+      if (createUserMessage === undefined) throw new Error(reason ?? '宿主模型不可用')
       const llm = ctx.get('llm') as LlmServiceLike | undefined
       if (llm === undefined) throw new Error('宿主未提供 ctx.llm')
 
-      let provider = options.modelOverride?.provider.trim() ?? ''
-      let model = options.modelOverride?.model.trim() ?? ''
+      let provider = options?.modelOverride?.provider.trim() ?? ''
+      let model = options?.modelOverride?.model.trim() ?? ''
       if (provider.length === 0 || model.length === 0) {
-        const defaultModel = ctx.get('agentDefaultModel') as DefaultModelLike | undefined
-        if (defaultModel === undefined) throw new Error('宿主未提供 ctx.agentDefaultModel')
-        const sel = defaultModel.currentSelection()
+        const dm = ctx.get('agentDefaultModel') as DefaultModelLike | undefined
+        if (dm === undefined) throw new Error('宿主未提供 ctx.agentDefaultModel')
+        const sel = dm.currentSelection()
         provider = sel.provider
         model = sel.model
       }
 
-      const maxTokens = Math.max(request.maxOutputTokens, floorOutputTokens)
+      const maxTokens = Math.max(request.maxOutputTokens, MIN_OUTPUT_TOKENS)
       const controller = new AbortController()
       const onAbort = (): void => controller.abort(signal.reason)
       if (signal.aborted) onAbort()
       else signal.addEventListener('abort', onAbort, { once: true })
-      const timer = setTimeout(() => {
-        controller.abort(new Error(`DSH 记忆整理超时（${String(timeoutMs)} ms）`))
-      }, timeoutMs)
+      const timer = setTimeout(() => controller.abort(new Error(`记忆整理超时（${String(timeoutMs)}ms）`)), timeoutMs)
 
       try {
         const call = await llm.prepareCall(
@@ -230,31 +185,30 @@ export function createDshHostLlmAdapter(
           controller.signal,
           (controls) => throttleReasoningControls(controls, request.thinkingBudget),
         )
-        const message = createUserMessage({
+        const msg = createUserMessage({
           content: [{ type: 'text', text: request.user }],
-          source: { kind: 'dsh-narrative-memory', form: `consolidate:${request.step}` },
+          source: { kind: 'dsh-narrative-memory', form: `digest:${request.step}` },
         })
         const chunks: unknown[] = []
         for await (const chunk of call.stream({
           ...call.config,
-          messages: [message],
+          messages: [msg],
           system: request.system,
           signal: controller.signal,
         })) {
           if (controller.signal.aborted) break
           chunks.push(chunk)
         }
-        const inspected = inspectDshStreamChunks(chunks)
+        const inspected = inspectStreamChunks(chunks)
         if (inspected.errorMessage !== null) {
           throw new Error(`模型流错误（${provider}/${model}）：${inspected.errorMessage}`)
         }
         if (inspected.text.trim().length === 0) {
-          if (inspected.reasoningChars > 0) {
-            throw new Error(
-              `${provider}/${model} 仅输出思考过程（${String(inspected.reasoningChars)} 字）而无正文`,
-            )
-          }
-          throw new Error(`${provider}/${model} 返回空正文`)
+          throw new Error(
+            inspected.reasoningChars > 0
+              ? `${provider}/${model} 仅输出思考过程而无正文`
+              : `${provider}/${model} 返回空正文`,
+          )
         }
         return { text: inspected.text, provider, model }
       } finally {
