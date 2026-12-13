@@ -1,0 +1,569 @@
+/**
+ * Layered Context Composer (KV-cache byte-stable standing snapshot) &
+ * Zero-Model Sparse BM25 + 1-Hop Hard-Edge Recall (`src/core/recall.ts`).
+ */
+
+import { createHash } from 'node:crypto'
+import type {
+  MemoryNeighborhood,
+  MemoryRecord,
+  MemoryTrack,
+  NarrativeStyle,
+  NeighborhoodEdge,
+  ScenePreset,
+  SessionFolio,
+  SessionNoteEntry,
+  SessionPageSections,
+  WorkspaceClimateDoc,
+} from './types.js'
+import {
+  DEFAULT_NARRATIVE_STYLE,
+  detectSealedLeak,
+  filterPortraitRecentWeather,
+  renderWritingFloor,
+  stripHiddenComments,
+} from './voice.js'
+import { trackForPreset, visibleTracksForPreset } from './paths.js'
+
+export const DEFAULT_STANDING_BUDGET_TOKENS = 2000
+export const DEFAULT_TOOL_RECALL_BUDGET_TOKENS = 900
+export const MAX_PINNED_ITEMS = 3
+export const MAX_PINNED_TOKENS = 300
+
+export const SESSION_PAGE_FRAMING_LINE =
+  '这是你本场记下的工作页，不是已核实事实；与当下对话冲突时以当下为准。'
+export const EMPTY_SESSION_PAGE_SCAFFOLD =
+  '（本场工作页尚未起笔；出现明确主线、决策或转折后，用 narrative_page_update 写首版 now/open，首轮寒暄不必调。）'
+
+export const TRIMMING_PRIORITY = [
+  'writingFloor',
+  'us',
+  'sessionPage',
+  'climate',
+  'pinned',
+  'horizon',
+  'portrait',
+] as const
+
+export const PHYSICAL_ORDER = [
+  'writingFloor',
+  'us',
+  'pinned',
+  'horizon',
+  'climate',
+  'portrait',
+  'sessionPage',
+] as const
+
+export type StandingSectionId = (typeof TRIMMING_PRIORITY)[number]
+
+export class SealedLeakError extends Error {
+  constructor(section: string, reason: string) {
+    super(`Sealed zero-leak guard tripped in ${section}: ${reason}`)
+    this.name = 'SealedLeakError'
+  }
+}
+
+const CJK_CHAR_RE = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/g
+
+/** Fast conservative token estimator for mixed Chinese + English prose. */
+export function estimateTokens(text: string): number {
+  const trimmed = text.trim()
+  if (trimmed.length === 0) return 0
+  const cjkMatches = trimmed.match(CJK_CHAR_RE)
+  const cjk = cjkMatches === null ? 0 : cjkMatches.length
+  const other = trimmed.length - cjk
+  return Math.ceil(cjk * 0.85 + other / 4)
+}
+
+export interface StandingAssemblyInput {
+  readonly style?: NarrativeStyle
+  readonly track: MemoryTrack
+  readonly preset?: ScenePreset
+  readonly us?: { readonly standing: string; readonly season?: string }
+  readonly pinned?: readonly MemoryRecord[]
+  readonly horizon?: string
+  readonly climate?: WorkspaceClimateDoc | null
+  readonly portrait?: string
+  readonly sessionPage?: Partial<SessionPageSections>
+  readonly budgetTokens?: number
+  readonly sealedSnippets?: readonly string[]
+  readonly now?: Date
+}
+
+export interface StandingAssemblyResult {
+  readonly text: string
+  readonly totalTokens: number
+  readonly budgetTokens: number
+  readonly includedSections: readonly StandingSectionId[]
+  readonly omittedSections: readonly StandingSectionId[]
+  readonly includedPinnedCount: number
+  readonly expiredPortraitLines: number
+}
+
+function assertClean(section: string, text: string, sealedSnippets?: readonly string[]): void {
+  const leak = detectSealedLeak(text, sealedSnippets)
+  if (leak !== null) throw new SealedLeakError(section, leak)
+}
+
+export function assembleStandingSnapshot(input: StandingAssemblyInput): StandingAssemblyResult {
+  const style = input.style ?? DEFAULT_NARRATIVE_STYLE
+  const budget = input.budgetTokens ?? DEFAULT_STANDING_BUDGET_TOKENS
+  const blocks = new Map<StandingSectionId, string>()
+
+  // 1. Writing floor (never trimmed)
+  const floor = renderWritingFloor(style)
+  assertClean('writingFloor', floor, input.sealedSnippets)
+  blocks.set('writingFloor', floor)
+
+  // 2. Us (standing always; season on companion track only)
+  if (input.us !== undefined) {
+    const parts: string[] = []
+    if (input.us.standing.trim().length > 0) parts.push(input.us.standing.trim())
+    if (input.track === 'companion' && input.us.season !== undefined && input.us.season.trim().length > 0) {
+      parts.push(`近况：${input.us.season.trim()}`)
+    }
+    if (parts.length > 0) {
+      const txt = `【我们】\n${parts.join('\n')}`
+      assertClean('us', txt, input.sealedSnippets)
+      blocks.set('us', txt)
+    }
+  }
+
+  // 3. Pinned (<=3 items, <=300 tokens, strictly track-filtered)
+  const allowedTracks = new Set(visibleTracksForPreset(input.track === 'companion' ? 'companion' : 'general'))
+  const pinnedLines: string[] = []
+  let pinnedTokens = 0
+  let includedPinnedCount = 0
+  for (const item of input.pinned ?? []) {
+    if (includedPinnedCount >= MAX_PINNED_ITEMS) break
+    if (item.status !== 'active' || !allowedTracks.has(item.track)) continue
+    const excerpt = stripHiddenComments(item.body).replace(/\s+/g, ' ').slice(0, 140)
+    const line = `- ${item.title}：${excerpt}`
+    const cost = estimateTokens(line)
+    if (pinnedTokens + cost > MAX_PINNED_TOKENS && includedPinnedCount > 0) break
+    assertClean('pinned', line, input.sealedSnippets)
+    pinnedLines.push(line)
+    pinnedTokens += cost
+    includedPinnedCount += 1
+  }
+  if (pinnedLines.length > 0) {
+    blocks.set('pinned', `【置顶底色（最多 3 条）】\n${pinnedLines.join('\n')}`)
+  }
+
+  // 4. Horizon (work track)
+  if (input.track === 'work' && input.horizon !== undefined && input.horizon.trim().length > 0) {
+    const txt = `【此刻视界 · Horizon】\n${stripHiddenComments(input.horizon)}`
+    assertClean('horizon', txt, input.sealedSnippets)
+    blocks.set('horizon', txt)
+  }
+
+  // 5. Workspace Climate (work track)
+  if (input.climate !== undefined && input.climate !== null) {
+    const lines: string[] = []
+    if (input.climate.pitfalls.trim().length > 0) lines.push(`这里的坑：${input.climate.pitfalls.trim()}`)
+    if (input.climate.rhythm.trim().length > 0) {
+      lines.push(`${input.climate.userReferenceLabel}的节奏：${input.climate.rhythm.trim()}`)
+    }
+    if (input.climate.tone.trim().length > 0) lines.push(`我的语气：${input.climate.tone.trim()}`)
+    if (lines.length > 0) {
+      const txt = `【工作区气候 · ${input.climate.workspace}】\n${lines.join('\n')}`
+      assertClean('climate', txt, input.sealedSnippets)
+      blocks.set('climate', txt)
+    }
+  }
+
+  // 6. Portrait (work track, with 14-day TTL filter)
+  let expiredPortraitLines = 0
+  if (input.track === 'work' && input.portrait !== undefined && input.portrait.trim().length > 0) {
+    const filtered = filterPortraitRecentWeather(input.portrait, input.now)
+    expiredPortraitLines = filtered.expiredCount
+    if (filtered.text.length > 0) {
+      const txt = `【协作画像 · Portrait】\n${filtered.text}`
+      assertClean('portrait', txt, input.sealedSnippets)
+      blocks.set('portrait', txt)
+    }
+  }
+
+  // 7. Session Page (now + open + ~15-token facts pointer; facts prose NEVER injected)
+  const nowText = input.sessionPage?.now?.trim() ?? ''
+  const openText = input.sessionPage?.open?.trim() ?? ''
+  const hasFacts = (input.sessionPage?.facts?.trim().length ?? 0) > 0
+  const pageLines = [`【本场此刻页】`, SESSION_PAGE_FRAMING_LINE]
+  if (nowText.length === 0 && openText.length === 0) {
+    pageLines.push(EMPTY_SESSION_PAGE_SCAFFOLD)
+  } else {
+    if (nowText.length > 0) pageLines.push(`此刻在场：${nowText}`)
+    if (openText.length > 0) pageLines.push(`本场未完：${openText}`)
+  }
+  if (hasFacts) {
+    pageLines.push('（本场有更正记录，需核对时调 memory_recall("session:facts")）')
+  }
+  const pageBlock = pageLines.join('\n')
+  assertClean('sessionPage', pageBlock, input.sealedSnippets)
+  blocks.set('sessionPage', pageBlock)
+
+  // Priority-based whole-block selection (independent evaluation, no cascade-kill)
+  const kept = new Set<StandingSectionId>()
+  const omitted: StandingSectionId[] = []
+  let usedTokens = 0
+
+  for (const id of TRIMMING_PRIORITY) {
+    const text = blocks.get(id)
+    if (text === undefined) continue
+    const cost = estimateTokens(text)
+    if (id === 'writingFloor' || usedTokens + cost <= budget) {
+      kept.add(id)
+      usedTokens += cost
+    } else {
+      omitted.push(id)
+    }
+  }
+
+  const orderedParts: string[] = []
+  const included: StandingSectionId[] = []
+  for (const id of PHYSICAL_ORDER) {
+    if (!kept.has(id)) continue
+    const text = blocks.get(id)
+    if (text !== undefined) {
+      orderedParts.push(text)
+      included.push(id)
+    }
+  }
+
+  const finalText = orderedParts.join('\n\n')
+  return {
+    text: finalText,
+    totalTokens: estimateTokens(finalText),
+    budgetTokens: budget,
+    includedSections: included,
+    omittedSections: omitted,
+    includedPinnedCount,
+    expiredPortraitLines,
+  }
+}
+
+export type SnapshotRefreshReason = 'session_start' | 'post_consolidation' | 'post_compaction'
+
+export interface StandingSnapshotEntry {
+  readonly text: string
+  readonly sha256: string
+  readonly refreshed: boolean
+  readonly reason: SnapshotRefreshReason
+  readonly result: StandingAssemblyResult
+}
+
+export interface StandingSnapshotManager {
+  getSnapshot(sessionId: string, input: StandingAssemblyInput): StandingSnapshotEntry
+  invalidate(sessionId: string, reason: Exclude<SnapshotRefreshReason, 'session_start'>): void
+  clear(sessionId?: string): void
+}
+
+export function createStandingSnapshotManager(): StandingSnapshotManager {
+  const cache = new Map<string, StandingSnapshotEntry>()
+  const pendingReasons = new Map<string, Exclude<SnapshotRefreshReason, 'session_start'>>()
+
+  return {
+    getSnapshot(sessionId, input) {
+      const existing = cache.get(sessionId)
+      const pending = pendingReasons.get(sessionId)
+      if (existing !== undefined && pending === undefined) {
+        return { ...existing, refreshed: false }
+      }
+      const result = assembleStandingSnapshot(input)
+      const sha256 = createHash('sha256').update(result.text, 'utf8').digest('hex')
+      const entry: StandingSnapshotEntry = {
+        text: result.text,
+        sha256,
+        refreshed: true,
+        reason: pending ?? 'session_start',
+        result,
+      }
+      cache.set(sessionId, entry)
+      pendingReasons.delete(sessionId)
+      return entry
+    },
+    invalidate(sessionId, reason) {
+      pendingReasons.set(sessionId, reason)
+    },
+    clear(sessionId) {
+      if (sessionId === undefined) {
+        cache.clear()
+        pendingReasons.clear()
+      } else {
+        cache.delete(sessionId)
+        pendingReasons.delete(sessionId)
+      }
+    },
+  }
+}
+
+// ── Zero-Model Sparse BM25 + 1-Hop Hard-Edge Recall ──────────────────────────
+
+const CJK_RUN_RE = /[\u4e00-\u9fff]+/g
+const LATIN_TOKEN_RE = /[a-z0-9_.-]{2,}/g
+
+/** Tokenize mixed Chinese/English text into 2-grams + short CJK terms + lowercase Latin words. */
+export function tokenizeForBm25(text: string): string[] {
+  const lower = text.normalize('NFKC').toLowerCase()
+  const tokens: string[] = []
+  for (const match of lower.matchAll(CJK_RUN_RE)) {
+    const run = match[0]
+    if (run.length === 1) {
+      tokens.push(run)
+    } else {
+      for (let i = 0; i < run.length - 1; i += 1) {
+        tokens.push(run.slice(i, i + 2))
+      }
+    }
+  }
+  for (const match of lower.matchAll(LATIN_TOKEN_RE)) {
+    tokens.push(match[0])
+  }
+  return tokens
+}
+
+export interface RankedMemoryHit {
+  readonly memory: MemoryRecord
+  readonly score: number
+  readonly neighborhood: MemoryNeighborhood
+}
+
+/** Extract deterministic 1-hop hard relationship edges for any memory record. */
+export function buildMemoryNeighborhood(
+  target: MemoryRecord,
+  allMemories: readonly MemoryRecord[],
+  sessionNotesBySession?: ReadonlyMap<string, readonly SessionNoteEntry[]>,
+): MemoryNeighborhood {
+  const byId = new Map(allMemories.map((m) => [m.id, m]))
+  const edges: NeighborhoodEdge[] = []
+
+  // 1. Overturned predecessors (what this memory replaced)
+  for (const oldId of target.supersedes) {
+    const oldMem = byId.get(oldId)
+    edges.push({
+      relation: 'supersedes',
+      targetId: oldId,
+      label: oldMem?.title ?? oldId,
+      excerpt: oldMem !== undefined ? oldMem.body.replace(/\s+/g, ' ').slice(0, 90) : '（旧条已不在当前库中）',
+      ...(oldMem === undefined ? {} : { status: oldMem.status }),
+    })
+  }
+
+  // 2. Replacement successor (anti-resurrection pointer!)
+  if (target.supersededBy !== undefined && target.supersededBy.length > 0) {
+    const newer = byId.get(target.supersededBy)
+    edges.push({
+      relation: 'superseded_by',
+      targetId: target.supersededBy,
+      label: newer?.title ?? target.supersededBy,
+      excerpt: newer !== undefined ? newer.body.replace(/\s+/g, ' ').slice(0, 90) : (target.supersededReason ?? '已被新决定取代'),
+      ...(newer === undefined ? {} : { status: newer.status }),
+    })
+  }
+
+  // 3. Motif digestion edges
+  for (const srcId of target.digestedIds) {
+    const src = byId.get(srcId)
+    edges.push({
+      relation: 'digested_from',
+      targetId: srcId,
+      label: src?.title ?? srcId,
+      excerpt: src !== undefined ? src.body.replace(/\s+/g, ' ').slice(0, 80) : '',
+      ...(src === undefined ? {} : { status: src.status }),
+    })
+  }
+  if (target.digestedInto !== undefined && target.digestedInto.length > 0) {
+    const motif = byId.get(target.digestedInto)
+    edges.push({
+      relation: 'digested_into',
+      targetId: target.digestedInto,
+      label: motif?.title ?? target.digestedInto,
+      excerpt: motif !== undefined ? motif.body.replace(/\s+/g, ' ').slice(0, 80) : '',
+      ...(motif === undefined ? {} : { status: motif.status }),
+    })
+  }
+
+  // 4. Origin session pointer
+  if (target.originSessionId.length > 0) {
+    edges.push({
+      relation: 'origin_session',
+      targetId: target.originSessionId,
+      label: `出自会话 ${target.originSessionId}`,
+      excerpt: target.originTurnIds.length > 0 ? `轮次：${target.originTurnIds.join(', ')}` : '来源会话本',
+    })
+  }
+
+  // 5. User annotations explicitly pointing at this memory (`〔指向 id〕`)
+  if (sessionNotesBySession !== undefined) {
+    for (const [sid, notes] of sessionNotesBySession.entries()) {
+      for (const note of notes) {
+        if (note.target !== undefined && note.target.includes(target.id)) {
+          edges.push({
+            relation: 'user_note',
+            targetId: sid,
+            label: `页边批注（${sid}）`,
+            excerpt: note.text.slice(0, 90),
+          })
+        }
+      }
+    }
+  }
+
+  return { memoryId: target.id, edges }
+}
+
+/**
+ * Pure local BM25 sparse scorer with 1-hop hard-edge expansion (zero external models).
+ */
+export function rankMemoriesBm25(input: {
+  query: string
+  allMemories: readonly MemoryRecord[]
+  callerPreset: ScenePreset
+  includeCold?: boolean
+  workRecallIncludeCompanion?: boolean
+  limit?: number
+  sessionNotesBySession?: ReadonlyMap<string, readonly SessionNoteEntry[]>
+}): RankedMemoryHit[] {
+  const queryTokens = tokenizeForBm25(input.query)
+  if (queryTokens.length === 0) return []
+
+  const callerTrack = trackForPreset(input.callerPreset)
+  const visibleTracks = new Set<MemoryTrack>(
+    callerTrack === 'companion' || input.workRecallIncludeCompanion === true
+      ? ['work', 'companion']
+      : ['work'],
+  )
+
+  const candidates = input.allMemories.filter((m) => {
+    if (!visibleTracks.has(m.track)) return false
+    if (input.includeCold === true) return true
+    return m.status === 'active'
+  })
+  if (candidates.length === 0) return []
+
+  const k1 = 1.5
+  const b = 0.75
+  const docs = candidates.map((m) => {
+    const titleToks = tokenizeForBm25(m.title)
+    const bodyToks = tokenizeForBm25(`${m.body} ${m.quote ?? ''}`)
+    const toneToks = tokenizeForBm25(m.tones.join(' '))
+    // Weight title x2, tones x1.2 via term frequency accumulation
+    const tf = new Map<string, number>()
+    for (const t of bodyToks) tf.set(t, (tf.get(t) ?? 0) + 1)
+    for (const t of titleToks) tf.set(t, (tf.get(t) ?? 0) + 2)
+    for (const t of toneToks) tf.set(t, (tf.get(t) ?? 0) + 1.2)
+    const length = bodyToks.length + titleToks.length * 2 + toneToks.length
+    return { memory: m, tf, length }
+  })
+
+  const N = docs.length
+  const avgLen = Math.max(1, docs.reduce((sum, d) => sum + d.length, 0) / N)
+  const df = new Map<string, number>()
+  const uniqueQuery = [...new Set(queryTokens)]
+  for (const qt of uniqueQuery) {
+    let count = 0
+    for (const d of docs) {
+      if (d.tf.has(qt)) count += 1
+    }
+    df.set(qt, count)
+  }
+
+  const scored: { memory: MemoryRecord; score: number }[] = []
+  for (const d of docs) {
+    let score = 0
+    for (const qt of uniqueQuery) {
+      const f = d.tf.get(qt) ?? 0
+      if (f === 0) continue
+      const nq = df.get(qt) ?? 0
+      const idf = Math.log(1 + (N - nq + 0.5) / (nq + 0.5))
+      score += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (d.length / avgLen))))
+    }
+    if (score > 0) {
+      // Slight freshness & decision-kind preference without overpowering relevance
+      const kindBoost = d.memory.kind === 'decision' ? 1.1 : 1.0
+      const activeBoost = d.memory.status === 'active' ? 1.0 : 0.7
+      scored.push({ memory: d.memory, score: score * kindBoost * activeBoost })
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score)
+  const limit = input.limit ?? 8
+  return scored.slice(0, limit).map((item) => ({
+    memory: item.memory,
+    score: item.score,
+    neighborhood: buildMemoryNeighborhood(item.memory, input.allMemories, input.sessionNotesBySession),
+  }))
+}
+
+export function renderRecallPayload(input: {
+  hits: readonly RankedMemoryHit[]
+  budgetTokens?: number
+  sealedSnippets?: readonly string[]
+}): { text: string; includedCount: number; omittedCount: number } {
+  const budget = input.budgetTokens ?? DEFAULT_TOOL_RECALL_BUDGET_TOKENS
+  const lines: string[] = []
+  let used = 0
+  let includedCount = 0
+  let omittedCount = 0
+
+  for (const hit of input.hits) {
+    const m = hit.memory
+    const turnTag = m.originTurnIds.length > 0 ? `#${m.originTurnIds[0]}` : ''
+    const parts: string[] = [
+      `- [${m.kind}|${m.provenance}|${m.status}] ${m.title}（来源:${m.originSessionId}${turnTag}）`,
+      `  ${m.body.replace(/\s+/g, ' ').slice(0, 220)}`,
+    ]
+    if (m.quote !== undefined) parts.push(`  原话：「${m.quote.slice(0, 120)}」`)
+
+    // 1-hop anti-resurrection & relationship context
+    for (const edge of hit.neighborhood.edges) {
+      if (edge.relation === 'superseded_by') {
+        parts.push(`  ⚠️ 已被推翻取代 → 现行：${edge.label}（${edge.excerpt}）`)
+      } else if (edge.relation === 'supersedes') {
+        parts.push(`  ↳ 翻案来路（曾以为）：${edge.label}`)
+      } else if (edge.relation === 'user_note') {
+        parts.push(`  ↳ 她的页边批注：${edge.excerpt}`)
+      }
+    }
+
+    const block = parts.join('\n')
+    assertClean('recallPayload', block, input.sealedSnippets)
+    const cost = estimateTokens(block)
+    if (used + cost > budget && includedCount > 0) {
+      omittedCount += 1
+      continue
+    }
+    lines.push(block)
+    used += cost
+    includedCount += 1
+  }
+
+  return {
+    text:
+      lines.length > 0
+        ? `【按需借阅记忆（BM25 + 1 跳关系边）】\n${lines.join('\n')}`
+        : '未命中相关跨会话记忆。',
+    includedCount,
+    omittedCount,
+  }
+}
+
+/** Format read-only borrowing summary for a historical session folio. */
+export function renderBorrowedFolio(folio: SessionFolio, openNotes: readonly SessionNoteEntry[]): string {
+  const lines: string[] = [`【跨会话借阅（只读）· ${folio.meta.id}｜${folio.meta.title}】`]
+  if (folio.page.now.trim().length > 0) lines.push(`此刻在场：${folio.page.now.trim()}`)
+  if (folio.page.open.trim().length > 0) lines.push(`本场未完：${folio.page.open.trim()}`)
+  if (folio.page.facts.trim().length > 0) lines.push(`更正记录：${folio.page.facts.trim()}`)
+  if (folio.scenes.length > 0) {
+    lines.push('第一现场：')
+    for (const s of folio.scenes.slice(-5)) {
+      lines.push(`- ${s.title}（第 ${String(s.turn)} 轮）：${s.body.slice(0, 120)}`)
+    }
+  }
+  if (openNotes.length > 0) {
+    lines.push('她那场留的未回批注：')
+    for (const n of openNotes) lines.push(`- [${String(n.index)}] ${n.text}`)
+  }
+  return lines.join('\n')
+}

@@ -78,6 +78,12 @@ async function main() {
           break
         }
       }
+      // 4. `src/core/` must remain strictly host-agnostic (zero imports from adapters/ui/dsh-bridge)
+      if (rel.startsWith('src/core/')) {
+        if (/from\s+['"]\.\.\/(?:adapters|ui|dsh-bridge)\b/.test(cleaned)) {
+          errors.push(`${rel}: src/core/ must not import host adapters or UI modules`)
+        }
+      }
     }
   }
 

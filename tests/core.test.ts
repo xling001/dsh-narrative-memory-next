@@ -1,0 +1,351 @@
+/**
+ * Comprehensive verification suite for the portable, zero-host `src/core/` kernel:
+ *  - Four Golden Accidents (echo & forged-quote rejection, calm no_change, track isolation +
+ *    2000-token at-limits snapshot, 0-byte physical seal).
+ *  - Interweaving full loop (user note -> model reply -> digest absorbs note as `original` & supersedes).
+ *  - Style corruption read-only guard (`ENOENT` vs malformed JSON).
+ *  - Zero-model BM25 + 1-hop hard-edge recall & neighborhood graph.
+ *  - Unified LivingDoc length gate, 20-gen backups, and human diff detection.
+ */
+
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  assembleStandingSnapshot,
+  CorruptedStyleFileError,
+  DEFAULT_NARRATIVE_STYLE,
+  LENGTH_LIMITS,
+  lintCandidate,
+  NarrativeEngine,
+  SealedLeakError,
+  type LlmClient,
+} from '../src/core/index.js'
+
+async function collectForegroundFiles(rootDir: string): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (entry.name === '.narrative') continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) await walk(full)
+      else if (entry.isFile()) out.push(full)
+    }
+  }
+  await walk(rootDir)
+  return out
+}
+
+describe('Portable Core Engine (src/core/)', () => {
+  let tmpDir: string
+  let engine: NarrativeEngine
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), 'dsh-garden-core-'))
+    engine = new NarrativeEngine({ vaultPath: tmpDir })
+    await engine.ensureInitialized()
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('Golden Case 01: rejects echo and assistant self-quote, accepts verified user quote & user note', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '核验测试',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.folioStore.appendTurn(folio.meta.id, {
+      turn: 1,
+      userText: '我们决定把判断账本合并进可读的 Markdown 手记，不再用 claims.json 了。',
+      assistantText: '记忆里最危险的不是写错的，是没人跟它吵架的那条。',
+      actions: ['read_file', 'write_file'],
+    })
+
+    const verifier = await engine.folioStore.buildOriginVerifier([folio.meta.id])
+
+    // Echo is rejected
+    const echoRes = lintCandidate({
+      target: 'note',
+      provenance: 'echo',
+      body: '旧摘要说迁移卡住了。',
+      originSessionId: folio.meta.id,
+      originVerifier: verifier,
+    })
+    expect(echoRes.passed).toBe(false)
+
+    // Assistant's own sentence MUST NOT pass as `original` user quote!
+    const assistantSelfQuote = lintCandidate({
+      target: 'verbatim',
+      provenance: 'original',
+      quote: '记忆里最危险的不是写错的，是没人跟它吵架的那条',
+      body: '记录一条精彩发言。',
+      originSessionId: folio.meta.id,
+      originVerifier: verifier,
+    })
+    expect(assistantSelfQuote.passed).toBe(false)
+    expect(assistantSelfQuote.effectiveProvenance).toBe('derived')
+
+    // Real user quote passes as `original`
+    const realUserQuote = lintCandidate({
+      target: 'decision',
+      provenance: 'original',
+      quote: '把判断账本合并进可读的 Markdown 手记',
+      body: '原以为需要单独的 JSON 数据库，后来确认合并成 Markdown 决定手记更干净。',
+      originSessionId: folio.meta.id,
+      originVerifier: verifier,
+    })
+    expect(realUserQuote.passed).toBe(true)
+    expect(realUserQuote.effectiveProvenance).toBe('original')
+  })
+
+  it('Interweaving full loop: user note -> model reply -> single-step digest absorbs note as original & supersedes old decision', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '交织闭环',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    const oldDecision = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '前端去掉所有植物线条装饰',
+      body: '此前决定前端只留纸纹，不画任何花枝装饰。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+
+    // User writes an interweaving annotation in the side folio
+    const added = await engine.folioStore.appendNote(folio.meta.id, {
+      text: '全局设置我希望是一个小径分叉的花园，可以有古典细线花卉纹',
+      target: oldDecision.id,
+    })
+    expect(added.index).toBe(0)
+    expect(added.target).toBe(oldDecision.id)
+
+    // Model writes reply directly under the user's annotation
+    const replied = await engine.folioStore.replyToNote(
+      folio.meta.id,
+      0,
+      '读到了，改用极细单色铜版植物线稿。',
+    )
+    expect(replied.replies).toHaveLength(1)
+
+    // Single-step digest runs even with 0 raw turns because there is a new user note!
+    let seenPromptUser = ''
+    const mockLlm: LlmClient = {
+      async completeText(req) {
+        seenPromptUser = req.user
+        return {
+          provider: 'mock',
+          model: 'neon-test',
+          text: JSON.stringify({
+            memories: [
+              {
+                kind: 'decision',
+                title: '全局面板采用花园细线花卉纹与典藏票根',
+                body: '原以为要去掉所有花卉纹，后来她在页边批注里明确全局设置要做成小径分叉的花园并保留古典细线花卉纹。',
+                provenance: 'original',
+                quote: '全局设置我希望是一个小径分叉的花园，可以有古典细线花卉纹',
+                supersedes: [oldDecision.id],
+                supersedeReason: '用户页边批注明确希望保留古典细线花卉纹',
+              },
+            ],
+            horizon: { decision: 'no_change', reason: '单条视觉偏好更新，暂不重写主线' },
+            portrait: { changed: false },
+            revisit: null,
+          }),
+        }
+      },
+    }
+
+    const digest = await engine.digestSession({ sessionId: folio.meta.id, llm: mockLlm })
+    expect(digest.skipped).toBe(false)
+    expect(seenPromptUser).toContain('她的页边批注')
+    expect(digest.createdMemoryIds).toHaveLength(1)
+    expect(digest.supersededMemoryIds).toEqual([oldDecision.id])
+
+    const updatedOld = await engine.memoryStore.getMemory(oldDecision.id)
+    expect(updatedOld?.status).toBe('superseded')
+    expect(updatedOld?.supersededBy).toBe(digest.createdMemoryIds[0])
+
+    // Second digest with no new turns/scenes/notes exits with 0 LLM calls
+    let secondCalled = false
+    const second = await engine.digestSession({
+      sessionId: folio.meta.id,
+      llm: {
+        async completeText() {
+          secondCalled = true
+          return { text: '{}' }
+        },
+      },
+    })
+    expect(second.skipped).toBe(true)
+    expect(secondCalled).toBe(false)
+
+    // BM25 + 1-hop hard-edge recall surfaces anti-resurrection warning on cold recall
+    const recallCold = await engine.recall({
+      sessionId: folio.meta.id,
+      query: '植物线条 花卉纹 花园',
+      callerPreset: 'engineering',
+      includeCold: true,
+    })
+    expect(recallCold.text).toContain('翻案来路')
+    expect(recallCold.text).toContain('已被推翻取代')
+
+    const hood = await engine.getMemoryNeighborhood(digest.createdMemoryIds[0]!)
+    expect(hood?.edges.some((e) => e.relation === 'supersedes' && e.targetId === oldDecision.id)).toBe(true)
+  })
+
+  it('Golden Case 03: dual-track isolation & at-limits 2000-token snapshot omits zero blocks', async () => {
+    const workFolio = await engine.folioStore.createSession({
+      title: '工作场',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    const compFolio = await engine.folioStore.createSession({
+      title: '陪伴场',
+      workspace: 'companionroom',
+      preset: 'companion',
+    })
+
+    await engine.memoryStore.createMemory({
+      kind: 'verbatim',
+      track: 'companion',
+      title: '深夜散步私密心事',
+      body: '今晚聊了很多关于身体与情绪的私密感受。',
+      provenance: 'derived',
+      originSessionId: compFolio.meta.id,
+    })
+
+    // Work recall must NOT leak companion memories by default
+    const workRecall = await engine.recall({
+      sessionId: workFolio.meta.id,
+      query: '深夜散步 私密',
+      callerPreset: 'engineering',
+    })
+    expect(workRecall.includedCount).toBe(0)
+
+    // Work session cannot borrow companion session folio
+    const borrowRefused = await engine.recall({
+      sessionId: workFolio.meta.id,
+      query: `session:${compFolio.meta.id}`,
+      callerPreset: 'engineering',
+    })
+    expect(borrowRefused.text).toContain('未找到可借阅')
+
+    // At-limits 2000-token budget check: every block filled to constitution max must fit
+    const fill = (n: number): string => '字'.repeat(n)
+    const snap = assembleStandingSnapshot({
+      style: DEFAULT_NARRATIVE_STYLE,
+      track: 'work',
+      us: { standing: fill(80) },
+      horizon: fill(LENGTH_LIMITS.horizonMax),
+      portrait: fill(LENGTH_LIMITS.portraitMax),
+      climate: {
+        workspace: 'dshproject',
+        pitfalls: fill(80),
+        rhythm: fill(80),
+        tone: fill(80),
+        userReferenceLabel: '她',
+        updatedAt: new Date().toISOString(),
+        lastEditedBy: 'human',
+        version: 1,
+      },
+      sessionPage: {
+        now: fill(LENGTH_LIMITS.pageNowMax),
+        open: fill(LENGTH_LIMITS.pageOpenMax),
+        facts: '（第 2 轮）核对完成。',
+      },
+    })
+    expect(snap.omittedSections).toEqual([])
+    expect(snap.text).not.toContain('核对完成')
+    expect(snap.text).toContain('session:facts')
+  })
+
+  it('Golden Case 04: irreversible seal leaves 0 bytes of sensitive text in foreground & throws on leak', async () => {
+    const secret = '极其私密的争吵原话片段9917'
+    const folio = await engine.folioStore.createSession({
+      title: `关于${secret}的对话`,
+      workspace: 'companionroom',
+      preset: 'companion',
+    })
+    await engine.folioStore.appendTurn(folio.meta.id, {
+      turn: 1,
+      userText: `今天发生了${secret}`,
+      assistantText: '我陪你坐一会儿。',
+    })
+    await engine.folioStore.appendNote(folio.meta.id, { text: `请忘掉${secret}` })
+
+    const sealed = await engine.sealSession(folio.meta.id, '用户主动封存')
+    expect(sealed.scrubbedSnippets.length).toBeGreaterThan(0)
+
+    // Scan every foreground file outside `.narrative/` -> 0 bytes of secret!
+    const fgFiles = await collectForegroundFiles(engine.paths.root)
+    for (const f of fgFiles) {
+      const content = await readFile(f, 'utf8')
+      expect(content).not.toContain(secret)
+    }
+
+    // Attempting to inject a sealed snippet trips SealedLeakError
+    expect(() =>
+      assembleStandingSnapshot({
+        track: 'companion',
+        sessionPage: { now: `不小心带出了${secret}` },
+        sealedSnippets: [secret],
+      }),
+    ).toThrow(SealedLeakError)
+  })
+
+  it('Style corruption guard: blocks overwrite when style.json is malformed until explicit backup-and-reset', async () => {
+    const missing = await engine.readStyle()
+    expect(missing.source).toBe('default')
+
+    await writeFile(engine.paths.styleFile(), '{ "userReferenceLabel": "她", BROKEN', 'utf8')
+    const broken = await engine.readStyle()
+    expect(broken.source).toBe('corrupted')
+    expect(broken.error).toBeTruthy()
+
+    await expect(engine.writeStyle(DEFAULT_NARRATIVE_STYLE)).rejects.toThrow(CorruptedStyleFileError)
+
+    const recovered = await engine.writeStyle(
+      { ...DEFAULT_NARRATIVE_STYLE, userReferenceLabel: '宝宝' },
+      { backupAndResetCorrupted: true },
+    )
+    expect(recovered.userReferenceLabel).toBe('宝宝')
+    const after = await engine.readStyle()
+    expect(after.source).toBe('file')
+  })
+
+  it('LivingDoc: enforces model length gate (refuses over-limit rewrite) and tracks human diff', async () => {
+    await engine.livingDocs.writeHorizon({
+      actor: 'model',
+      season: '我正在搭叙事与花园记忆的轻量化内核。',
+      reason: '首版主线',
+    })
+    await expect(
+      engine.livingDocs.writeHorizon({
+        actor: 'model',
+        season: '超'.repeat(LENGTH_LIMITS.horizonMax + 10),
+        reason: '故意超限',
+      }),
+    ).rejects.toThrow('LENGTH_OVER_LIMIT')
+
+    // Previous version stays intact!
+    const h = await engine.livingDocs.readHorizon()
+    expect(h?.season).toBe('我正在搭叙事与花园记忆的轻量化内核。')
+
+    // Human edits standing -> visible in human edit diff
+    await engine.livingDocs.writeHorizon({
+      actor: 'human',
+      standing: '只保留有温度的真实判断。',
+      reason: '写入底盘',
+    })
+    const diff = await engine.livingDocs.getLatestHumanEditDiff('horizon')
+    expect(diff?.actor).toBe('human')
+    expect(diff?.diffSummary).toContain('只保留有温度的真实判断')
+  })
+})
