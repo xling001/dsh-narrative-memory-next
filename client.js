@@ -14,6 +14,83 @@ window.__ModuleLoader__.load({
     const LOG = '[narrative-memory]';
     let clientCtx;
 
+    // Editorial helpers: newspaper date line, Chinese stamps, and keyboard submit.
+    const CN_MONTHS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+    const CN_WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+    function cnDay(n) {
+      const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+      if (n <= 10) return n === 10 ? '十' : digits[n] || String(n);
+      if (n < 20) return '十' + (digits[n - 10] || '');
+      const tens = Math.floor(n / 10);
+      const ones = n % 10;
+      return (digits[tens] || '') + '十' + (ones === 0 ? '' : digits[ones] || '');
+    }
+
+    function formatCnDate(d) {
+      const now = d instanceof Date ? d : new Date();
+      const month = CN_MONTHS[now.getMonth()] || String(now.getMonth() + 1);
+      const day = cnDay(now.getDate());
+      const week = CN_WEEKDAYS[now.getDay()] || '';
+      return month + '月' + day + '日 · ' + week;
+    }
+
+    function kindLabel(kind) {
+      if (kind === 'verbatim') return '现场';
+      if (kind === 'note') return '手记';
+      if (kind === 'habit') return '习惯';
+      if (kind === 'motif') return '织线';
+      if (kind === 'gap') return '留白';
+      if (kind === 'repressed') return '封存';
+      return kind || '';
+    }
+
+    function provLabel(prov) {
+      if (prov === 'original') return '原话';
+      if (prov === 'migrated') return '迁入';
+      if (prov === 'derived') return '整理';
+      return prov || '';
+    }
+
+    function presetLabel(preset) {
+      if (preset === 'engineering') return '工程';
+      if (preset === 'companion') return '陪伴';
+      if (preset === 'writing') return '写作';
+      if (preset === 'legal') return '法务';
+      if (preset === 'general') return '日常';
+      return preset || '';
+    }
+
+    function splitNoteTarget(text) {
+      const raw = String(text || '');
+      const m = /\s*\[指向\s+([^\]]+)\]\s*$/.exec(raw);
+      if (!m) return { body: raw, target: '' };
+      return { body: raw.slice(0, m.index).trim(), target: m[1].trim() };
+    }
+
+    function onCtrlEnter(submit) {
+      return (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+          event.preventDefault();
+          submit();
+        }
+      };
+    }
+
+    function Ornament(text) {
+      return h(
+        'span',
+        { className: 'nm-orn' },
+        h('span', { className: 'nm-ornbar' }),
+        h('span', { className: 'nm-orndot' }, '•'),
+        h('span', { className: 'nm-ornbar' }),
+        text ? h('span', { className: 'nm-orntext' }, text) : null,
+        text ? h('span', { className: 'nm-ornbar' }) : null,
+        text ? h('span', { className: 'nm-orndot' }, '•') : null,
+        text ? h('span', { className: 'nm-ornbar' }) : null,
+      );
+    }
+
     function Icon(props) {
       const size = typeof props.size === 'number' && props.size > 0 ? props.size : 18;
       const width = props.active === true ? 1.7 : 1.35;
@@ -117,8 +194,14 @@ window.__ModuleLoader__.load({
         return undefined;
       }, []);
 
+      const showWorkspaces = () => {
+        setPane('workspaces');
+        setNotice('');
+      };
+
       const showVault = () => {
         setPane('vault');
+        setNotice('');
         if (vault.phase === 'idle') loadVault();
       };
 
@@ -151,6 +234,7 @@ window.__ModuleLoader__.load({
 
       const showHorizon = () => {
         setPane('horizon');
+        setNotice('');
         if (horizon.phase === 'idle') loadHorizon();
       };
 
@@ -179,6 +263,7 @@ window.__ModuleLoader__.load({
 
       const showUs = () => {
         setPane('us');
+        setNotice('');
         if (us.phase === 'idle') loadUs();
       };
 
@@ -250,22 +335,27 @@ window.__ModuleLoader__.load({
       };
 
       // The newest snapshot is the version this write replaced, so it is the one worth
-      // showing. Only its two sections are compared, since that is what she edits.
-      const openSnapshot = () => {
+      // showing first; if multiple generations exist, she can switch among them.
+      const openSnapshot = (specificName) => {
         const history = (horizon.data && horizon.data.history) || [];
-        const name = history.length === 0 ? '' : history[history.length - 1];
+        const picked =
+          typeof specificName === 'string' && specificName.length > 0
+            ? specificName
+            : history.length === 0
+              ? ''
+              : history[history.length - 1];
         setHOpen(true);
-        if (name.length === 0) {
+        if (picked.length === 0) {
           setHSnap({ phase: 'none', name: '', standing: '', season: '', message: '' });
           return;
         }
-        setHSnap({ phase: 'loading', name: name, standing: '', season: '', message: '' });
-        callApi('/horizon-snapshot?name=' + encodeURIComponent(name))
+        setHSnap({ phase: 'loading', name: picked, standing: '', season: '', message: '' });
+        callApi('/horizon-snapshot?name=' + encodeURIComponent(picked))
           .then((value) => {
             const snapshot = (value && value.snapshot) || {};
             setHSnap({
               phase: 'ok',
-              name: snapshot.name || name,
+              name: snapshot.name || picked,
               standing: snapshot.standing || '',
               season: snapshot.season || '',
               message: '',
@@ -274,7 +364,7 @@ window.__ModuleLoader__.load({
           .catch((error) =>
             setHSnap({
               phase: 'error',
-              name: name,
+              name: picked,
               standing: '',
               season: '',
               message: String((error && error.message) || error),
@@ -311,6 +401,7 @@ window.__ModuleLoader__.load({
             rows: 2,
             value: drafts[key],
             placeholder: heading + '……',
+            onKeyDown: onCtrlEnter(save),
             onChange: (event) => setDrafts((prev) => ({ ...prev, [key]: event.target.value })),
           }),
         );
@@ -338,13 +429,14 @@ window.__ModuleLoader__.load({
       // this vault is work-track and derived, so repeating that on every row is noise;
       // a companion-track entry and a voided or contested one do say so — those change
       // how the row should be read. Everything else stays on the date alone.
-      const vaultRow = (key, name, meta, text, voided, pin) =>
+      const vaultRow = (key, stamp, name, meta, text, voided, pin) =>
         h(
           'div',
-          { className: 'nm-vbox', key: key },
+          { className: openRow === key ? 'nm-vbox nm-vbox-open' : 'nm-vbox', key: key },
           h(
             'div',
             { className: 'nm-vrow' },
+            stamp ? h('span', { className: 'nm-stamp' }, stamp) : null,
             h(
               'button',
               {
@@ -360,14 +452,14 @@ window.__ModuleLoader__.load({
               : h(
                   'button',
                   {
-                    className: pin.pinned ? 'nm-leave nm-pinned' : 'nm-leave',
+                    className: pin.pinned ? 'nm-pinbtn nm-pinned' : 'nm-pinbtn',
                     type: 'button',
                     onClick: () => pinVault(pin, pin.pinned !== true),
                     title: pin.pinned
                       ? '取消置顶：开场快照不再带它'
                       : '置顶：放进之后每一场开场的快照',
                   },
-                  pin.pinned ? '已置顶' : '置顶',
+                  pin.pinned ? '✦ 已置顶' : '置顶',
                 ),
             h('span', { className: 'nm-vmeta' }, meta),
           ),
@@ -401,13 +493,30 @@ window.__ModuleLoader__.load({
           { className: 'nm-line nm-dim nm-climatehelp' },
           '整个库，不论哪一场写的；只读。要作废就回那一场的页签，那里看得见上下文。',
         ),
-        h('input', {
-          className: 'nm-search',
-          type: 'search',
-          value: query,
-          placeholder: '搜标题、正文、判断……',
-          onChange: (event) => setQuery(event.target.value),
-        }),
+        h(
+          'div',
+          { className: 'nm-searchwrap' },
+          h('span', { className: 'nm-searchmark', 'aria-hidden': true }, '⌕'),
+          h('input', {
+            className: 'nm-search',
+            type: 'search',
+            value: query,
+            placeholder: '搜标题、正文、判断……',
+            onChange: (event) => setQuery(event.target.value),
+          }),
+          query.length > 0
+            ? h(
+                'button',
+                {
+                  className: 'nm-searchclear',
+                  type: 'button',
+                  onClick: () => setQuery(''),
+                  title: '清空检索词',
+                },
+                '×',
+              )
+            : null,
+        ),
         pinnedNow.length > 0
           ? h(
               'p',
@@ -446,7 +555,8 @@ window.__ModuleLoader__.load({
                   : (all ? hitMemories : hitMemories.slice(0, 12)).map((memory) =>
                       vaultRow(
                         'm:' + memory.id,
-                        memory.kind ? memory.kind + ' · ' + (memory.title || memory.id) : memory.title || memory.id,
+                        kindLabel(memory.kind),
+                        memory.title || memory.id,
                         [
                           memory.dateStamp,
                           memory.status === 'superseded' ? '已作废' : '',
@@ -469,6 +579,7 @@ window.__ModuleLoader__.load({
                   : (all ? hitClaims : hitClaims.slice(0, 12)).map((claim) =>
                       vaultRow(
                         'c:' + claim.id,
+                        claim.status === 'superseded' ? '旧判' : claim.status === 'disputed' ? '存疑' : '判断',
                         claim.statement || claim.id,
                         (claim.attribute || '') +
                           (claim.status === 'superseded'
@@ -573,6 +684,7 @@ window.__ModuleLoader__.load({
                     rows: 4,
                     value: hdraft.standing,
                     placeholder: '我一直站在哪儿、按什么标准出手……',
+                    onKeyDown: onCtrlEnter(saveHorizon),
                     onChange: (event) => setHDraft((prev) => ({ ...prev, standing: event.target.value })),
                   }),
                 ),
@@ -590,6 +702,7 @@ window.__ModuleLoader__.load({
                     rows: 8,
                     value: hdraft.season,
                     placeholder: '这一季正在推进什么、还没了结什么……',
+                    onKeyDown: onCtrlEnter(saveHorizon),
                     onChange: (event) => setHDraft((prev) => ({ ...prev, season: event.target.value })),
                   }),
                 ),
@@ -615,21 +728,52 @@ window.__ModuleLoader__.load({
                   h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: loadHorizon }, '重读'),
                   h(
                     'button',
-                    { className: 'nm-btn nm-ghost', type: 'button', onClick: openSnapshot },
+                    { className: 'nm-btn nm-ghost', type: 'button', onClick: () => openSnapshot() },
                     '看上一次',
                   ),
+                  h('span', { className: 'nm-kbdhint' }, 'Ctrl+Enter 写入'),
                 ),
               ),
-        notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
+        notice ? h('p', { className: 'nm-saved' }, notice) : null,
         hopen === true
           ? h(
               'div',
               { className: 'nm-diff' },
               h(
-                'p',
-                { className: 'nm-vhead' },
-                hsnap.phase === 'ok' ? '上一次 · ' + hsnap.name : '上一次',
+                'div',
+                { className: 'nm-diffhead' },
+                h(
+                  'p',
+                  { className: 'nm-vhead' },
+                  hsnap.phase === 'ok' ? '上一次 · ' + hsnap.name : '上一次',
+                ),
+                h(
+                  'button',
+                  { className: 'nm-leave', type: 'button', onClick: () => setHOpen(false) },
+                  '合上',
+                ),
               ),
+              horizon.data && Array.isArray(horizon.data.history) && horizon.data.history.length > 1
+                ? h(
+                    'div',
+                    { className: 'nm-histstrip' },
+                    horizon.data.history
+                      .slice(-6)
+                      .reverse()
+                      .map((snapName, idx) =>
+                        h(
+                          'button',
+                          {
+                            key: snapName,
+                            type: 'button',
+                            className: hsnap.name === snapName ? 'nm-pt nm-on' : 'nm-pt',
+                            onClick: () => openSnapshot(snapName),
+                          },
+                          idx === 0 ? '最近一版' : snapName.replace(/^horizon-/, '').replace(/\.md$/, ''),
+                        ),
+                      ),
+                  )
+                : null,
               hsnap.phase === 'loading'
                 ? h('p', { className: 'nm-line nm-dim' }, '正在读……')
                 : hsnap.phase === 'none'
@@ -681,6 +825,7 @@ window.__ModuleLoader__.load({
                     rows: 6,
                     value: udraft,
                     placeholder: '她累的时候我把话说短；想深聊的时候我慢下来……',
+                    onKeyDown: onCtrlEnter(saveUs),
                     onChange: (event) => setUDraft(event.target.value),
                   }),
                 ),
@@ -694,6 +839,7 @@ window.__ModuleLoader__.load({
                     saving ? '写入中…' : '写进底盘',
                   ),
                   h('button', { className: 'nm-btn nm-ghost', type: 'button', onClick: loadUs }, '重读'),
+                  h('span', { className: 'nm-kbdhint' }, 'Ctrl+Enter 写入'),
                 ),
                 h(
                   'div',
@@ -716,7 +862,7 @@ window.__ModuleLoader__.load({
                   ),
                 ),
               ),
-        notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
+        notice ? h('p', { className: 'nm-saved' }, notice) : null,
       );
 
       const footLeft =
@@ -740,146 +886,178 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'nm-page' },
         h(
-          'header',
-          { className: 'nm-head' },
-          h('span', { className: 'nm-mark' }),
-          h('h1', { className: 'nm-title' }, '叙事记忆'),
-          h('span', { className: 'nm-chip' }, '全局面板'),
-        ),
-        h(
-          'nav',
-          { className: 'nm-panes' },
+          'div',
+          { className: 'nm-folio' },
           h(
-            'button',
-            {
-              className: pane === 'workspaces' ? 'nm-pane nm-paneon' : 'nm-pane',
-              type: 'button',
-              onClick: () => setPane('workspaces'),
-            },
-            '工作区',
-          ),
-          h(
-            'button',
-            {
-              className: pane === 'vault' ? 'nm-pane nm-paneon' : 'nm-pane',
-              type: 'button',
-              onClick: showVault,
-            },
-            '全库',
-          ),
-          h(
-            'button',
-            {
-              className: pane === 'horizon' ? 'nm-pane nm-paneon' : 'nm-pane',
-              type: 'button',
-              onClick: showHorizon,
-            },
-            '视界',
-          ),
-          h(
-            'button',
-            {
-              className: pane === 'us' ? 'nm-pane nm-paneon' : 'nm-pane',
-              type: 'button',
-              onClick: showUs,
-            },
-            '我们',
-          ),
-        ),
-        pane === 'vault'
-          ? vaultPane
-          : pane === 'horizon'
-            ? horizonPane
-            : pane === 'us'
-              ? usPane
-              : h(
-        'div',
-        null,
-        h(
-          'section',
-          { className: 'nm-card' },
-          h('h2', { className: 'nm-h2' }, '工作区', h('em', { className: 'nm-en' }, 'workspaces')),
-          state.phase === 'loading'
-            ? h('p', { className: 'nm-line nm-dim' }, '正在读库……')
-            : state.phase === 'error'
-              ? h(
-                  'p',
-                  { className: 'nm-line' },
-                  state.message === STALE_HOST ? STALE_HOST : '读不到库：' + state.message,
-                )
-              : state.items.length === 0
-                ? h('p', { className: 'nm-line nm-dim' }, '这个库里还没有工作区。')
-                : state.items.map((workspace) =>
-                    h(
-                      'button',
-                      {
-                        key: workspace.slug,
-                        className: workspace.slug === selected ? 'nm-wsrow nm-wson' : 'nm-wsrow',
-                        type: 'button',
-                        onClick: () => pick(workspace),
-                      },
-                      h('span', { className: 'nm-wsname' }, workspace.slug),
-                      h(
-                        'span',
-                        { className: 'nm-wsmeta' },
-                        workspace.sessionCount + ' 场会话',
-                        ' · ',
-                        workspace.pitfalls || workspace.rhythm || workspace.tone
-                          ? '气候写过'
-                          : '气候还空着',
-                      ),
-                    ),
-                  ),
-        ),
-        current === undefined
-          ? h(
-              'p',
-              { className: 'nm-line nm-dim' },
-              '点一个工作区，写它的气候：在这个工作区里，事情一向如何、相处一向如何。',
-            )
-          : h(
-              'section',
-              { className: 'nm-card' },
-              h(
-                'h2',
-                { className: 'nm-h2' },
-                '工作区气候 · ' + current.slug,
-                h('em', { className: 'nm-en' }, 'climate'),
-              ),
-              h(
-                'p',
-                { className: 'nm-line nm-dim nm-climatehelp' },
-                '这三栏只由人来写，模型不自动写；写完之后下一场会话就会带着它。',
-              ),
-              field('pitfalls', '这里的坑'),
-              field('rhythm', label + '的节奏'),
-              field('tone', '我的语气'),
-              h(
-                'div',
-                { className: 'nm-boxrow' },
-                h('button', { className: 'nm-btn', type: 'button', disabled: saving, onClick: save }, saving ? '写入中…' : '写进气候文件'),
-                h(
-                  'button',
-                  { className: 'nm-btn nm-ghost', type: 'button', onClick: load },
-                  '重读',
-                ),
-              ),
-              notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
-              h('p', { className: 'nm-line nm-dim nm-wspath' }, current.climatePath),
+            'header',
+            { className: 'nm-masthead' },
+            h(
+              'div',
+              { className: 'nm-masttop' },
+              h('span', { className: 'nm-mastbrand' }, 'NARRATIVE ARCHIVE'),
+              h('span', { className: 'nm-mastdate' }, formatCnDate(new Date())),
+            ),
+            h('div', { className: 'nm-drule' }),
+            h(
+              'div',
+              { className: 'nm-masttitle' },
+              h('span', { className: 'nm-eyebrow' }, '叙事记忆档案'),
+              h('h1', { className: 'nm-title' }, '叙事记忆'),
+              h('div', { className: 'nm-mastsub' }, Ornament('全局面板')),
             ),
           ),
-        h(
-          'footer',
-          { className: 'nm-foot' },
-          h('span', null, footLeft),
           h(
-            'span',
-            { className: 'nm-meta' },
-            pane === 'vault'
-              ? '整库 · 只读'
-              : pane === 'horizon' || pane === 'us'
-                ? '底盘只由人写'
-                : '气候只由人写',
+            'nav',
+            { className: 'nm-panes' },
+            h(
+              'button',
+              {
+                className: pane === 'workspaces' ? 'nm-pane nm-paneon' : 'nm-pane',
+                type: 'button',
+                onClick: showWorkspaces,
+              },
+              h('span', { className: 'nm-pnum' }, 'I'),
+              '工作区',
+            ),
+            h(
+              'button',
+              {
+                className: pane === 'vault' ? 'nm-pane nm-paneon' : 'nm-pane',
+                type: 'button',
+                onClick: showVault,
+              },
+              h('span', { className: 'nm-pnum' }, 'II'),
+              '全库',
+            ),
+            h(
+              'button',
+              {
+                className: pane === 'horizon' ? 'nm-pane nm-paneon' : 'nm-pane',
+                type: 'button',
+                onClick: showHorizon,
+              },
+              h('span', { className: 'nm-pnum' }, 'III'),
+              '视界',
+            ),
+            h(
+              'button',
+              {
+                className: pane === 'us' ? 'nm-pane nm-paneon' : 'nm-pane',
+                type: 'button',
+                onClick: showUs,
+              },
+              h('span', { className: 'nm-pnum' }, 'IV'),
+              '我们',
+            ),
+          ),
+          pane === 'vault'
+            ? vaultPane
+            : pane === 'horizon'
+              ? horizonPane
+              : pane === 'us'
+                ? usPane
+                : h(
+          'div',
+          null,
+          h(
+            'section',
+            { className: 'nm-card' },
+            h('h2', { className: 'nm-h2' }, '工作区', h('em', { className: 'nm-en' }, 'workspaces')),
+            state.phase === 'loading'
+              ? h('p', { className: 'nm-line nm-dim' }, '正在读库……')
+              : state.phase === 'error'
+                ? h(
+                    'p',
+                    { className: 'nm-line' },
+                    state.message === STALE_HOST ? STALE_HOST : '读不到库：' + state.message,
+                  )
+                : state.items.length === 0
+                  ? h('p', { className: 'nm-line nm-dim' }, '这个库里还没有工作区。')
+                  : state.items.map((workspace, idx) =>
+                      h(
+                        'button',
+                        {
+                          key: workspace.slug,
+                          className: workspace.slug === selected ? 'nm-wsrow nm-wson' : 'nm-wsrow',
+                          type: 'button',
+                          onClick: () => pick(workspace),
+                        },
+                        h('span', { className: 'nm-wsidx' }, String(idx + 1).padStart(2, '0')),
+                        h('span', { className: 'nm-wsname' }, workspace.slug),
+                        h('span', { className: 'nm-wsleader', 'aria-hidden': true }),
+                        h(
+                          'span',
+                          { className: 'nm-wsmeta' },
+                          workspace.sessionCount + ' 场会话',
+                          ' · ',
+                          h(
+                            'span',
+                            {
+                              className:
+                                workspace.pitfalls || workspace.rhythm || workspace.tone
+                                  ? 'nm-wsstate nm-wsdone'
+                                  : 'nm-wsstate',
+                            },
+                            workspace.pitfalls || workspace.rhythm || workspace.tone
+                              ? '气候写过'
+                              : '气候还空着',
+                          ),
+                        ),
+                      ),
+                    ),
+          ),
+          current === undefined
+            ? h(
+                'p',
+                { className: 'nm-emptyhint' },
+                '点一个工作区，写它的气候：在这个工作区里，事情一向如何、相处一向如何。',
+              )
+            : h(
+                'section',
+                { className: 'nm-card' },
+                h(
+                  'h2',
+                  { className: 'nm-h2' },
+                  '工作区气候 · ' + current.slug,
+                  h('em', { className: 'nm-en' }, 'climate'),
+                ),
+                h(
+                  'p',
+                  { className: 'nm-line nm-dim nm-climatehelp' },
+                  '这三栏只由人来写，模型不自动写；写完之后下一场会话就会带着它。',
+                ),
+                field('pitfalls', '这里的坑'),
+                field('rhythm', label + '的节奏'),
+                field('tone', '我的语气'),
+                h(
+                  'div',
+                  { className: 'nm-boxrow' },
+                  h('button', { className: 'nm-btn', type: 'button', disabled: saving, onClick: save }, saving ? '写入中…' : '写进气候文件'),
+                  h(
+                    'button',
+                    { className: 'nm-btn nm-ghost', type: 'button', onClick: load },
+                    '重读',
+                  ),
+                  h('span', { className: 'nm-kbdhint' }, 'Ctrl+Enter 写入'),
+                ),
+                notice ? h('p', { className: 'nm-saved' }, notice) : null,
+                h('p', { className: 'nm-line nm-dim nm-wspath' }, current.climatePath),
+              ),
+            ),
+          h(
+            'footer',
+            { className: 'nm-foot' },
+            h('span', null, footLeft),
+            Ornament(''),
+            h(
+              'span',
+              { className: 'nm-meta' },
+              pane === 'vault'
+                ? '整库 · 只读'
+                : pane === 'horizon' || pane === 'us'
+                  ? '底盘只由人写'
+                  : '气候只由人写',
+            ),
           ),
         ),
       );
@@ -1024,6 +1202,7 @@ window.__ModuleLoader__.load({
               'aria-expanded': props.collapsed !== true,
             },
             h('span', { className: 'nm-caret' }, '▸'),
+            props.roman ? h('span', { className: 'nm-roman' }, props.roman) : null,
             props.title,
           ),
         ),
@@ -1033,7 +1212,7 @@ window.__ModuleLoader__.load({
                 ? h('p', { className: 'nm-line', key: String(i) }, line)
                 : null,
             )
-          : h('p', { className: 'nm-line nm-dim' }, props.emptyHint),
+          : h('p', { className: 'nm-line nm-dim nm-quietempty' }, props.emptyHint),
       );
     }
 
@@ -1047,15 +1226,22 @@ window.__ModuleLoader__.load({
             'button',
             {
               key: item.anchor,
-              className: 'nm-tocitem',
+              className:
+                props.active === item.anchor
+                  ? 'nm-tocitem nm-tocon'
+                  : item.hasContent
+                    ? 'nm-tocitem nm-tochas'
+                    : 'nm-tocitem',
               type: 'button',
               onClick: () => {
+                if (typeof props.onPick === 'function') props.onPick(item.anchor);
                 const target = document.getElementById(item.anchor);
                 if (target && typeof target.scrollIntoView === 'function') {
                   target.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
               },
             },
+            item.hasContent ? h('span', { className: 'nm-tocdot', 'aria-hidden': true }) : null,
             item.label,
           ),
         ),
@@ -1067,10 +1253,15 @@ window.__ModuleLoader__.load({
       const status = claim.status || 'valid';
       const voided = status === 'superseded';
       const disputed = status === 'disputed';
+      const statClass = voided
+        ? 'nm-claimstat nm-stat-void'
+        : disputed
+          ? 'nm-claimstat nm-stat-disputed'
+          : 'nm-claimstat nm-stat-valid';
       return h(
         'div',
         { className: voided ? 'nm-claim nm-superseded' : 'nm-claim' },
-        h('span', { className: 'nm-claimstat' }, voided ? '已推翻' : disputed ? '有争议' : '现行'),
+        h('span', { className: statClass }, voided ? '已推翻' : disputed ? '有争议' : '现行'),
         h(
           'span',
           { className: 'nm-claimtext' },
@@ -1104,9 +1295,10 @@ window.__ModuleLoader__.load({
     // One reason box for both ledgers: a verdict without a line saying why is only a
     // missing entry, so the button stays disabled until she writes one.
     function VoidBox(props) {
+      const canSubmit = !props.saving && String(props.value).trim().length > 0;
       return h(
         'div',
-        { className: 'nm-noteedit' },
+        { className: 'nm-noteedit nm-inlinepanel' },
         h(
           'div',
           { className: 'nm-pointrow' },
@@ -1118,6 +1310,9 @@ window.__ModuleLoader__.load({
           rows: 2,
           value: props.value,
           placeholder: '这条为什么不能再用……',
+          onKeyDown: onCtrlEnter(() => {
+            if (canSubmit) props.onSubmit();
+          }),
           onChange: (event) => props.onChange(event.target.value),
         }),
         h(
@@ -1128,7 +1323,7 @@ window.__ModuleLoader__.load({
             {
               className: 'nm-btn',
               type: 'button',
-              disabled: props.saving || String(props.value).trim().length === 0,
+              disabled: !canSubmit,
               onClick: props.onSubmit,
             },
             props.saving ? '标记中…' : '标作废',
@@ -1141,22 +1336,21 @@ window.__ModuleLoader__.load({
     function MemoryRow(props) {
       const memory = props.memory || {};
       const voided = memory.status === 'superseded';
+      const provBadge = voided ? '已作废' : memory.pinned ? '✦ 置顶' : provLabel(memory.provenance);
       return h(
         'div',
-        { className: 'nm-scene' },
+        { className: props.expanded ? 'nm-scene nm-scene-open' : 'nm-scene' },
         h(
           'div',
           { className: 'nm-rowline' },
           h(
             'button',
             { className: 'nm-scenerow', type: 'button', onClick: props.onToggle, 'aria-expanded': props.expanded },
-            h('span', { className: 'nm-kind' }, memory.kind || ''),
+            h('span', { className: 'nm-stamp' }, kindLabel(memory.kind)),
             h('span', { className: voided ? 'nm-scenetitle nm-struck' : 'nm-scenetitle' }, memory.title || memory.id || ''),
-            h(
-              'span',
-              { className: 'nm-prov' },
-              voided ? '已作废' : memory.pinned ? '置顶' : memory.provenance || '',
-            ),
+            provBadge
+              ? h('span', { className: memory.pinned && !voided ? 'nm-prov nm-prov-pin' : 'nm-prov' }, provBadge)
+              : null,
           ),
           h(
             'button',
@@ -1166,7 +1360,7 @@ window.__ModuleLoader__.load({
           h(
             'button',
             {
-              className: 'nm-leave',
+              className: memory.pinned ? 'nm-leave nm-pinned' : 'nm-leave',
               type: 'button',
               onClick: props.onPin,
               title: memory.pinned
@@ -1208,13 +1402,13 @@ window.__ModuleLoader__.load({
       const scene = props.scene || {};
       return h(
         'div',
-        { className: 'nm-scene' },
+        { className: props.expanded ? 'nm-scene nm-scene-open' : 'nm-scene' },
         h(
           'button',
           { className: 'nm-scenerow', type: 'button', onClick: props.onToggle, 'aria-expanded': props.expanded },
           h('span', { className: 'nm-turn' }, '第 ' + String(scene.turn || 0) + ' 轮'),
           h('span', { className: 'nm-scenetitle' }, scene.title || scene.id || ''),
-          h('span', { className: 'nm-prov' }, scene.provenance || ''),
+          h('span', { className: 'nm-prov' }, provLabel(scene.provenance)),
         ),
         props.expanded
           ? h(
@@ -1223,7 +1417,14 @@ window.__ModuleLoader__.load({
               (scene.body || '').split('\n').map((line, i) =>
                 line.trim().length > 0 ? h('p', { className: 'nm-line', key: String(i) }, line) : null,
               ),
-              scene.quote ? h('blockquote', { className: 'nm-quote' }, scene.quote) : null,
+              scene.quote
+                ? h(
+                    'blockquote',
+                    { className: 'nm-quote' },
+                    h('span', { className: 'nm-qmark', 'aria-hidden': true }, '“'),
+                    scene.quote,
+                  )
+                : null,
             )
           : null,
       );
@@ -1261,6 +1462,10 @@ window.__ModuleLoader__.load({
       const toggleFold = (key) => {
         setCollapsed((current) => ({ ...current, [key]: current[key] !== true }));
       };
+      // Trailing hooks only (preserves smoke-test seed order 0..11):
+      // two-step delete guard for notes, and active TOC indicator.
+      const [confirmDel, setConfirmDel] = React.useState(-1);
+      const [activeSec, setActiveSec] = React.useState('nm-sec-notes');
 
       React.useEffect(() => {
         if (!hostId) {
@@ -1301,13 +1506,18 @@ window.__ModuleLoader__.load({
       }, [hostId]);
 
       const head = h(
-        'div',
+        'header',
         { className: 'nm-tabhead' },
-        h('span', { className: 'nm-mark' }),
-        h('span', { className: 'nm-tabname' }, '本场记忆'),
-        state.phase === 'ok' && state.page
-          ? h('span', { className: 'nm-chip' }, state.page.preset || '')
-          : null,
+        h(
+          'div',
+          { className: 'nm-tabtop' },
+          h('span', { className: 'nm-mastbrand' }, 'SESSION FOLIO'),
+          state.phase === 'ok' && state.page && state.page.preset
+            ? h('span', { className: 'nm-chip' }, presetLabel(state.page.preset))
+            : null,
+        ),
+        h('div', { className: 'nm-drule' }),
+        h('div', { className: 'nm-tabname' }, '本场记忆'),
       );
 
       if (state.phase === 'nosession') {
@@ -1336,7 +1546,7 @@ window.__ModuleLoader__.load({
           { className: 'nm-tab' },
           head,
           h('p', { className: 'nm-line nm-dim' }, '这一场还没有此刻页——空白是合法的。'),
-          h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
+          h('div', { className: 'nm-tabfoot' }, Ornament(state.nsId || '留待明日')),
         );
       }
 
@@ -1521,6 +1731,7 @@ window.__ModuleLoader__.load({
             value: draft,
             placeholder:
               mailTarget === 'page' ? '写给模型的一句话……' : '指着' + mailTargetName(mailTarget) + '说一句……',
+            onKeyDown: onCtrlEnter(() => saveMail(draft)),
             onChange: (event) => setDraft(event.target.value),
           }),
           h(
@@ -1528,7 +1739,7 @@ window.__ModuleLoader__.load({
             { className: 'nm-boxrow' },
             h(
               'button',
-              { className: 'nm-btn', type: 'button', disabled: saving, onClick: () => saveMail(draft) },
+              { className: 'nm-btn', type: 'button', disabled: saving || draft.trim().length === 0, onClick: () => saveMail(draft) },
               saving ? '放下中…' : '放下',
             ),
             h(
@@ -1543,6 +1754,7 @@ window.__ModuleLoader__.load({
               },
               '取消',
             ),
+            h('span', { className: 'nm-kbdhint' }, 'Ctrl+Enter 放下'),
           ),
         );
 
@@ -1550,6 +1762,7 @@ window.__ModuleLoader__.load({
       // the file herself. Indices are positions in the file, so re-index after a delete.
       const removeNote = (index) => {
         setSaving(true);
+        setConfirmDel(-1);
         postJson('/notes/remove', { hostId: hostId, index: index })
           .then((value) => {
             if (value && value.removed === false) {
@@ -1566,6 +1779,11 @@ window.__ModuleLoader__.load({
       };
 
       const openMail = (notes || []).filter((entry) => (entry.replies || []).length === 0);
+      const hasClimateText =
+        climate !== null &&
+        ((climate.pitfalls || '').trim().length > 0 ||
+          (climate.rhythm || '').trim().length > 0 ||
+          (climate.tone || '').trim().length > 0);
 
       return h(
         'div',
@@ -1576,15 +1794,17 @@ window.__ModuleLoader__.load({
           ? h('p', { className: 'nm-line nm-dim nm-storedtitle' }, '库里记的标题：' + state.page.title)
           : null,
         h(Toc, {
+          active: activeSec,
+          onPick: setActiveSec,
           items: [
-            { anchor: 'nm-sec-notes', label: '记录' },
-            { anchor: 'nm-sec-now', label: '此刻' },
-            { anchor: 'nm-sec-facts', label: '更正' },
-            { anchor: 'nm-sec-open', label: '未完' },
-            { anchor: 'nm-sec-claims', label: '账本' },
-            { anchor: 'nm-sec-scenes', label: '现场' },
-            { anchor: 'nm-sec-memories', label: '手记' },
-            { anchor: 'nm-sec-climate', label: '气候' },
+            { anchor: 'nm-sec-notes', label: '记录', hasContent: notes.length > 0 },
+            { anchor: 'nm-sec-now', label: '此刻', hasContent: String(sections.now || '').trim().length > 0 },
+            { anchor: 'nm-sec-facts', label: '更正', hasContent: String(sections.facts || '').trim().length > 0 },
+            { anchor: 'nm-sec-open', label: '未完', hasContent: String(sections.open || '').trim().length > 0 },
+            { anchor: 'nm-sec-claims', label: '账本', hasContent: claims.length > 0 },
+            { anchor: 'nm-sec-scenes', label: '现场', hasContent: scenes.length > 0 },
+            { anchor: 'nm-sec-memories', label: '手记', hasContent: memories.length > 0 },
+            { anchor: 'nm-sec-climate', label: '气候', hasContent: hasClimateText },
           ],
         }),
         h(
@@ -1605,37 +1825,81 @@ window.__ModuleLoader__.load({
                 'aria-expanded': !foldOf('notes'),
               },
               h('span', { className: 'nm-caret' }, '▸'),
+              h('span', { className: 'nm-roman' }, 'I'),
               '工作记录',
             ),
-            h('span', { className: 'nm-count' }, openMail.length > 0 ? '未回 ' + openMail.length : ''),
+            h(
+              'span',
+              { className: openMail.length > 0 ? 'nm-count nm-count-live' : 'nm-count' },
+              openMail.length > 0 ? '未回 ' + openMail.length : notes.length > 0 ? String(notes.length) : '',
+            ),
           ),
           notes.length === 0
-            ? h('p', { className: 'nm-line nm-dim' }, '这一场还没留过意见。')
+            ? h('p', { className: 'nm-line nm-dim nm-quietempty' }, '这一场还没留过意见。')
             : sliceOf('notes', notes).map((entry, i) => {
                 const at = notes.length - sliceOf('notes', notes).length + i;
+                const split = splitNoteTarget(entry.text);
+                const replies = entry.replies || [];
                 return h(
                   'div',
-                  { className: 'nm-noteedit nm-noteblock', key: String(at) },
-                  h('p', { className: 'nm-note' }, entry.text),
-                  (entry.replies || []).map((reply, r) =>
-                    h('p', { className: 'nm-reply', key: String(r) }, '→ ' + reply),
-                  ),
+                  { className: 'nm-ticket nm-noteblock', key: String(at) },
+                  split.target
+                    ? h(
+                        'div',
+                        { className: 'nm-tickethead' },
+                        h('span', { className: 'nm-tickettag' }, '指向 ' + split.target),
+                      )
+                    : null,
+                  h('p', { className: 'nm-note' }, split.target ? split.body : entry.text),
+                  replies.length > 0
+                    ? h(
+                        'div',
+                        { className: 'nm-replybox' },
+                        replies.map((reply, r) =>
+                          h('p', { className: 'nm-reply', key: String(r) }, '→ ' + reply),
+                        ),
+                      )
+                    : null,
                   h(
                     'div',
-                    { className: 'nm-boxrow' },
-                    (entry.replies || []).length === 0
-                      ? h('span', { className: 'nm-mailat' }, '它还没回')
-                      : null,
-                    h(
-                      'button',
-                      {
-                        className: 'nm-btn nm-ghost',
-                        type: 'button',
-                        disabled: saving,
-                        onClick: () => removeNote(at),
-                      },
-                      '删掉',
-                    ),
+                    { className: 'nm-ticketfoot' },
+                    replies.length === 0
+                      ? h('span', { className: 'nm-mailat' }, '• 它还没回')
+                      : h('span', { className: 'nm-mailat nm-mailreplied' }, '✦ 已回'),
+                    confirmDel === at
+                      ? h(
+                          'span',
+                          { className: 'nm-confirmrow' },
+                          h(
+                            'button',
+                            {
+                              className: 'nm-btn nm-btn-sm',
+                              type: 'button',
+                              disabled: saving,
+                              onClick: () => removeNote(at),
+                            },
+                            '确认删？',
+                          ),
+                          h(
+                            'button',
+                            {
+                              className: 'nm-btn nm-ghost nm-btn-sm',
+                              type: 'button',
+                              onClick: () => setConfirmDel(-1),
+                            },
+                            '算了',
+                          ),
+                        )
+                      : h(
+                          'button',
+                          {
+                            className: 'nm-btn nm-ghost nm-btn-sm',
+                            type: 'button',
+                            disabled: saving,
+                            onClick: () => setConfirmDel(at),
+                          },
+                          '删掉',
+                        ),
                   ),
                 );
               }),
@@ -1649,13 +1913,13 @@ window.__ModuleLoader__.load({
             : h(
                 'button',
                 { className: 'nm-noteempty', type: 'button', onClick: () => openMailAt('page') },
-                notes.length > 0 ? '再留一句……' : '读完了，留一句……',
+                notes.length > 0 ? '— 再留一句给它 —' : '— 读完了，留一句给它 —',
               ),
-          notice ? h('p', { className: 'nm-line nm-dim nm-saved' }, notice) : null,
+          notice ? h('p', { className: 'nm-saved' }, notice) : null,
         ),
-        h(TabSection, { title: '此刻在场', anchor: 'nm-sec-now', text: sections.now, emptyHint: '这一节还空着。', collapsed: foldOf('now'), onToggle: () => toggleFold('now') }),
-        h(TabSection, { title: '本场事实与更正', anchor: 'nm-sec-facts', text: sections.facts, emptyHint: '还没有更正。', collapsed: foldOf('facts'), onToggle: () => toggleFold('facts') }),
-        h(TabSection, { title: '本场未完', anchor: 'nm-sec-open', text: sections.open, emptyHint: '没有悬着的事。', collapsed: foldOf('open'), onToggle: () => toggleFold('open') }),
+        h(TabSection, { roman: 'II', title: '此刻在场', anchor: 'nm-sec-now', text: sections.now, emptyHint: '这一节还空着。', collapsed: foldOf('now'), onToggle: () => toggleFold('now') }),
+        h(TabSection, { roman: 'III', title: '本场事实与更正', anchor: 'nm-sec-facts', text: sections.facts, emptyHint: '还没有更正。', collapsed: foldOf('facts'), onToggle: () => toggleFold('facts') }),
+        h(TabSection, { roman: 'IV', title: '本场未完', anchor: 'nm-sec-open', text: sections.open, emptyHint: '没有悬着的事。', collapsed: foldOf('open'), onToggle: () => toggleFold('open') }),
         h(
           'section',
           {
@@ -1674,6 +1938,7 @@ window.__ModuleLoader__.load({
                 'aria-expanded': !foldOf('claims'),
               },
               h('span', { className: 'nm-caret' }, '▸'),
+              h('span', { className: 'nm-roman' }, 'V'),
               '决定账本',
             ),
             h('span', { className: 'nm-count' }, String(claims.length)),
@@ -1742,6 +2007,7 @@ window.__ModuleLoader__.load({
                 'aria-expanded': !foldOf('scenes'),
               },
               h('span', { className: 'nm-caret' }, '▸'),
+              h('span', { className: 'nm-roman' }, 'VI'),
               '第一现场',
             ),
             h('span', { className: 'nm-count' }, String(scenes.length)),
@@ -1775,6 +2041,7 @@ window.__ModuleLoader__.load({
                 'aria-expanded': !foldOf('memories'),
               },
               h('span', { className: 'nm-caret' }, '▸'),
+              h('span', { className: 'nm-roman' }, 'VII'),
               '本场手记',
             ),
             h('span', { className: 'nm-count' }, String(memories.length)),
@@ -1840,6 +2107,7 @@ window.__ModuleLoader__.load({
                 'aria-expanded': !foldOf('climate'),
               },
               h('span', { className: 'nm-caret' }, '▸'),
+              h('span', { className: 'nm-roman' }, 'VIII'),
               '工作区气候',
             ),
             climate ? h('span', { className: 'nm-count' }, climate.projectSlug) : null,
@@ -1870,7 +2138,7 @@ window.__ModuleLoader__.load({
                 ),
               ],
         ),
-        h('div', { className: 'nm-tabfoot' }, state.nsId || ''),
+        h('div', { className: 'nm-tabfoot' }, Ornament(state.nsId || '留待明日')),
       );
     }
 
@@ -1931,244 +2199,377 @@ window.__ModuleLoader__.load({
 
     const CSS = `
       .nm-page{
-        --nm-accent:#8F83B8;
-        --nm-accent-soft:color-mix(in srgb, #8F83B8 18%, transparent);
+        --nm-accent:#A79BC7;
+        --nm-accent-deep:#8F83B8;
+        --nm-accent-soft:color-mix(in srgb, #A79BC7 14%, transparent);
+        --nm-accent-mid:color-mix(in srgb, #A79BC7 26%, transparent);
         --nm-ink:var(--dsw-alias-label-primary);
         --nm-ink2:var(--dsw-alias-label-secondary);
         --nm-line:var(--dsw-alias-border-l1);
-        --nm-surface:var(--dsw-alias-bg-layer-1);
+        --nm-rule:color-mix(in srgb, var(--dsw-alias-border-l1) 70%, #A79BC7);
+        --nm-rule-strong:color-mix(in srgb, var(--dsw-alias-border-l1) 42%, #A79BC7);
+        --nm-paper:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+        --nm-surface:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 95%, #A79BC7);
+        --nm-ticket:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, #A79BC7);
+        --nm-hover:color-mix(in srgb, #A79BC7 26%, var(--dsw-alias-label-primary));
+        --nm-serif:"Source Han Serif SC","Noto Serif SC","Songti SC","STSong","Georgia",serif;
+        --nm-body:"Source Han Serif SC","Noto Serif SC","Songti SC","LXGW WenKai","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",serif;
+        --nm-latin:"Georgia","Baskerville","Palatino Linotype","Times New Roman",serif;
+        --nm-mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
         box-sizing:border-box;
         height:100%;
         overflow:auto;
-        padding:28px 32px 40px;
+        padding:30px 32px 48px;
         color:var(--nm-ink);
-        background:var(--dsw-alias-bg-base);
-        font:400 13px/1.7 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+        background-color:var(--nm-paper);
+        background-image:url("${PAPER}");
+        background-repeat:repeat;
+        background-size:220px 220px;
+        background-blend-mode:soft-light;
+        font:400 13.5px/1.8 var(--nm-body);
       }
       .nm-page *{box-sizing:border-box}
-      .nm-head{display:flex;align-items:center;gap:10px;margin-bottom:22px}
-      .nm-mark{width:4px;height:16px;border-radius:1px;background:var(--nm-accent)}
-      .nm-title{margin:0;font:600 15px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.12em}
-      .nm-chip{margin-left:auto;padding:3px 9px;border-radius:999px;border:1px solid var(--nm-line);
-        color:var(--nm-ink2);font:400 10px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.06em}
-      .nm-card{background:var(--nm-surface);border:1px solid var(--nm-line);border-radius:12px;
-        padding:16px 18px;margin-bottom:14px;max-width:720px}
-      .nm-h2{margin:0 0 10px;font:600 12.5px/1.4 "Songti SC","Source Han Serif SC",serif;
-        letter-spacing:.1em;display:flex;align-items:baseline;gap:8px}
-      .nm-en{font:400 9px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.16em;
-        text-transform:uppercase;color:var(--nm-ink2);opacity:.7;font-style:normal}
-      .nm-row{display:flex;gap:10px;padding:5px 0;border-top:1px dotted var(--nm-line)}
-      .nm-row:first-of-type{border-top:none}
-      .nm-lab{flex:0 0 34px;color:var(--nm-ink2);font:400 10px/1.8 ui-monospace,Consolas,monospace}
-      .nm-val{font:400 13px/1.8 "Songti SC","Source Han Serif SC",serif}
-      .nm-line{margin:0 0 6px;font:400 13px/1.8 "Songti SC","Source Han Serif SC",serif}
-      .nm-struck{color:var(--nm-ink2);text-decoration:line-through}
-      .nm-foot{display:flex;justify-content:space-between;gap:12px;max-width:720px;
-        margin-top:18px;padding-top:12px;border-top:1px solid var(--nm-line);
-        color:var(--nm-ink2);font:400 11px/1.6 ui-monospace,Consolas,monospace}
-      .nm-meta{color:var(--nm-accent);letter-spacing:.08em}
-      /* Left panel: workspaces and the climate she writes by hand. */
-      .nm-wsrow{display:flex;align-items:baseline;gap:10px;width:100%;max-width:720px;
-        padding:7px 10px;margin:2px 0;border:none;border-radius:6px;background:transparent;
-        cursor:pointer;color:inherit;text-align:left;font:inherit}
-      .nm-wsrow:hover{background:var(--nm-accent-soft)}
-      .nm-wsrow.nm-wson{background:var(--nm-accent-soft);box-shadow:inset 2px 0 0 var(--nm-accent)}
-      .nm-wsname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-        font:400 13px/1.7 "Songti SC","Source Han Serif SC",serif}
-      .nm-wsmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 10px/1.6 ui-monospace,Consolas,monospace;
-        letter-spacing:.04em}
-      .nm-field{margin:0 0 10px}
-      .nm-fieldlabel{display:block;margin-bottom:4px;color:var(--nm-ink2);
-        font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.06em}
-      .nm-climatehelp{font-size:11px;margin-bottom:12px}
-      .nm-wspath{font-size:10px;margin-top:10px}
-      /* Two panes under the title: the workspaces, and the whole vault. */
-      .nm-panes{display:flex;gap:18px;max-width:720px;margin:0 0 14px;padding:0 2px}
-      .nm-pane{padding:0 0 3px;border:none;border-bottom:1px solid transparent;background:none;
-        cursor:pointer;color:var(--nm-ink2);font:400 12.5px/1.6 "Songti SC","Source Han Serif SC",serif;
-        letter-spacing:.1em}
+      .nm-folio{max-width:760px;margin:0 auto}
+
+      /* Editorial masthead & double-rule (HEIMA ILLUSTRE folio grammar) */
+      .nm-masthead{margin-bottom:20px}
+      .nm-masttop,.nm-tabtop{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px}
+      .nm-mastbrand{font:400 10.5px/1.4 var(--nm-latin);letter-spacing:.24em;text-transform:uppercase;color:var(--nm-ink);opacity:.88}
+      .nm-mastdate{font:400 10.5px/1.4 var(--nm-body);letter-spacing:.08em;color:var(--nm-ink2)}
+      .nm-drule{height:5px;border-top:2px solid var(--nm-rule-strong);border-bottom:1px solid var(--nm-rule);margin-bottom:16px}
+      .nm-masttitle{text-align:center;padding:2px 0 4px}
+      .nm-eyebrow{display:block;margin-bottom:4px;font:400 10px/1.5 var(--nm-body);letter-spacing:.22em;color:var(--nm-ink2)}
+      .nm-title{margin:0;font:600 22px/1.35 var(--nm-serif);letter-spacing:.22em;text-indent:.22em;color:var(--nm-ink)}
+      .nm-mastsub{margin-top:8px;display:flex;justify-content:center}
+
+      /* Typographic ornament: — • — */
+      .nm-orn{display:inline-flex;align-items:center;gap:6px;color:var(--nm-ink2);font:400 10.5px/1.4 var(--nm-body);letter-spacing:.14em}
+      .nm-ornbar{display:inline-block;width:16px;height:1px;background:var(--nm-rule-strong);opacity:.75}
+      .nm-orndot{color:var(--nm-accent);font-size:9px;line-height:1}
+      .nm-orntext{padding:0 4px;color:var(--nm-ink2)}
+
+      .nm-chip{padding:2px 9px;border-radius:999px;border:1px solid var(--nm-rule);
+        background:var(--nm-accent-soft);color:var(--nm-ink2);
+        font:400 9.5px/1.5 var(--nm-body);letter-spacing:.1em}
+
+      /* Periodical navigation strip */
+      .nm-panes{display:flex;justify-content:center;gap:28px;margin:0 0 20px;padding:8px 0;
+        border-top:1px solid var(--nm-rule);border-bottom:1px solid var(--nm-rule)}
+      .nm-pane{display:inline-flex;align-items:baseline;gap:6px;padding:3px 4px 4px;border:none;
+        border-bottom:2px solid transparent;background:none;cursor:pointer;color:var(--nm-ink2);
+        font:400 13px/1.5 var(--nm-serif);letter-spacing:.12em;transition:color .15s ease,border-color .15s ease}
+      .nm-pnum{font:400 9.5px/1 var(--nm-latin);letter-spacing:.08em;color:var(--nm-accent);opacity:.72}
       .nm-pane:hover{color:var(--nm-hover)}
-      .nm-pane.nm-paneon{color:var(--nm-accent);border-bottom-color:var(--nm-accent)}
-      .nm-search{display:block;width:100%;box-sizing:border-box;margin:2px 0 14px;padding:5px 0;
-        background:none;border:none;border-bottom:1px solid var(--nm-rule);color:inherit;outline:none;
-        font:400 13px/1.7 "Songti SC","Source Han Serif SC",serif}
-      .nm-search::placeholder{color:var(--nm-ink2);opacity:.6}
-      .nm-search:focus{border-bottom-color:var(--nm-accent)}
-      .nm-vhead{display:flex;align-items:baseline;gap:8px;margin:14px 0 2px;color:var(--nm-ink2);
-        font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.1em}
-      .nm-vhead:first-child{margin-top:2px}
+      .nm-pane.nm-paneon{color:var(--nm-ink);border-bottom-color:var(--nm-accent)}
+      .nm-pane.nm-paneon .nm-pnum{opacity:1}
+
+      /* Museum-print double-hairline card */
+      .nm-card{position:relative;background:var(--nm-surface);border:1px solid var(--nm-rule);
+        border-radius:10px;padding:20px 24px;margin-bottom:16px;
+        box-shadow:inset 0 0 0 3px var(--nm-paper),inset 0 0 0 4px color-mix(in srgb,var(--nm-rule) 42%,transparent)}
+      .nm-h2{margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb,var(--nm-rule) 65%,transparent);
+        font:600 14px/1.4 var(--nm-serif);letter-spacing:.12em;display:flex;align-items:baseline;gap:8px}
+      .nm-en{font:400 9.5px/1.4 var(--nm-latin);letter-spacing:.2em;
+        text-transform:uppercase;color:var(--nm-ink2);opacity:.72;font-style:italic}
+      .nm-row{display:flex;gap:12px;padding:6px 0;border-top:1px dotted var(--nm-rule)}
+      .nm-row:first-of-type{border-top:none}
+      .nm-lab{flex:0 0 64px;color:var(--nm-ink2);font:400 10.5px/1.9 var(--nm-body);letter-spacing:.06em}
+      .nm-val{flex:1;min-width:0;font:400 13px/1.85 var(--nm-body)}
+      .nm-line{margin:0 0 7px;font:400 13.5px/1.85 var(--nm-body)}
+      .nm-struck{color:var(--nm-ink2);text-decoration:line-through;opacity:.75}
+      .nm-quietempty{font-size:12.5px;opacity:.75;padding:2px 0}
+      .nm-emptyhint{margin:14px auto;text-align:center;color:var(--nm-ink2);
+        font:400 12.5px/1.8 var(--nm-body);letter-spacing:.04em;opacity:.85}
+
+      /* Colophon footer */
+      .nm-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;
+        margin-top:22px;padding-top:12px;border-top:2px double var(--nm-rule);
+        color:var(--nm-ink2);font:400 10.5px/1.6 var(--nm-mono);letter-spacing:.04em}
+      .nm-meta{color:var(--nm-accent);letter-spacing:.1em;font-family:var(--nm-body)}
+
+      /* Botanical catalog workspace rows */
+      .nm-wsrow{display:flex;align-items:baseline;gap:10px;width:100%;
+        padding:9px 12px;margin:2px 0;border:1px solid transparent;border-radius:7px;background:transparent;
+        cursor:pointer;color:inherit;text-align:left;font:inherit;transition:background .15s ease,border-color .15s ease}
+      .nm-wsrow:hover{background:var(--nm-accent-soft);border-color:color-mix(in srgb,var(--nm-rule) 55%,transparent)}
+      .nm-wsrow.nm-wson{background:var(--nm-accent-soft);border-color:var(--nm-rule);
+        box-shadow:inset 3px 0 0 var(--nm-accent)}
+      .nm-wsidx{flex:0 0 auto;font:400 10px/1.6 var(--nm-latin);letter-spacing:.1em;color:var(--nm-accent);opacity:.85}
+      .nm-wsname{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+        font:500 13.5px/1.7 var(--nm-serif);letter-spacing:.04em}
+      .nm-wsleader{flex:1 1 20px;border-bottom:1px dotted var(--nm-rule);opacity:.6;transform:translateY(-3px)}
+      .nm-wsmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 10.5px/1.6 var(--nm-mono);letter-spacing:.03em}
+      .nm-wsstate{font-family:var(--nm-body);letter-spacing:.04em}
+      .nm-wsdone{color:var(--nm-accent)}
+
+      /* Fields & paper textareas */
+      .nm-field{margin:0 0 14px}
+      .nm-fieldlabel{display:inline-flex;align-items:center;gap:6px;margin-bottom:5px;color:var(--nm-ink);
+        font:600 11.5px/1.5 var(--nm-serif);letter-spacing:.1em}
+      .nm-fieldlabel::before{content:"◆";font-size:6px;color:var(--nm-accent);opacity:.85}
+      .nm-climatehelp{font-size:11.5px;margin-bottom:10px;line-height:1.75}
+      .nm-wspath{font:400 10px/1.6 var(--nm-mono);margin-top:12px;opacity:.7}
+
+      /* Vault lookup & botanical specimen list */
+      .nm-searchwrap{display:flex;align-items:center;gap:8px;margin:2px 0 16px;padding:6px 10px;
+        background:var(--nm-ticket);border:1px solid var(--nm-rule);border-radius:7px;transition:border-color .15s ease}
+      .nm-searchwrap:focus-within{border-color:var(--nm-accent);box-shadow:0 0 0 3px var(--nm-accent-soft)}
+      .nm-searchmark{color:var(--nm-accent);font-size:13px;line-height:1;opacity:.85}
+      .nm-search{flex:1;min-width:0;padding:0;background:none;border:none;color:inherit;outline:none;
+        font:400 13px/1.6 var(--nm-body)}
+      .nm-search::placeholder{color:var(--nm-ink2);opacity:.65}
+      .nm-searchclear{padding:0 5px;border:none;background:none;cursor:pointer;color:var(--nm-ink2);
+        font-size:14px;line-height:1;opacity:.7}
+      .nm-searchclear:hover{color:var(--nm-ink);opacity:1}
+
+      .nm-vhead{display:flex;align-items:baseline;gap:8px;margin:18px 0 4px;padding-bottom:4px;
+        border-bottom:1px solid color-mix(in srgb,var(--nm-rule) 55%,transparent);
+        color:var(--nm-ink2);font:400 10px/1.6 var(--nm-mono);letter-spacing:.14em;text-transform:uppercase}
+      .nm-vhead:first-child{margin-top:4px}
       .nm-vmore{margin-left:auto;letter-spacing:.04em;opacity:.8}
-      .nm-vbox{border-top:1px dotted var(--nm-rule)}
+      .nm-vbox{border-top:1px dotted var(--nm-rule);transition:background .15s ease}
       .nm-vbox:first-of-type{border-top:none}
-      .nm-vrow{display:flex;align-items:baseline;gap:10px;width:100%;padding:6px 0;background:none;
+      .nm-vbox-open{background:color-mix(in srgb,var(--nm-accent-soft) 55%,transparent);border-radius:6px;padding:0 8px}
+      .nm-vrow{display:flex;align-items:center;gap:10px;width:100%;padding:8px 0;background:none;
         border:none;color:inherit;text-align:left;font:inherit}
       .nm-vnamebtn{flex:1;min-width:0;padding:0;border:none;background:none;color:inherit;
         text-align:left;cursor:pointer;font:inherit}
       .nm-vrow:hover .nm-vname{color:var(--nm-hover)}
-      .nm-vname{flex:1;min-width:0;font:400 13px/1.9 "Songti SC","Source Han Serif SC",serif}
-      .nm-vmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;
-        letter-spacing:.04em}
-      .nm-pinhelp{font-size:11px;margin:-6px 0 12px}
-      .nm-usseason{margin-top:18px;padding-top:14px;border-top:1px dotted var(--nm-rule)}
-      /* What changed between the previous version and the box she is looking at. */
-      .nm-diff{margin-top:14px;padding-top:12px;border-top:1px dotted var(--nm-rule)}
-      .nm-diffblock + .nm-diffblock{margin-top:10px}
-      .nm-diffrow{display:flex;gap:8px;margin:0 0 4px;font:400 12.5px/1.8 "Songti SC","Source Han Serif SC",serif}
-      .nm-diffsign{flex:0 0 auto;color:var(--nm-ink2);font:400 10px/2 ui-monospace,Consolas,monospace}
-      .nm-diffrow.nm-add{color:var(--nm-hover)}
-      .nm-diffrow.nm-del{color:var(--nm-ink2);text-decoration:line-through;opacity:.85}
-      .nm-tab{--nm-ink:var(--dsw-alias-label-primary);--nm-ink2:var(--dsw-alias-label-secondary);
-        --nm-line:var(--dsw-alias-border-l1);--nm-surface:var(--dsw-alias-bg-layer-1);
+      .nm-vname{flex:1;min-width:0;font:400 13.5px/1.85 var(--nm-body)}
+      .nm-vmeta{flex:0 0 auto;color:var(--nm-ink2);font:400 10px/1.6 var(--nm-mono);letter-spacing:.03em}
+
+      /* Engraved miniature stamps */
+      .nm-stamp{flex:0 0 auto;padding:1px 6px;border-radius:4px;border:1px solid var(--nm-rule);
+        background:var(--nm-ticket);color:var(--nm-ink2);
+        font:400 10px/1.5 var(--nm-body);letter-spacing:.08em}
+      .nm-pinbtn{flex:0 0 auto;padding:1px 8px;border-radius:999px;border:1px solid transparent;
+        background:none;cursor:pointer;color:var(--nm-ink2);opacity:.44;
+        font:400 10px/1.6 var(--nm-body);letter-spacing:.06em;transition:all .15s ease}
+      .nm-vrow:hover .nm-pinbtn,.nm-pinbtn:focus-visible{opacity:.95;border-color:var(--nm-rule)}
+      .nm-pinbtn:hover{color:var(--nm-hover);border-color:var(--nm-accent)}
+      .nm-pinbtn.nm-pinned{opacity:1;color:var(--nm-accent);border-color:color-mix(in srgb,var(--nm-accent) 55%,transparent);
+        background:var(--nm-accent-soft)}
+
+      .nm-pinhelp{font-size:11.5px;margin:-4px 0 12px}
+      .nm-usseason{margin-top:20px;padding-top:16px;border-top:2px double var(--nm-rule)}
+
+      /* Proofreader diff block & history snapshot switcher */
+      .nm-diff{margin-top:16px;padding:14px 16px;border-top:2px double var(--nm-rule);
+        background:var(--nm-ticket);border-radius:8px;border:1px solid var(--nm-rule)}
+      .nm-diffhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+      .nm-diffhead .nm-vhead{margin:0;border:none;padding:0}
+      .nm-histstrip{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+      .nm-diffblock + .nm-diffblock{margin-top:12px}
+      .nm-diffrow{display:flex;gap:8px;margin:0 0 5px;padding:2px 6px;border-radius:4px;
+        font:400 12.5px/1.8 var(--nm-body)}
+      .nm-diffsign{flex:0 0 12px;color:var(--nm-ink2);font:600 11px/1.9 var(--nm-mono)}
+      .nm-diffrow.nm-add{color:var(--nm-hover);background:var(--nm-accent-soft)}
+      .nm-diffrow.nm-del{color:var(--nm-ink2);text-decoration:line-through;opacity:.78}
+
+      /* Right sidebar: Session Folio */
+      .nm-tab{
+        --nm-ink:var(--dsw-alias-label-primary);
+        --nm-ink2:var(--dsw-alias-label-secondary);
+        --nm-line:var(--dsw-alias-border-l1);
         --nm-accent:#A79BC7;
-        --nm-rule:color-mix(in srgb, var(--dsw-alias-border-l1) 74%, #A79BC7);
-        --nm-hover:color-mix(in srgb, #A79BC7 22%, var(--dsw-alias-label-primary));
-        box-sizing:border-box;height:100%;overflow:auto;padding:16px 18px 24px;
+        --nm-accent-soft:color-mix(in srgb, #A79BC7 14%, transparent);
+        --nm-accent-mid:color-mix(in srgb, #A79BC7 26%, transparent);
+        --nm-rule:color-mix(in srgb, var(--dsw-alias-border-l1) 70%, #A79BC7);
+        --nm-rule-strong:color-mix(in srgb, var(--dsw-alias-border-l1) 42%, #A79BC7);
+        --nm-paper:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+        --nm-surface:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 95%, #A79BC7);
+        --nm-ticket:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, #A79BC7);
+        --nm-hover:color-mix(in srgb, #A79BC7 26%, var(--dsw-alias-label-primary));
+        --nm-serif:"Source Han Serif SC","Noto Serif SC","Songti SC","STSong","Georgia",serif;
+        --nm-body:"Source Han Serif SC","Noto Serif SC","Songti SC","LXGW WenKai","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",serif;
+        --nm-latin:"Georgia","Baskerville","Palatino Linotype","Times New Roman",serif;
+        --nm-mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+        box-sizing:border-box;height:100%;overflow:auto;padding:18px 20px 28px;
         color:var(--nm-ink);
-        background-color:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+        background-color:var(--nm-paper);
         background-image:url("${PAPER}");
         background-repeat:repeat;background-size:220px 220px;background-blend-mode:soft-light;
-        font:400 13.5px/1.75 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+        font:400 13.5px/1.8 var(--nm-body);
+      }
       .nm-tab *{box-sizing:border-box}
-      /* The report is long; a strip of section names beats hiding anything behind
-         a fold, because reading it means moving around inside it. */
-      .nm-toc{position:sticky;top:-16px;z-index:3;display:flex;flex-wrap:wrap;gap:0 9px;
-        margin:0 0 10px;padding:9px 0 7px;
-        background:color-mix(in srgb, var(--dsw-alias-bg-base) 96%, #A79BC7);
+      .nm-tabhead{margin-bottom:10px}
+      .nm-tabhead .nm-drule{margin-bottom:10px}
+      .nm-tabname{font:600 17px/1.35 var(--nm-serif);letter-spacing:.18em;color:var(--nm-ink)}
+      .nm-sessiontitle{margin:2px 0 8px;font-size:13px;letter-spacing:.02em}
+      .nm-storedtitle{font-size:10.5px;opacity:.62;margin:-4px 0 10px}
+
+      /* Sticky index strip with content dots */
+      .nm-toc{position:sticky;top:-18px;z-index:3;display:flex;flex-wrap:wrap;gap:4px 10px;
+        margin:0 0 12px;padding:9px 0 8px;
+        background:var(--nm-paper);
+        border-top:1px solid color-mix(in srgb,var(--nm-rule) 55%,transparent);
         border-bottom:1px solid var(--nm-rule)}
-      .nm-tocitem{padding:0;border:none;background:none;cursor:pointer;
-        color:var(--nm-ink2);font:400 10px/1.7 ui-monospace,Consolas,monospace;letter-spacing:.06em}
-      .nm-tocitem:hover{color:var(--nm-accent)}
+      .nm-tocitem{display:inline-flex;align-items:center;gap:4px;padding:1px 2px;border:none;
+        border-bottom:1.5px solid transparent;background:none;cursor:pointer;
+        color:var(--nm-ink2);font:400 10.5px/1.6 var(--nm-body);letter-spacing:.08em;
+        opacity:.72;transition:color .15s ease,opacity .15s ease,border-color .15s ease}
+      .nm-tocitem.nm-tochas{opacity:.95;color:var(--nm-ink)}
+      .nm-tocitem:hover{color:var(--nm-accent);opacity:1}
+      .nm-tocitem.nm-tocon{color:var(--nm-accent);border-bottom-color:var(--nm-accent);opacity:1}
+      .nm-tocdot{width:4px;height:4px;border-radius:999px;background:var(--nm-accent);display:inline-block}
       .nm-tocitem:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
         outline-offset:2px;border-radius:3px}
-      .nm-tabsec{scroll-margin-top:42px}
-      .nm-climatenote{font-size:11px;line-height:1.7;margin-bottom:8px;max-width:62ch}
-      /* A section folds from its own heading: the report is walkable as a list of
-         headings first, then opened piece by piece. */
+
+      /* Numbered editorial sections */
+      .nm-tabsec{scroll-margin-top:46px;padding:16px 0 8px;border-top:1px solid var(--nm-rule)}
+      .nm-tabsec:first-of-type{border-top:none;padding-top:6px}
+      .nm-tabsec .nm-h2{font-size:13.5px;margin:0 0 10px;padding-bottom:0;border-bottom:none}
+      .nm-tabsec .nm-line{font-size:13.5px;line-height:1.92;margin:0 0 7px}
       .nm-h2btn{display:inline-flex;align-items:center;gap:6px;padding:0;border:none;background:none;
         cursor:pointer;color:inherit;font:inherit;letter-spacing:inherit;text-align:left}
       .nm-h2btn:hover{color:var(--nm-hover)}
       .nm-h2btn:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
         outline-offset:2px;border-radius:3px}
+      .nm-roman{font:400 10.5px/1 var(--nm-latin);letter-spacing:.08em;color:var(--nm-accent);min-width:16px}
       .nm-caret{display:inline-block;font-size:9px;line-height:1;color:var(--nm-ink2);
-        transform:rotate(90deg);transition:transform .16s ease;opacity:.8}
+        transform:rotate(90deg);transition:transform .16s ease;opacity:.75}
       .nm-off .nm-caret{transform:rotate(0)}
-      .nm-off>.nm-h2{margin-bottom:0;opacity:.75}
+      .nm-off>.nm-h2{margin-bottom:0;opacity:.72}
       .nm-off>*:not(.nm-h2){display:none}
-      .nm-tabhead{display:flex;align-items:center;gap:10px;margin-bottom:18px}
-      .nm-tabname{font:600 15px/1.4 "Songti SC","Source Han Serif SC",serif;letter-spacing:.1em}
-      .nm-tabsec{padding:16px 0 6px;border-top:1px solid var(--nm-rule)}
-      .nm-tabsec:first-of-type{border-top:none;padding-top:4px}
-      .nm-tabsec .nm-h2::before{content:"";width:3px;height:12px;border-radius:1px;
-        background:var(--nm-accent);opacity:.75;display:inline-block;margin-right:2px}
-      .nm-scenerow:focus-visible,.nm-headerbtn:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
-        outline-offset:2px;border-radius:4px}
-      .nm-tabsec .nm-h2{font-size:13px;margin-bottom:8px}
-      .nm-tabsec .nm-line{font-size:13.5px;line-height:1.95;margin:0 0 6px}
+      .nm-count{margin-left:auto;color:var(--nm-ink2);font:400 9.5px/1.4 var(--nm-mono);letter-spacing:.04em}
+      .nm-count-live{padding:1px 7px;border-radius:999px;background:var(--nm-accent-soft);
+        border:1px solid color-mix(in srgb,var(--nm-accent) 45%,transparent);color:var(--nm-accent)}
+
+      .nm-climatenote{font-size:11px;line-height:1.7;margin-bottom:8px;max-width:62ch}
       .nm-dim{color:var(--nm-ink2)}
-      .nm-tabfoot{margin-top:14px;padding-top:8px;border-top:1px solid var(--nm-line);
-        color:var(--nm-ink2);font:400 10.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.08em}
+      .nm-tabfoot{margin-top:20px;padding-top:12px;border-top:2px double var(--nm-rule);
+        display:flex;justify-content:center;color:var(--nm-ink2)}
       .nm-tabtitle{font:400 11px/1.3 system-ui,sans-serif;letter-spacing:0;white-space:nowrap}
       .nm-headerbtn{padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);
         background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
-      .nm-sessiontitle{margin:-6px 0 12px;font-size:13px}
-      .nm-storedtitle{font-size:10.5px;opacity:.6;margin-top:-6px}
+
+      /* Collector letter-slip (Working Record / Inbox) */
+      .nm-ticket{position:relative;margin-bottom:12px;padding:12px 14px 10px;max-width:62ch;
+        background:var(--nm-ticket);border:1px solid var(--nm-rule);border-radius:8px;
+        box-shadow:inset 3px 0 0 var(--nm-accent),inset 0 0 0 2px color-mix(in srgb,var(--nm-paper) 75%,transparent)}
+      .nm-tickethead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+      .nm-tickettag{padding:1px 7px;border-radius:4px;border:1px solid color-mix(in srgb,var(--nm-accent) 45%,transparent);
+        background:var(--nm-accent-soft);color:var(--nm-accent);
+        font:400 9.5px/1.5 var(--nm-mono);letter-spacing:.03em}
+      .nm-note{margin:0;max-width:62ch;font:400 13.5px/1.85 var(--nm-body);color:var(--nm-ink)}
+      .nm-usseason .nm-note{padding:12px 16px;border-radius:7px;background:var(--nm-ticket);
+        border:1px solid var(--nm-rule);border-left:3px solid var(--nm-accent)}
+      .nm-replybox{margin-top:10px;padding:8px 0 2px 12px;border-top:1px dotted var(--nm-rule);
+        border-left:1.5px solid color-mix(in srgb,var(--nm-accent) 40%,transparent)}
+      .nm-reply{margin:0 0 4px;color:var(--nm-ink2);font:400 12px/1.8 var(--nm-body);max-width:62ch}
+      .nm-reply:last-child{margin-bottom:0}
+      .nm-ticketfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;
+        margin-top:9px;padding-top:7px;border-top:1px dotted color-mix(in srgb,var(--nm-rule) 65%,transparent)}
+      .nm-mailat{color:var(--nm-ink2);font:400 10px/1.5 var(--nm-body);letter-spacing:.06em}
+      .nm-mailreplied{color:var(--nm-accent);opacity:.9}
+      .nm-confirmrow{display:inline-flex;gap:6px;align-items:center}
+
+      /* Editors, buttons & feedback banners */
       .nm-noteedit{display:flex;flex-direction:column;gap:8px}
+      .nm-inlinepanel{padding:10px 12px;border-radius:8px;background:var(--nm-ticket);border:1px solid var(--nm-rule)}
       .nm-textarea{width:100%;max-width:62ch;box-sizing:border-box;resize:vertical;
-        background:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, #A79BC7);
-        color:var(--nm-ink);border:1px solid var(--nm-rule);border-radius:6px;
-        padding:8px 10px;font:400 13px/1.8 "Songti SC","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif}
-      .nm-textarea:focus{outline:none;border-color:var(--nm-accent);
-        box-shadow:0 0 0 3px color-mix(in srgb,#A79BC7 22%,transparent)}
-      .nm-note{margin:0;max-width:62ch;padding:8px 12px;border-left:2px solid var(--nm-accent);
-        background:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 90%, #A79BC7);
-        font:400 13px/1.85 "Songti SC","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif}
-      .nm-noteempty{display:block;width:100%;max-width:62ch;text-align:left;cursor:text;
-        padding:9px 12px;border:1px dashed var(--nm-rule);border-radius:6px;background:transparent;
-        color:var(--nm-ink2);font:400 12.5px/1.6 "Songti SC","Source Han Serif SC",serif}
-      .nm-noteempty:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
-      .nm-boxrow{display:flex;gap:8px;align-items:center}
-      .nm-btn{padding:4px 12px;border-radius:999px;border:1px solid var(--nm-accent);cursor:pointer;
-        background:color-mix(in srgb,#A79BC7 18%,transparent);color:var(--nm-ink);font-size:12px}
-      .nm-btn:hover{background:color-mix(in srgb,#A79BC7 30%,transparent)}
-      .nm-btn:disabled{opacity:.5;cursor:default}
+        background:var(--nm-ticket);color:var(--nm-ink);border:1px solid var(--nm-rule);border-radius:7px;
+        padding:9px 12px;font:400 13.5px/1.85 var(--nm-body);transition:border-color .15s ease,box-shadow .15s ease}
+      .nm-textarea:focus{outline:none;border-color:var(--nm-accent);box-shadow:0 0 0 3px var(--nm-accent-soft)}
+      .nm-noteempty{display:block;width:100%;max-width:62ch;text-align:center;cursor:pointer;
+        padding:10px 12px;border:1px dashed var(--nm-rule-strong);border-radius:8px;background:transparent;
+        color:var(--nm-ink2);font:400 12.5px/1.6 var(--nm-serif);letter-spacing:.1em;
+        transition:border-color .15s ease,color .15s ease,background .15s ease}
+      .nm-noteempty:hover{border-color:var(--nm-accent);color:var(--nm-hover);background:var(--nm-accent-soft)}
+      .nm-boxrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+      .nm-btn{padding:5px 14px;border-radius:999px;border:1px solid var(--nm-accent);cursor:pointer;
+        background:var(--nm-accent-soft);color:var(--nm-ink);
+        font:400 12px/1.5 var(--nm-body);letter-spacing:.06em;transition:background .15s ease,border-color .15s ease}
+      .nm-btn:hover{background:var(--nm-accent-mid)}
+      .nm-btn:disabled{opacity:.45;cursor:default}
       .nm-btn.nm-ghost{border-color:var(--nm-rule);background:transparent;color:var(--nm-ink2)}
       .nm-btn.nm-ghost:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
-      .nm-saved{font-size:10.5px;margin-top:6px}
-      .nm-mailat{color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
-      /* Long sessions run to hundreds of rows; the tail is the part she just wrote. */
-      .nm-morewrap{display:flex;align-items:center;gap:10px;margin:12px 0 4px}
+      .nm-btn-sm{padding:2px 10px;font-size:11px}
+      .nm-kbdhint{margin-left:auto;color:var(--nm-ink2);opacity:.62;font:400 10px/1.5 var(--nm-mono);letter-spacing:.02em}
+      .nm-saved{margin:10px 0 2px;padding:6px 11px;max-width:62ch;border-radius:6px;
+        border:1px solid color-mix(in srgb,var(--nm-accent) 42%,transparent);
+        background:var(--nm-accent-soft);color:var(--nm-ink);
+        font:400 11.5px/1.65 var(--nm-body);letter-spacing:.04em}
+      .nm-saved::before{content:"✦ ";color:var(--nm-accent)}
+
+      /* Expand-older divider */
+      .nm-morewrap{display:flex;align-items:center;gap:10px;margin:12px 0 6px}
       .nm-moreline{flex:1;height:1px;background:var(--nm-rule);opacity:.55}
-      .nm-more{display:inline-flex;align-items:center;gap:5px;padding:1px 2px;background:none;border:none;
-        cursor:pointer;color:var(--nm-ink2);font:400 10px/1.7 ui-monospace,Consolas,monospace;
-        letter-spacing:.05em;transition:color .15s ease}
+      .nm-more{display:inline-flex;align-items:center;gap:5px;padding:1px 4px;background:none;border:none;
+        cursor:pointer;color:var(--nm-ink2);font:400 10.5px/1.7 var(--nm-body);
+        letter-spacing:.06em;transition:color .15s ease}
       .nm-more:hover{color:var(--nm-accent)}
       .nm-morearrow{font-size:11px;line-height:1;opacity:.8;transform:translateY(-1px)}
-      .nm-more:hover .nm-morearrow{opacity:1}
-      .nm-more:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
-        outline-offset:2px;border-radius:3px}
-      /* Her line, then the model's answers under it, the way the file reads. */
-      .nm-noteblock{margin-bottom:10px}
-      .nm-reply{margin:2px 0 0;padding-left:14px;color:var(--nm-ink2);
-        font:400 11.5px/1.8 "Songti SC","Source Han Serif SC",serif;max-width:62ch}
-      .nm-count{margin-left:6px;color:var(--nm-ink2);font:400 9px/1.4 ui-monospace,Consolas,monospace}
-      /* Pointing a letter at a row: quiet until hovered, never in the way. */
+      .nm-more:focus-visible,.nm-scenerow:focus-visible,.nm-headerbtn:focus-visible{
+        outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);outline-offset:2px;border-radius:4px}
+
+      /* Target picker & row action verbs */
       .nm-pointrow{display:flex;align-items:center;gap:6px;
-        color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
-      .nm-pointlab{opacity:.65}
-      .nm-pointopts{display:inline-flex;gap:4px}
-      .nm-pt{padding:0 8px;border-radius:999px;border:1px solid var(--nm-rule);background:transparent;
-        cursor:pointer;color:var(--nm-ink2);font:inherit;letter-spacing:inherit}
+        color:var(--nm-ink2);font:400 10px/1.6 var(--nm-body);letter-spacing:.06em}
+      .nm-pointlab{opacity:.72}
+      .nm-pointopts{display:inline-flex;gap:5px}
+      .nm-pt{padding:1px 9px;border-radius:999px;border:1px solid var(--nm-rule);background:transparent;
+        cursor:pointer;color:var(--nm-ink2);font:inherit;letter-spacing:inherit;transition:all .15s ease}
       .nm-pt:hover{color:var(--nm-hover);border-color:var(--nm-accent)}
-      .nm-pt.nm-on{color:var(--nm-ink);border-color:var(--nm-accent);
-        background:color-mix(in srgb,#A79BC7 16%,transparent)}
+      .nm-pt.nm-on{color:var(--nm-ink);border-color:var(--nm-accent);background:var(--nm-accent-soft)}
       .nm-pt:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);outline-offset:1px}
-      .nm-pointcue{color:var(--nm-accent);opacity:.9}
-      .nm-leave{flex:0 0 auto;padding:0;border:none;border-bottom:1px dotted var(--nm-rule);
-        background:none;cursor:pointer;opacity:.32;color:var(--nm-ink2);
-        font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.04em}
+      .nm-pointcue{color:var(--nm-accent);opacity:.95}
+      .nm-leave{flex:0 0 auto;padding:1px 4px;border:none;border-bottom:1px dotted var(--nm-rule);
+        background:none;cursor:pointer;opacity:.52;color:var(--nm-ink2);
+        font:400 10px/1.6 var(--nm-body);letter-spacing:.05em;transition:opacity .15s ease,color .15s ease,border-color .15s ease}
       .nm-claim .nm-leave{margin-left:auto;align-self:center;border-bottom:none}
-      /* Two verbs on one decision read as one cluster at the right edge. */
-      .nm-claim .nm-leave + .nm-leave{margin-left:0}
-      .nm-claimbox:hover .nm-leave,.nm-rowline:hover .nm-leave,.nm-leave:focus-visible{opacity:.9}
-      /* Twice-pinned is a state and stays legible; the act of pinning only surfaces
-         under the pointer, so twenty rows do not read as twenty verbs. */
-      .nm-vrow .nm-leave:not(.nm-pinned){opacity:0}
-      .nm-vrow:hover .nm-leave:not(.nm-pinned){opacity:.4}
-      .nm-vrow .nm-leave.nm-pinned{opacity:.55}
-      .nm-vrow:hover .nm-leave.nm-pinned{opacity:.9}
+      .nm-claim .nm-leave + .nm-leave{margin-left:4px}
+      .nm-claimbox:hover .nm-leave,.nm-rowline:hover .nm-leave,.nm-leave:focus-visible{opacity:1}
+      .nm-leave.nm-pinned{opacity:.95;color:var(--nm-accent);border-bottom-color:var(--nm-accent)}
       .nm-leave:hover{color:var(--nm-hover);border-bottom-color:var(--nm-accent)}
+
+      /* Scenes, memories & decision ledger rows */
       .nm-rowline{display:flex;align-items:center;gap:8px}
       .nm-rowline .nm-scenerow{flex:1;min-width:0}
-      .nm-claimbox .nm-noteedit,.nm-membox .nm-noteedit{margin:4px 0 10px 42px}
-      .nm-voidnote{font-size:11px;letter-spacing:.02em}
-      .nm-scene{border-top:1px dotted var(--nm-rule)}
+      .nm-claimbox{border-top:1px dotted var(--nm-rule)}
+      .nm-claimbox:first-of-type{border-top:none}
+      .nm-claimbox .nm-noteedit,.nm-membox .nm-noteedit{margin:6px 0 12px 14px}
+      .nm-voidnote{font-size:11.5px;letter-spacing:.02em;margin-top:4px}
+      .nm-scene{border-top:1px dotted var(--nm-rule);transition:background .15s ease}
       .nm-scene:first-of-type{border-top:none}
-      .nm-scenerow{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 0;background:none;
+      .nm-scene-open{background:color-mix(in srgb,var(--nm-accent-soft) 50%,transparent);border-radius:6px;padding:0 8px}
+      .nm-scenerow{display:flex;align-items:center;gap:8px;width:100%;padding:7px 0;background:none;
         border:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
       .nm-scenerow:hover .nm-scenetitle{color:var(--nm-hover)}
-      .nm-turn{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace}
+      .nm-turn{flex:0 0 auto;padding:1px 6px;border-radius:4px;border:1px solid var(--nm-rule);
+        background:var(--nm-ticket);color:var(--nm-ink2);font:400 9.5px/1.5 var(--nm-mono)}
       .nm-scenetitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-        font:400 13px/1.7 "Songti SC","Source Han Serif SC",serif}
-      .nm-kind{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.06em;opacity:.8}
-      .nm-prov{flex:0 0 auto;color:var(--nm-ink2);font:400 8.5px/1.6 ui-monospace,Consolas,monospace;opacity:.7}
-      .nm-scenebody{padding:2px 0 10px 2px;border-left:1px solid var(--nm-line);margin-left:2px;padding-left:10px}
-      .nm-scenebody .nm-line{font-size:13px;line-height:1.95;margin:0 0 5px}
-      .nm-quote{margin:6px 0 0;padding-left:10px;border-left:2px solid var(--dsw-alias-brand-primary);
-        color:var(--nm-ink2);font:400 12.5px/1.85 "Songti SC","Source Han Serif SC",serif}
-      .nm-claim{display:flex;gap:8px;padding:6px 0;font:400 13px/1.9 "Songti SC","Source Han Serif SC",serif}
-      .nm-claimstat{flex:0 0 34px;color:var(--nm-ink2);font:400 9px/1.9 ui-monospace,Consolas,monospace}
+        font:400 13.5px/1.75 var(--nm-body)}
+      .nm-prov{flex:0 0 auto;color:var(--nm-ink2);font:400 9.5px/1.5 var(--nm-body);letter-spacing:.05em;opacity:.75}
+      .nm-prov-pin{color:var(--nm-accent);opacity:1}
+      .nm-scenebody{padding:4px 0 12px 12px;border-left:1.5px solid var(--nm-rule-strong);margin:0 0 4px 4px}
+      .nm-scenebody .nm-line{font-size:13px;line-height:1.9;margin:0 0 6px}
+      .nm-quote{position:relative;margin:8px 0 2px;padding:8px 12px 8px 14px;border-radius:6px;
+        border-left:2px solid var(--nm-accent);background:var(--nm-ticket);
+        color:var(--nm-ink2);font:400 12.5px/1.85 var(--nm-body)}
+      .nm-qmark{margin-right:3px;color:var(--nm-accent);font:700 16px/1 var(--nm-latin);vertical-align:-2px;opacity:.8}
+
+      .nm-claim{display:flex;align-items:baseline;gap:8px;padding:8px 0;font:400 13.5px/1.85 var(--nm-body)}
+      .nm-claimstat{flex:0 0 auto;padding:1px 6px;border-radius:4px;border:1px solid var(--nm-rule);
+        font:400 9.5px/1.5 var(--nm-body);letter-spacing:.06em;color:var(--nm-ink2)}
+      .nm-stat-valid{border-color:color-mix(in srgb,var(--nm-accent) 45%,transparent);
+        background:var(--nm-accent-soft);color:var(--nm-accent)}
+      .nm-stat-disputed{border-color:color-mix(in srgb,#C9975B 55%,transparent);
+        background:color-mix(in srgb,#C9975B 14%,transparent);color:var(--nm-ink)}
+      .nm-stat-void{border-style:dotted;opacity:.72}
       .nm-claimtext{flex:1;min-width:0}
-      .nm-superseded .nm-claimtext{text-decoration:line-through;color:var(--nm-ink2);opacity:.8}
-      .nm-claimnote{display:block;text-decoration:none;font:400 11.5px/1.8 ui-monospace,Consolas,monospace;
-        color:var(--nm-ink2);opacity:.85;margin-top:2px}
-      .nm-totals{margin-top:8px;font-size:10.5px}
-      /* Reading text: one serif stack, weight pinned, line length capped. */
+      .nm-superseded .nm-claimtext{text-decoration:line-through;color:var(--nm-ink2);opacity:.78}
+      .nm-claimnote{display:block;text-decoration:none;font:400 11.5px/1.75 var(--nm-body);
+        color:var(--nm-ink2);opacity:.85;margin-top:3px;padding-left:8px;border-left:1px dotted var(--nm-rule)}
+      .nm-totals{margin-top:10px;font-size:11px;opacity:.8}
+
+      /* Reading text width cap */
       .nm-tab .nm-line,
       .nm-tab .nm-claimtext,
       .nm-tab .nm-scenetitle,
       .nm-tab .nm-scenebody .nm-line{
-        font-family:"Songti SC","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif;
+        font-family:var(--nm-body);
         font-weight:400;
         letter-spacing:.01em;
         max-width:62ch;
