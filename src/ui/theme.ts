@@ -175,15 +175,15 @@ export function ForkingPathGraph(props: {
   onJump?: (edge: NeighborhoodEdge) => void
 }): VNode {
   if (props.loading) {
-    return h('div', { className: 'nm-forkpath nm-muted' }, '正在沿花园小径查寻关联脉络…')
+    return h('div', { className: 'nm-forkpath nm-muted' }, '正在读取关联条目…')
   }
   if (props.edges.length === 0) {
-    return h('div', { className: 'nm-forkpath nm-muted' }, '此条暂为独立标本，尚未分岔出关联小径。')
+    return h('div', { className: 'nm-forkpath nm-muted' }, '暂无关联条目。')
   }
   return h(
     'div',
     { className: 'nm-forkpath' },
-    h('div', { className: 'nm-forkhead' }, '小径分叉 · 一跳脉络'),
+    h('div', { className: 'nm-forkhead' }, '关联脉络'),
     ...props.edges.map((edge, idx) =>
       h(
         'div',

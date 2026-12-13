@@ -25,7 +25,7 @@ import {
   type WorkspaceSummary,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket, GardenVineArch } from './theme.js'
+import { BotanicalFlourish, CollectorTicket } from './theme.js'
 
 type PaneId = 'workspaces' | 'vault' | 'horizon' | 'us' | 'garden'
 
@@ -64,13 +64,14 @@ export function GardenArchivePage(): VNode {
   const [usDoc, setUsDoc] = useState<{ standing: string; season: string; seasonMaxChars: number } | null>(null)
   const [usDraft, setUsDraft] = useState('')
 
-  // 05 Garden Style Settings
+  // 05 Pen & Memory Style Settings
   const [styleState, setStyleState] = useState<StylePayload | null>(null)
   const [styleDraft, setStyleDraft] = useState<{
     userReferenceLabel: string
+    personaSupplement: string
     writingFloorText: string
     contrastExamples: ContrastExampleItem[]
-  }>({ userReferenceLabel: '她', writingFloorText: '', contrastExamples: [] })
+  }>({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] })
 
   const loadWorkspaces = async (): Promise<void> => {
     const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
@@ -129,6 +130,7 @@ export function GardenArchivePage(): VNode {
       setStyleState(res.value)
       setStyleDraft({
         userReferenceLabel: res.value.style.userReferenceLabel,
+        personaSupplement: res.value.style.personaSupplement ?? '',
         writingFloorText: res.value.style.writingFloor.join('\n'),
         contrastExamples: res.value.style.contrastExamples.map((x) => ({ ...x })),
       })
@@ -227,6 +229,9 @@ export function GardenArchivePage(): VNode {
         style: {
           version: styleState?.style.version ?? 4,
           userReferenceLabel: styleDraft.userReferenceLabel.trim() || '她',
+          ...(styleDraft.personaSupplement.trim().length > 0
+            ? { personaSupplement: styleDraft.personaSupplement.trim() }
+            : {}),
           writingFloor: lines,
           contrastExamples: styleDraft.contrastExamples,
         },
@@ -234,10 +239,10 @@ export function GardenArchivePage(): VNode {
     })
     setBusy(false)
     if (res.ok) {
-      setNotice(backupAndResetCorrupted ? '已备份损坏原稿并写入新的花园笔法配置。' : '花园与笔法配置已写入 .narrative/style.json。')
+      setNotice(backupAndResetCorrupted ? '已备份损坏原稿并写入新的笔法配置。' : '笔法配置已写入 .narrative/style.json。')
       await loadStyle()
     } else {
-      setNotice(res.message ?? '保存风格配置失败')
+      setNotice(res.message ?? '保存配置失败')
     }
   }
 
@@ -269,18 +274,18 @@ export function GardenArchivePage(): VNode {
       h(
         'header',
         { className: 'nm-masthead' },
-        h('div', { className: 'nm-mast-meta' }, h('span', null, 'NARRATIVE & GARDEN'), h('span', null, formatCnDate())),
-        h('h1', { className: 'nm-mast-title' }, '叙事与花园记忆'),
-        h(BotanicalFlourish, { label: '小径分叉的花园 · 巴别典藏馆', wide: true }),
+        h('div', { className: 'nm-mast-meta' }, h('span', null, 'NARRATIVE ARCHIVE'), h('span', null, formatCnDate())),
+        h('h1', { className: 'nm-mast-title' }, '叙事记忆'),
+        h(BotanicalFlourish, { wide: true }),
       ),
       h(
         'nav',
         { className: 'nm-nav' },
         navItem('workspaces', '01', '工作区'),
-        navItem('vault', '02', '典藏馆'),
+        navItem('vault', '02', '全库'),
         navItem('horizon', '03', '视界'),
         navItem('us', '04', '我们'),
-        navItem('garden', '05', '花园'),
+        navItem('garden', '05', '笔法'),
       ),
       notice ? h('div', { className: 'nm-notice' }, notice) : null,
 
@@ -407,8 +412,8 @@ export function GardenArchivePage(): VNode {
             h(
               'div',
               { className: 'nm-sec-head' },
-              h('span', { className: 'nm-sec-title' }, '巴别典藏馆 · 全库记忆'),
-              h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 张票根 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`),
+              h('span', { className: 'nm-sec-title' }, '全库记忆'),
+              h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`),
             ),
             h(
               'div',
@@ -417,7 +422,7 @@ export function GardenArchivePage(): VNode {
                 type: 'search',
                 className: 'nm-input',
                 style: { flex: '1 1 220px' },
-                placeholder: '按标题、正文、原话或工作区筛选典藏票根…',
+                placeholder: '按标题、正文、原话或工作区筛选…',
                 value: query,
                 onInput: (e: Event) => setQuery((e.target as HTMLInputElement).value),
               }),
@@ -428,7 +433,7 @@ export function GardenArchivePage(): VNode {
                   className: 'nm-btn nm-btn-ghost nm-btn-sm',
                   onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
                 },
-                viewMode === 'tickets' ? '切名录视图' : '切票根墙',
+                viewMode === 'tickets' ? '切单列视图' : '切卡片墙',
               ),
             ),
             h(
@@ -470,7 +475,7 @@ export function GardenArchivePage(): VNode {
                         h(
                           'button',
                           { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
-                          hoodById[m.id] ? '收起小径' : '分岔小径',
+                          hoodById[m.id] ? '收起关联' : '关联',
                         ),
                         m.status === 'active'
                           ? h(
@@ -565,17 +570,16 @@ export function GardenArchivePage(): VNode {
           )
         : null,
 
-      // ── 05 The Garden of Forking Paths (Global Narrative Style Settings) ───
+      // ── 05 Pen & Memory Style Settings ─────────────────────────────────────
       pane === 'garden'
         ? h(
             'section',
             { className: 'nm-frame' },
-            h(GardenVineArch),
             h(
               'div',
               { className: 'nm-sec-head' },
-              h('span', { className: 'nm-sec-title' }, '小径分叉的花园 · 笔法与标本设置'),
-              h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '当前使用内置默认笔法'),
+              h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'),
+              h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法'),
             ),
             styleState?.source === 'corrupted'
               ? h(
@@ -590,25 +594,34 @@ export function GardenArchivePage(): VNode {
                   ),
                 )
               : null,
+            h('div', { className: 'nm-muted' }, '一、对主对话预设的轻量补充（可选，默认留空；聊天口吻始终以当前 DSH 预设为主，仅在需要跨预设补充统一默契时填写）：'),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 2,
+              style: { marginTop: '4px', marginBottom: '14px' },
+              placeholder: '留空则完全不干涉 DSH 预设的对话风格…',
+              value: styleDraft.personaSupplement,
+              onInput: (e: Event) => setStyleDraft({ ...styleDraft, personaSupplement: (e.target as HTMLTextAreaElement).value }),
+            }),
             h(
               'div',
               { className: 'nm-row', style: { marginBottom: '12px' } },
-              h('span', { className: 'nm-muted' }, '称谓印章（用于气候与近况中的对方称呼）：'),
+              h('span', { className: 'nm-muted' }, '二、写记忆的笔法（一支笔 · 仅管整理写记忆，不规定聊天口吻）｜称谓：'),
               h('input', {
                 className: 'nm-input',
-                style: { width: '120px' },
+                style: { width: '110px' },
                 value: styleDraft.userReferenceLabel,
                 onInput: (e: Event) => setStyleDraft({ ...styleDraft, userReferenceLabel: (e.target as HTMLInputElement).value }),
               }),
             ),
-            h('div', { className: 'nm-muted' }, '一支笔的写作底线（每行一条，开场首块永不裁切）：'),
+            h('div', { className: 'nm-muted' }, '写记忆底线（每行一条，仅用于后台整理与写手记）：'),
             h('textarea', {
               className: 'nm-textarea',
               rows: 5,
               value: styleDraft.writingFloorText,
               onInput: (e: Event) => setStyleDraft({ ...styleDraft, writingFloorText: (e.target as HTMLTextAreaElement).value }),
             }),
-            h('div', { className: 'nm-muted', style: { marginTop: '14px' } }, '气息与情绪标本对照卡（工作利落 · 坦诚翻案 · 情绪停顿留白）：'),
+            h('div', { className: 'nm-muted', style: { marginTop: '14px' } }, '写记忆对照例（决定模型写手记时的气息、翻案方式与留白）：'),
             h(
               'div',
               { className: 'nm-spec-grid' },
@@ -617,7 +630,7 @@ export function GardenArchivePage(): VNode {
                   'div',
                   { key: `ex-${String(idx)}`, className: 'nm-spec-card' },
                   h('div', { className: 'nm-stamp', style: { marginBottom: '6px', display: 'inline-block' } }, `0${String(idx + 1)} · ${ex.aspect}`),
-                  h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '宜 · 好写法'),
+                  h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '好写法'),
                   h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
@@ -629,7 +642,7 @@ export function GardenArchivePage(): VNode {
                       setStyleDraft({ ...styleDraft, contrastExamples: next })
                     },
                   }),
-                  h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '忌 · 避开'),
+                  h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '避开'),
                   h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
@@ -655,14 +668,14 @@ export function GardenArchivePage(): VNode {
                   disabled: busy || styleState?.source === 'corrupted',
                   onClick: () => void saveGardenStyle(false),
                 },
-                '保存花园与笔法配置',
+                '保存笔法配置',
               ),
-              h('span', { className: 'nm-muted' }, '写入 .narrative/style.json，立即对下次整理与新会话生效'),
+              h('span', { className: 'nm-muted' }, '写入 .narrative/style.json'),
             ),
           )
         : null,
 
-      h('div', { className: 'nm-footer-mark' }, '— • —  THE GARDEN OF FORKING PATHS  — • —'),
+      h('div', { className: 'nm-footer-mark' }, '— • —'),
     ),
   )
 }

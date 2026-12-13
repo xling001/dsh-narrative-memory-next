@@ -44,6 +44,9 @@ export interface ContrastExample {
 export interface NarrativeStyle {
   readonly version: number
   readonly userReferenceLabel: string
+  /** Optional light supplement to host chat presets (empty by default = zero interference). */
+  readonly personaSupplement?: string
+  /** Governs how the model writes memories during digestion, NOT chat roleplay. */
   readonly writingFloor: readonly string[]
   readonly contrastExamples: readonly ContrastExample[]
 }

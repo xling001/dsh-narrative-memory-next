@@ -118,6 +118,7 @@ export interface StylePayload {
   readonly style: {
     readonly version: number
     readonly userReferenceLabel: string
+    readonly personaSupplement?: string
     readonly writingFloor: readonly string[]
     readonly contrastExamples: readonly ContrastExampleItem[]
   }

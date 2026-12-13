@@ -20,7 +20,7 @@ import {
   DEFAULT_NARRATIVE_STYLE,
   detectSealedLeak,
   filterPortraitRecentWeather,
-  renderWritingFloor,
+  renderMemoryReadingFrame,
   stripHiddenComments,
 } from './voice.js'
 import { trackForPreset, visibleTracksForPreset } from './paths.js'
@@ -111,8 +111,8 @@ export function assembleStandingSnapshot(input: StandingAssemblyInput): Standing
   const budget = input.budgetTokens ?? DEFAULT_STANDING_BUDGET_TOKENS
   const blocks = new Map<StandingSectionId, string>()
 
-  // 1. Writing floor (never trimmed)
-  const floor = renderWritingFloor(style)
+  // 1. Memory-reading frame (never trimmed; yields chat voice to active host preset)
+  const floor = renderMemoryReadingFrame(style)
   assertClean('writingFloor', floor, input.sealedSnippets)
   blocks.set('writingFloor', floor)
 
@@ -389,7 +389,7 @@ export function buildMemoryNeighborhood(
     edges.push({
       relation: 'origin_session',
       targetId: target.originSessionId,
-      label: `出自会话 ${target.originSessionId}`,
+      label: target.originSessionId,
       excerpt: target.originTurnIds.length > 0 ? `轮次：${target.originTurnIds.join(', ')}` : '来源会话本',
     })
   }

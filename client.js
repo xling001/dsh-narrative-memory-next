@@ -253,12 +253,12 @@ window.__ModuleLoader__.load({
     /** 1-Hop Forking Path Botanical Relationship Drawer (`The Garden of Forking Paths`). */
     function ForkingPathGraph(props) {
         if (props.loading) {
-            return h('div', { className: 'nm-forkpath nm-muted' }, '正在沿花园小径查寻关联脉络…');
+            return h('div', { className: 'nm-forkpath nm-muted' }, '正在读取关联条目…');
         }
         if (props.edges.length === 0) {
-            return h('div', { className: 'nm-forkpath nm-muted' }, '此条暂为独立标本，尚未分岔出关联小径。');
+            return h('div', { className: 'nm-forkpath nm-muted' }, '暂无关联条目。');
         }
-        return h('div', { className: 'nm-forkpath' }, h('div', { className: 'nm-forkhead' }, '小径分叉 · 一跳脉络'), ...props.edges.map((edge, idx) => h('div', { key: `${edge.relation}-${edge.targetId}-${String(idx)}`, className: 'nm-forkrow' }, h('svg', {
+        return h('div', { className: 'nm-forkpath' }, h('div', { className: 'nm-forkhead' }, '关联脉络'), ...props.edges.map((edge, idx) => h('div', { key: `${edge.relation}-${edge.targetId}-${String(idx)}`, className: 'nm-forkrow' }, h('svg', {
             width: 24,
             height: 28,
             viewBox: '0 0 24 28',
@@ -480,9 +480,21 @@ window.__ModuleLoader__.load({
 
 
     function extractSessionIdFromProps(props) {
+        const scope = props['scope'];
         const params = props['params'];
-        const direct = props['sessionId'] ?? params?.['sessionId'] ?? props['id'];
-        return typeof direct === 'string' ? direct.trim() : '';
+        const tab = props['tab'];
+        const tabParams = tab?.['params'];
+        const tabMeta = tab?.['meta'];
+        const candidates = [
+            scope?.['sessionId'],
+            params?.['sessionId'],
+            tabParams?.['sessionId'],
+            tabMeta?.['sessionId'],
+            props['sessionId'],
+            props['id'],
+        ];
+        const found = candidates.find((v) => typeof v === 'string' && v.trim().length > 0);
+        return found !== undefined ? found.trim() : '';
     }
     function SessionFolioTab(props) {
         const hostId = extractSessionIdFromProps(props);
@@ -639,7 +651,7 @@ window.__ModuleLoader__.load({
         const renderMemoryTicket = (m) => h('div', { key: m.id }, h(CollectorTicket, {
             memory: m,
             neighborhood: hoodById[m.id] ?? null,
-            actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void loadHood(m.id) }, hoodById[m.id] ? '收起脉络' : '脉络'), h('button', {
+            actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void loadHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), h('button', {
                 type: 'button',
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 onClick: () => {
@@ -779,9 +791,9 @@ window.__ModuleLoader__.load({
         // 04 Us
         const [usDoc, setUsDoc] = useState(null);
         const [usDraft, setUsDraft] = useState('');
-        // 05 Garden Style Settings
+        // 05 Pen & Memory Style Settings
         const [styleState, setStyleState] = useState(null);
-        const [styleDraft, setStyleDraft] = useState({ userReferenceLabel: '她', writingFloorText: '', contrastExamples: [] });
+        const [styleDraft, setStyleDraft] = useState({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] });
         const loadWorkspaces = async () => {
             const res = await apiRequest('/workspaces');
             if (res.ok && res.value)
@@ -829,6 +841,7 @@ window.__ModuleLoader__.load({
                 setStyleState(res.value);
                 setStyleDraft({
                     userReferenceLabel: res.value.style.userReferenceLabel,
+                    personaSupplement: res.value.style.personaSupplement ?? '',
                     writingFloorText: res.value.style.writingFloor.join('\n'),
                     contrastExamples: res.value.style.contrastExamples.map((x) => ({ ...x })),
                 });
@@ -924,6 +937,9 @@ window.__ModuleLoader__.load({
                     style: {
                         version: styleState?.style.version ?? 4,
                         userReferenceLabel: styleDraft.userReferenceLabel.trim() || '她',
+                        ...(styleDraft.personaSupplement.trim().length > 0
+                            ? { personaSupplement: styleDraft.personaSupplement.trim() }
+                            : {}),
                         writingFloor: lines,
                         contrastExamples: styleDraft.contrastExamples,
                     },
@@ -931,11 +947,11 @@ window.__ModuleLoader__.load({
             });
             setBusy(false);
             if (res.ok) {
-                setNotice(backupAndResetCorrupted ? '已备份损坏原稿并写入新的花园笔法配置。' : '花园与笔法配置已写入 .narrative/style.json。');
+                setNotice(backupAndResetCorrupted ? '已备份损坏原稿并写入新的笔法配置。' : '笔法配置已写入 .narrative/style.json。');
                 await loadStyle();
             }
             else {
-                setNotice(res.message ?? '保存风格配置失败');
+                setNotice(res.message ?? '保存配置失败');
             }
         };
         const filteredVault = vaultMemories.filter((m) => {
@@ -951,7 +967,7 @@ window.__ModuleLoader__.load({
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
             onClick: () => setPane(id),
         }, h('span', { className: 'nm-navnum' }, num), label);
-        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'NARRATIVE & GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '叙事与花园记忆'), h(BotanicalFlourish, { label: '小径分叉的花园 · 巴别典藏馆', wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '典藏馆'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '花园')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
+        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'NARRATIVE ARCHIVE'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '叙事记忆'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
         pane === 'workspaces'
             ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
@@ -995,18 +1011,18 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 02 Babel Collector's Vault ─────────────────────────────────────────
         pane === 'vault'
-            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '巴别典藏馆 · 全库记忆'), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 张票根 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
+            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '全库记忆'), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
                 type: 'search',
                 className: 'nm-input',
                 style: { flex: '1 1 220px' },
-                placeholder: '按标题、正文、原话或工作区筛选典藏票根…',
+                placeholder: '按标题、正文、原话或工作区筛选…',
                 value: query,
                 onInput: (e) => setQuery(e.target.value),
             }), h('button', {
                 type: 'button',
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
-            }, viewMode === 'tickets' ? '切名录视图' : '切票根墙')), h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
+            }, viewMode === 'tickets' ? '切单列视图' : '切卡片墙')), h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
                 key: k,
                 type: 'button',
                 className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,
@@ -1025,7 +1041,7 @@ window.__ModuleLoader__.load({
                             setQuery(edge.label);
                         }
                     },
-                    actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起小径' : '分岔小径'), m.status === 'active'
+                    actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
                         ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
                         : null),
                 }))))
@@ -1057,21 +1073,28 @@ window.__ModuleLoader__.load({
                     void saveUsStanding(); },
             }), h('div', { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveUsStanding() }, '保存「我们」底盘')), h('div', { className: 'nm-muted' }, `近况（陪伴轨整理时由模型写入，硬上限 ${String(usDoc?.seasonMaxChars ?? 120)} 字，界面不绕过长度门）`), h('blockquote', { className: 'nm-quote' }, usDoc?.season || '（尚未在陪伴轨写下近况）'))
             : null, 
-        // ── 05 The Garden of Forking Paths (Global Narrative Style Settings) ───
+        // ── 05 Pen & Memory Style Settings ─────────────────────────────────────
         pane === 'garden'
-            ? h('section', { className: 'nm-frame' }, h(GardenVineArch), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '小径分叉的花园 · 笔法与标本设置'), h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '当前使用内置默认笔法')), styleState?.source === 'corrupted'
+            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'), h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法')), styleState?.source === 'corrupted'
                 ? h('div', { className: 'nm-alert-warn' }, h('strong', null, '检测到 .narrative/style.json 语法损坏，已锁定常规保存以保护你的原稿'), h('p', { style: { margin: '4px 0 8px' } }, `错误详情：${styleState.error ?? 'JSON 格式有误'}。请先在编辑器中修复，或点击下方按钮将损坏文件留存备份后再以当前表单重置。`), h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void saveGardenStyle(true) }, '备份损坏原稿并重置写入'))
-                : null, h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, h('span', { className: 'nm-muted' }, '称谓印章（用于气候与近况中的对方称呼）：'), h('input', {
+                : null, h('div', { className: 'nm-muted' }, '一、对主对话预设的轻量补充（可选，默认留空；聊天口吻始终以当前 DSH 预设为主，仅在需要跨预设补充统一默契时填写）：'), h('textarea', {
+                className: 'nm-textarea',
+                rows: 2,
+                style: { marginTop: '4px', marginBottom: '14px' },
+                placeholder: '留空则完全不干涉 DSH 预设的对话风格…',
+                value: styleDraft.personaSupplement,
+                onInput: (e) => setStyleDraft({ ...styleDraft, personaSupplement: e.target.value }),
+            }), h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, h('span', { className: 'nm-muted' }, '二、写记忆的笔法（一支笔 · 仅管整理写记忆，不规定聊天口吻）｜称谓：'), h('input', {
                 className: 'nm-input',
-                style: { width: '120px' },
+                style: { width: '110px' },
                 value: styleDraft.userReferenceLabel,
                 onInput: (e) => setStyleDraft({ ...styleDraft, userReferenceLabel: e.target.value }),
-            })), h('div', { className: 'nm-muted' }, '一支笔的写作底线（每行一条，开场首块永不裁切）：'), h('textarea', {
+            })), h('div', { className: 'nm-muted' }, '写记忆底线（每行一条，仅用于后台整理与写手记）：'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 5,
                 value: styleDraft.writingFloorText,
                 onInput: (e) => setStyleDraft({ ...styleDraft, writingFloorText: e.target.value }),
-            }), h('div', { className: 'nm-muted', style: { marginTop: '14px' } }, '气息与情绪标本对照卡（工作利落 · 坦诚翻案 · 情绪停顿留白）：'), h('div', { className: 'nm-spec-grid' }, ...styleDraft.contrastExamples.map((ex, idx) => h('div', { key: `ex-${String(idx)}`, className: 'nm-spec-card' }, h('div', { className: 'nm-stamp', style: { marginBottom: '6px', display: 'inline-block' } }, `0${String(idx + 1)} · ${ex.aspect}`), h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '宜 · 好写法'), h('textarea', {
+            }), h('div', { className: 'nm-muted', style: { marginTop: '14px' } }, '写记忆对照例（决定模型写手记时的气息、翻案方式与留白）：'), h('div', { className: 'nm-spec-grid' }, ...styleDraft.contrastExamples.map((ex, idx) => h('div', { key: `ex-${String(idx)}`, className: 'nm-spec-card' }, h('div', { className: 'nm-stamp', style: { marginBottom: '6px', display: 'inline-block' } }, `0${String(idx + 1)} · ${ex.aspect}`), h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '好写法'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 2,
                 value: ex.prefer,
@@ -1079,7 +1102,7 @@ window.__ModuleLoader__.load({
                     const next = styleDraft.contrastExamples.map((item, i) => i === idx ? { ...item, prefer: e.target.value } : item);
                     setStyleDraft({ ...styleDraft, contrastExamples: next });
                 },
-            }), h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '忌 · 避开'), h('textarea', {
+            }), h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '避开'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 2,
                 value: ex.avoid,
@@ -1092,8 +1115,8 @@ window.__ModuleLoader__.load({
                 className: 'nm-btn',
                 disabled: busy || styleState?.source === 'corrupted',
                 onClick: () => void saveGardenStyle(false),
-            }, '保存花园与笔法配置'), h('span', { className: 'nm-muted' }, '写入 .narrative/style.json，立即对下次整理与新会话生效')))
-            : null, h('div', { className: 'nm-footer-mark' }, '— • —  THE GARDEN OF FORKING PATHS  — • —')));
+            }, '保存笔法配置'), h('span', { className: 'nm-muted' }, '写入 .narrative/style.json')))
+            : null, h('div', { className: 'nm-footer-mark' }, '— • —')));
     }
     // ── entry.js ───────────────────────────────────────────
     /**
@@ -1122,8 +1145,17 @@ window.__ModuleLoader__.load({
             }
         }
         const native = activeClientCtx?.get?.('sidebarRight');
-        if (typeof native?.openTab === 'function') {
-            native.openTab({ id: TAB_ID, kind: TAB_KIND, params: { sessionId } });
+        try {
+            if (typeof native?.openTab === 'function') {
+                native.openTab(TAB_KIND, { params: sessionId ? { sessionId } : {} });
+                return;
+            }
+        }
+        catch {
+            // fall through
+        }
+        if (sessionId && typeof native?.openTabIn === 'function') {
+            native.openTabIn(sessionId, TAB_KIND, { params: { sessionId } });
         }
     }
     function TabTitle() {
@@ -1175,7 +1207,7 @@ window.__ModuleLoader__.load({
                             : undefined;
                     }), 'narrative-memory: better-sidebar tab');
                 }
-                ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '叙事与花园' }, GardenIcon));
+                ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '叙事记忆' }, GardenIcon));
                 ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, GardenArchivePage));
                 ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, SessionFolioTab));
                 ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: TAB_ID }, TabTitle));

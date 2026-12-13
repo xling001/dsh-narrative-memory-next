@@ -38,9 +38,22 @@ function openNarrativeTab(sessionId: string): void {
       // fall through to native sidebar
     }
   }
-  const native = activeClientCtx?.get?.('sidebarRight') as { openTab?: (spec: unknown) => void } | undefined
-  if (typeof native?.openTab === 'function') {
-    native.openTab({ id: TAB_ID, kind: TAB_KIND, params: { sessionId } })
+  const native = activeClientCtx?.get?.('sidebarRight') as
+    | {
+        openTab?: (kind: string, opts: { params: Record<string, string> }) => void
+        openTabIn?: (sid: string, kind: string, opts: { params: Record<string, string> }) => void
+      }
+    | undefined
+  try {
+    if (typeof native?.openTab === 'function') {
+      native.openTab(TAB_KIND, { params: sessionId ? { sessionId } : {} })
+      return
+    }
+  } catch {
+    // fall through
+  }
+  if (sessionId && typeof native?.openTabIn === 'function') {
+    native.openTabIn(sessionId, TAB_KIND, { params: { sessionId } })
   }
 }
 
@@ -111,7 +124,7 @@ export function createClientPlugin() {
 
       ctx.slots.inject('sidebar.panellist', () =>
         ctx.slots.register(
-          { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '叙事与花园' },
+          { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '叙事记忆' },
           GardenIcon as (props: Record<string, unknown>) => unknown,
         ),
       )

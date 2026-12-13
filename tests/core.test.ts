@@ -262,8 +262,17 @@ describe('Portable Core Engine (src/core/)', () => {
       },
     })
     expect(snap.omittedSections).toEqual([])
+    expect(snap.text).toContain('服从当前预设')
+    expect(snap.text).not.toContain('表达落回具体的动作')
     expect(snap.text).not.toContain('核对完成')
     expect(snap.text).toContain('session:facts')
+
+    // Optional personaSupplement enters snapshot ONLY when user fills it in
+    const withSupplement = assembleStandingSnapshot({
+      style: { ...DEFAULT_NARRATIVE_STYLE, personaSupplement: '称呼她宝宝，保持直率温和。' },
+      track: 'companion',
+    })
+    expect(withSupplement.text).toContain('称呼她宝宝，保持直率温和。')
   })
 
   it('Golden Case 04: irreversible seal leaves 0 bytes of sensitive text in foreground & throws on leak', async () => {

@@ -20,9 +20,21 @@ import type { VNode } from './react-env.js'
 import { BotanicalFlourish, CollectorTicket } from './theme.js'
 
 function extractSessionIdFromProps(props: Record<string, unknown>): string {
+  const scope = props['scope'] as Record<string, unknown> | undefined
   const params = props['params'] as Record<string, unknown> | undefined
-  const direct = props['sessionId'] ?? params?.['sessionId'] ?? props['id']
-  return typeof direct === 'string' ? direct.trim() : ''
+  const tab = props['tab'] as Record<string, unknown> | undefined
+  const tabParams = tab?.['params'] as Record<string, unknown> | undefined
+  const tabMeta = tab?.['meta'] as Record<string, unknown> | undefined
+  const candidates = [
+    scope?.['sessionId'],
+    params?.['sessionId'],
+    tabParams?.['sessionId'],
+    tabMeta?.['sessionId'],
+    props['sessionId'],
+    props['id'],
+  ]
+  const found = candidates.find((v): v is string => typeof v === 'string' && v.trim().length > 0)
+  return found !== undefined ? found.trim() : ''
 }
 
 export function SessionFolioTab(props: Record<string, unknown>): VNode {
@@ -200,7 +212,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
           h(
             'button',
             { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void loadHood(m.id) },
-            hoodById[m.id] ? '收起脉络' : '脉络',
+            hoodById[m.id] ? '收起关联' : '关联',
           ),
           h(
             'button',

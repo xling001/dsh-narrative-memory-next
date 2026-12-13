@@ -188,7 +188,9 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const { registrations, resetHooks } = await loadBuiltClient([sampleSession])
     const tab = registrations.find((r) => r.slot === 'sidebar.right.pane.tab')!
     resetHooks()
-    const text = textOf({ type: tab.component, props: { params: { sessionId: 'ns-20261213-8c35a4' } }, children: [] })
+    // Verify `props.scope.sessionId` (the exact prop shape passed by dsh-better-sidebar!)
+    const text = textOf({ type: tab.component, props: { scope: { sessionId: 'ns-20261213-8c35a4' } }, children: [] })
+    expect(text).not.toContain('未绑定会话')
     expect(text).toContain('页边交织')
     expect(text).toContain('浅色下的紫要深一点')
     expect(text).toContain('已调深至 #6A5594')
@@ -220,6 +222,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       corruptedStyle,
       {
         userReferenceLabel: '她',
+        personaSupplement: '',
         writingFloorText: '表达落回具体动作。',
         contrastExamples: corruptedStyle.style.contrastExamples,
       },
@@ -228,7 +231,8 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const main = registrations.find((r) => r.slot === 'main')!
     resetHooks()
     const text = textOf({ type: main.component, props: {}, children: [] })
-    expect(text).toContain('小径分叉的花园')
+    expect(text).toContain('记事笔法与预设补充')
+    expect(text).toContain('对主对话预设的轻量补充')
     expect(text).toContain('检测到 .narrative/style.json 语法损坏')
     expect(text).toContain('备份损坏原稿并重置写入')
     expect(text).toContain('情绪停顿')

@@ -153,9 +153,15 @@ function validateStylePayload(raw: unknown): NarrativeStyle {
     }
   }
 
+  const personaSupplement =
+    typeof rec['personaSupplement'] === 'string' && rec['personaSupplement'].trim().length > 0
+      ? rec['personaSupplement'].trim()
+      : undefined
+
   return {
     version: typeof rec['version'] === 'number' ? rec['version'] : DEFAULT_NARRATIVE_STYLE.version,
     userReferenceLabel: label,
+    ...(personaSupplement === undefined ? {} : { personaSupplement }),
     writingFloor,
     contrastExamples:
       contrastExamples.length > 0 ? contrastExamples : DEFAULT_NARRATIVE_STYLE.contrastExamples,
@@ -215,9 +221,29 @@ export async function writeNarrativeStyle(
 
 // ── Prompt Rendering Helpers ─────────────────────────────────────────────────
 
+/**
+ * Opening memory-reading frame for live chat `systemPrompt`:
+ * Explicitly yields voice & roleplay to the active host preset so memory-writing
+ * rules never clash with DSH presets; only appends user's optional `personaSupplement`
+ * when explicitly filled in.
+ */
+export function renderMemoryReadingFrame(style: NarrativeStyle = DEFAULT_NARRATIVE_STYLE): string {
+  const lines = [
+    '【记忆使用说明（服从当前预设）】',
+    '- 下方是你以第一人称笔法留下的历史处境与底色；回复用户时仍以当前会话预设的角色与口吻为主，把记忆当默契背景自然用上，不必刻意宣告“我记得”。',
+    '- 记忆是过去写下的记录，与当下对话或新证据冲突时一律以当下为准；拿不准就坦然说明。',
+  ]
+  const extra = style.personaSupplement?.trim() ?? ''
+  if (extra.length > 0) {
+    lines.push(`- 补充默契（用户自填）：${extra}`)
+  }
+  return lines.join('\n')
+}
+
+/** Kept as memory-writing guidance for background digestion (never overrides chat preset). */
 export function renderWritingFloor(style: NarrativeStyle = DEFAULT_NARRATIVE_STYLE): string {
   const lines = style.writingFloor.map((l) => l.trim()).filter((l) => l.length > 0)
-  return ['【写作底线契约】', ...lines.map((l) => `- ${l}`)].join('\n')
+  return ['【记事笔法底线（仅用于写记忆）】', ...lines.map((l) => `- ${l}`)].join('\n')
 }
 
 export function renderStyleGuidance(style: NarrativeStyle = DEFAULT_NARRATIVE_STYLE): string {
@@ -226,7 +252,7 @@ export function renderStyleGuidance(style: NarrativeStyle = DEFAULT_NARRATIVE_ST
     .slice(0, 4)
     .map((ex) => `- 【${ex.aspect}】好写法：「${ex.prefer}」｜避开：「${ex.avoid}」`)
   return [
-    '【这支笔的写法与质感】',
+    '【记事笔法与质感（仅用于整理和写记忆，不规定对话口吻）】',
     ...floorLines,
     ...(exampleLines.length > 0 ? ['参考对照：', ...exampleLines] : []),
   ].join('\n')
