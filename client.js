@@ -63,7 +63,7 @@ window.__ModuleLoader__.load({
 
     function splitNoteTarget(text) {
       const raw = String(text || '');
-      const m = /\s*\[指向\s+([^\]]+)\]\s*$/.exec(raw);
+      const m = /\s*[\[〔【]指向\s+([^\]〕】]+)[\]〕】]\s*$/.exec(raw);
       if (!m) return { body: raw, target: '' };
       return { body: raw.slice(0, m.index).trim(), target: m[1].trim() };
     }
@@ -1231,7 +1231,7 @@ window.__ModuleLoader__.load({
                   ? 'nm-tocitem nm-tocon'
                   : item.hasContent
                     ? 'nm-tocitem nm-tochas'
-                    : 'nm-tocitem',
+                    : 'nm-tocitem nm-tocempty',
               type: 'button',
               onClick: () => {
                 if (typeof props.onPick === 'function') props.onPick(item.anchor);
@@ -1241,7 +1241,6 @@ window.__ModuleLoader__.load({
                 }
               },
             },
-            item.hasContent ? h('span', { className: 'nm-tocdot', 'aria-hidden': true }) : null,
             item.label,
           ),
         ),
@@ -1465,7 +1464,7 @@ window.__ModuleLoader__.load({
       // Trailing hooks only (preserves smoke-test seed order 0..11):
       // two-step delete guard for notes, and active TOC indicator.
       const [confirmDel, setConfirmDel] = React.useState(-1);
-      const [activeSec, setActiveSec] = React.useState('nm-sec-notes');
+      const [activeSec, setActiveSec] = React.useState('');
 
       React.useEffect(() => {
         if (!hostId) {
@@ -2398,20 +2397,20 @@ window.__ModuleLoader__.load({
       .nm-sessiontitle{margin:2px 0 8px;font-size:13px;letter-spacing:.02em}
       .nm-storedtitle{font-size:10.5px;opacity:.62;margin:-4px 0 10px}
 
-      /* Sticky index strip with content dots */
-      .nm-toc{position:sticky;top:-18px;z-index:3;display:flex;flex-wrap:wrap;gap:4px 10px;
-        margin:0 0 12px;padding:9px 0 8px;
-        background:var(--nm-paper);
-        border-top:1px solid color-mix(in srgb,var(--nm-rule) 55%,transparent);
-        border-bottom:1px solid var(--nm-rule)}
-      .nm-tocitem{display:inline-flex;align-items:center;gap:4px;padding:1px 2px;border:none;
-        border-bottom:1.5px solid transparent;background:none;cursor:pointer;
-        color:var(--nm-ink2);font:400 10.5px/1.6 var(--nm-body);letter-spacing:.08em;
-        opacity:.72;transition:color .15s ease,opacity .15s ease,border-color .15s ease}
-      .nm-tocitem.nm-tochas{opacity:.95;color:var(--nm-ink)}
-      .nm-tocitem:hover{color:var(--nm-accent);opacity:1}
+      /* Whisper-quiet sticky index strip */
+      .nm-toc{position:sticky;top:-18px;z-index:3;display:flex;flex-wrap:wrap;align-items:center;
+        gap:2px 12px;margin:4px 0 14px;padding:7px 0 8px;
+        background:color-mix(in srgb,var(--nm-paper) 92%,transparent);
+        backdrop-filter:blur(6px);
+        border-bottom:1px dotted var(--nm-rule)}
+      .nm-tocitem{padding:1px 0 2px;border:none;border-bottom:1px solid transparent;
+        background:none;cursor:pointer;color:var(--nm-ink2);
+        font:400 10.5px/1.6 var(--nm-body);letter-spacing:.1em;
+        transition:color .15s ease,opacity .15s ease,border-color .15s ease}
+      .nm-tocitem.nm-tochas{color:var(--nm-ink);opacity:.78}
+      .nm-tocitem.nm-tocempty{color:var(--nm-ink2);opacity:.38}
+      .nm-tocitem:hover{color:var(--nm-hover);opacity:1}
       .nm-tocitem.nm-tocon{color:var(--nm-accent);border-bottom-color:var(--nm-accent);opacity:1}
-      .nm-tocdot{width:4px;height:4px;border-radius:999px;background:var(--nm-accent);display:inline-block}
       .nm-tocitem:focus-visible{outline:2px solid color-mix(in srgb,#A79BC7 55%,transparent);
         outline-offset:2px;border-radius:3px}
 
@@ -2445,19 +2444,20 @@ window.__ModuleLoader__.load({
       .nm-headerbtn:hover{color:var(--dsw-alias-label-primary)}
 
       /* Collector letter-slip (Working Record / Inbox) */
-      .nm-ticket{position:relative;margin-bottom:12px;padding:12px 14px 10px;max-width:62ch;
+      .nm-ticket{position:relative;width:100%;margin-bottom:12px;padding:12px 14px 10px;
         background:var(--nm-ticket);border:1px solid var(--nm-rule);border-radius:8px;
         box-shadow:inset 3px 0 0 var(--nm-accent),inset 0 0 0 2px color-mix(in srgb,var(--nm-paper) 75%,transparent)}
-      .nm-tickethead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
-      .nm-tickettag{padding:1px 7px;border-radius:4px;border:1px solid color-mix(in srgb,var(--nm-accent) 45%,transparent);
+      .nm-tickethead{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+      .nm-tickettag{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+        padding:1px 8px;border-radius:4px;border:1px solid color-mix(in srgb,var(--nm-accent) 42%,transparent);
         background:var(--nm-accent-soft);color:var(--nm-accent);
-        font:400 9.5px/1.5 var(--nm-mono);letter-spacing:.03em}
-      .nm-note{margin:0;max-width:62ch;font:400 13.5px/1.85 var(--nm-body);color:var(--nm-ink)}
+        font:400 9.5px/1.55 var(--nm-mono);letter-spacing:.03em}
+      .nm-note{margin:0;font:400 13.5px/1.85 var(--nm-body);color:var(--nm-ink)}
       .nm-usseason .nm-note{padding:12px 16px;border-radius:7px;background:var(--nm-ticket);
         border:1px solid var(--nm-rule);border-left:3px solid var(--nm-accent)}
       .nm-replybox{margin-top:10px;padding:8px 0 2px 12px;border-top:1px dotted var(--nm-rule);
         border-left:1.5px solid color-mix(in srgb,var(--nm-accent) 40%,transparent)}
-      .nm-reply{margin:0 0 4px;color:var(--nm-ink2);font:400 12px/1.8 var(--nm-body);max-width:62ch}
+      .nm-reply{margin:0 0 4px;color:var(--nm-ink2);font:400 12px/1.8 var(--nm-body)}
       .nm-reply:last-child{margin-bottom:0}
       .nm-ticketfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;
         margin-top:9px;padding-top:7px;border-top:1px dotted color-mix(in srgb,var(--nm-rule) 65%,transparent)}
@@ -2468,11 +2468,11 @@ window.__ModuleLoader__.load({
       /* Editors, buttons & feedback banners */
       .nm-noteedit{display:flex;flex-direction:column;gap:8px}
       .nm-inlinepanel{padding:10px 12px;border-radius:8px;background:var(--nm-ticket);border:1px solid var(--nm-rule)}
-      .nm-textarea{width:100%;max-width:62ch;box-sizing:border-box;resize:vertical;
+      .nm-textarea{width:100%;box-sizing:border-box;resize:vertical;
         background:var(--nm-ticket);color:var(--nm-ink);border:1px solid var(--nm-rule);border-radius:7px;
         padding:9px 12px;font:400 13.5px/1.85 var(--nm-body);transition:border-color .15s ease,box-shadow .15s ease}
       .nm-textarea:focus{outline:none;border-color:var(--nm-accent);box-shadow:0 0 0 3px var(--nm-accent-soft)}
-      .nm-noteempty{display:block;width:100%;max-width:62ch;text-align:center;cursor:pointer;
+      .nm-noteempty{display:block;width:100%;text-align:center;cursor:pointer;
         padding:10px 12px;border:1px dashed var(--nm-rule-strong);border-radius:8px;background:transparent;
         color:var(--nm-ink2);font:400 12.5px/1.6 var(--nm-serif);letter-spacing:.1em;
         transition:border-color .15s ease,color .15s ease,background .15s ease}
@@ -2487,7 +2487,7 @@ window.__ModuleLoader__.load({
       .nm-btn.nm-ghost:hover{border-color:var(--nm-accent);color:var(--nm-hover)}
       .nm-btn-sm{padding:2px 10px;font-size:11px}
       .nm-kbdhint{margin-left:auto;color:var(--nm-ink2);opacity:.62;font:400 10px/1.5 var(--nm-mono);letter-spacing:.02em}
-      .nm-saved{margin:10px 0 2px;padding:6px 11px;max-width:62ch;border-radius:6px;
+      .nm-saved{margin:10px 0 2px;padding:6px 11px;border-radius:6px;
         border:1px solid color-mix(in srgb,var(--nm-accent) 42%,transparent);
         background:var(--nm-accent-soft);color:var(--nm-ink);
         font:400 11.5px/1.65 var(--nm-body);letter-spacing:.04em}
