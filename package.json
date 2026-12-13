@@ -7,8 +7,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "meta": {
-    "title": "叙事记忆 v2",
-    "description": "跨会话叙事记忆插件（会话为骨 × 项目气候 × 全局视界，内置语言学宪法、原话硬校验与 KV 稳定快照）。"
+    "title": "叙事与花园记忆",
+    "description": "轻量可移植的跨会话叙事记忆插件：特隆语法人格 × 页边交织慢回信 × 零模型 BM25 与一跳翻案召回 × 小径分叉的花园与巴别典藏馆。"
   },
   "exports": {
     ".": {
@@ -47,8 +47,9 @@
     "dsh": ">=0.2.1-rc.3 <0.3.0-0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build:client": "node scripts/build-client.mjs",
+    "build": "tsc -p tsconfig.build.json && npm run build:client",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "lint": "node scripts/lint-guard.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
