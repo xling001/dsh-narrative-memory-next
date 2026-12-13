@@ -185,7 +185,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     return h(
       'div',
       { className: 'nm-tab' },
-      h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场记忆')),
+      h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')),
       h('div', { className: 'nm-notice' }, state.msg || '这场对话尚无会话本记录。'),
       h('button', { type: 'button', className: 'nm-btn nm-btn-ghost', onClick: () => void refresh() }, '重新读取'),
     )

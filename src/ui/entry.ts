@@ -58,7 +58,7 @@ function openNarrativeTab(sessionId: string): void {
 }
 
 function TabTitle(): VNode {
-  return h('span', null, '本场记忆')
+  return h('span', null, '本场叙事')
 }
 
 function HeaderAction(props: Record<string, unknown>): VNode | null {
@@ -70,10 +70,10 @@ function HeaderAction(props: Record<string, unknown>): VNode | null {
     {
       type: 'button',
       className: 'nm-btn nm-btn-ghost nm-btn-sm',
-      title: '打开本场记忆',
+      title: '打开本场叙事',
       onClick: () => onClick?.(),
     },
-    '本场记忆',
+    '本场叙事',
   )
 }
 
@@ -97,7 +97,7 @@ export function createClientPlugin() {
             ctx.inject?.(['sidebarRightTabs'], (injected) => {
               const tabs = injected.get('sidebarRightTabs') as { register?: (s: unknown) => unknown } | undefined
               return typeof tabs?.register === 'function'
-                ? tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场记忆' })
+                ? tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场叙事' })
                 : undefined
             }),
           'narrative-memory: session tab type',
@@ -109,8 +109,8 @@ export function createClientPlugin() {
               return typeof peer?.registerTab === 'function'
                 ? peer.registerTab({
                     id: BETTER_TAB_TYPE,
-                    title: () => '本场记忆',
-                    description: () => '这一场的此刻页、第一现场与页边交织',
+                    title: () => '本场叙事',
+                    description: () => '这一场的此刻在场、第一现场与页边交织',
                     icon: (size: number) => GardenIcon({ size }),
                     order: 60,
                     single: true,
@@ -124,7 +124,7 @@ export function createClientPlugin() {
 
       ctx.slots.inject('sidebar.panellist', () =>
         ctx.slots.register(
-          { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '叙事记忆' },
+          { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '花园记忆' },
           GardenIcon as (props: Record<string, unknown>) => unknown,
         ),
       )

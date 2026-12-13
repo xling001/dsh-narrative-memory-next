@@ -639,7 +639,7 @@ window.__ModuleLoader__.load({
             return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-muted' }, '正在展开本场会话本…'));
         }
         if (state.phase === 'err' || state.data === null) {
-            return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场记忆')), h('div', { className: 'nm-notice' }, state.msg || '这场对话尚无会话本记录。'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost', onClick: () => void refresh() }, '重新读取'));
+            return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')), h('div', { className: 'nm-notice' }, state.msg || '这场对话尚无会话本记录。'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost', onClick: () => void refresh() }, '重新读取'));
         }
         const d = state.data;
         const openCount = d.notes.filter((n) => n.replies.length === 0).length;
@@ -967,7 +967,7 @@ window.__ModuleLoader__.load({
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
             onClick: () => setPane(id),
         }, h('span', { className: 'nm-navnum' }, num), label);
-        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'NARRATIVE ARCHIVE'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '叙事记忆'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
+        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'GARDEN MEMORY'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '花园记忆'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
         pane === 'workspaces'
             ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
@@ -1159,7 +1159,7 @@ window.__ModuleLoader__.load({
         }
     }
     function TabTitle() {
-        return h('span', null, '本场记忆');
+        return h('span', null, '本场叙事');
     }
     function HeaderAction(props) {
         const hasBetter = Boolean(activeClientCtx?.get?.('betterSidebar'));
@@ -1169,9 +1169,9 @@ window.__ModuleLoader__.load({
         return h('button', {
             type: 'button',
             className: 'nm-btn nm-btn-ghost nm-btn-sm',
-            title: '打开本场记忆',
+            title: '打开本场叙事',
             onClick: () => onClick?.(),
-        }, '本场记忆');
+        }, '本场叙事');
     }
     function createClientPlugin() {
         return {
@@ -1189,7 +1189,7 @@ window.__ModuleLoader__.load({
                     ctx.effect(() => ctx.inject?.(['sidebarRightTabs'], (injected) => {
                         const tabs = injected.get('sidebarRightTabs');
                         return typeof tabs?.register === 'function'
-                            ? tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场记忆' })
+                            ? tabs.register({ id: TAB_ID, kind: TAB_KIND, title: () => '本场叙事' })
                             : undefined;
                     }), 'narrative-memory: session tab type');
                     ctx.effect(() => ctx.inject?.(['betterSidebar'], (injected) => {
@@ -1197,8 +1197,8 @@ window.__ModuleLoader__.load({
                         return typeof peer?.registerTab === 'function'
                             ? peer.registerTab({
                                 id: BETTER_TAB_TYPE,
-                                title: () => '本场记忆',
-                                description: () => '这一场的此刻页、第一现场与页边交织',
+                                title: () => '本场叙事',
+                                description: () => '这一场的此刻在场、第一现场与页边交织',
                                 icon: (size) => GardenIcon({ size }),
                                 order: 60,
                                 single: true,
@@ -1207,7 +1207,7 @@ window.__ModuleLoader__.load({
                             : undefined;
                     }), 'narrative-memory: better-sidebar tab');
                 }
-                ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '叙事记忆' }, GardenIcon));
+                ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => '花园记忆' }, GardenIcon));
                 ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, GardenArchivePage));
                 ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, SessionFolioTab));
                 ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: TAB_ID }, TabTitle));

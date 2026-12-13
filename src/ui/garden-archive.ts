@@ -274,8 +274,8 @@ export function GardenArchivePage(): VNode {
       h(
         'header',
         { className: 'nm-masthead' },
-        h('div', { className: 'nm-mast-meta' }, h('span', null, 'NARRATIVE ARCHIVE'), h('span', null, formatCnDate())),
-        h('h1', { className: 'nm-mast-title' }, '叙事记忆'),
+        h('div', { className: 'nm-mast-meta' }, h('span', null, 'GARDEN MEMORY'), h('span', null, formatCnDate())),
+        h('h1', { className: 'nm-mast-title' }, '花园记忆'),
         h(BotanicalFlourish, { wide: true }),
       ),
       h(
