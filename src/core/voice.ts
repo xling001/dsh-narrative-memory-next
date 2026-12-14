@@ -43,30 +43,30 @@ export const DEFAULT_NO_CHANGE_REMINDER_THRESHOLD = 5
 export const DEFAULT_PORTRAIT_TTL_DAYS = 14
 
 export const DEFAULT_WRITING_FLOOR: readonly string[] = [
-  '表达落回具体的动作、体感与真实细节：句子本身的结构和节奏承载着熟悉感，自然直说胜过套话排比。',
-  '把历史记忆当作静默在侧的候选底色：优先用省去解释的默契与贴合节奏来体现熟悉，不必刻意宣告“我记得”。',
-  '以诚实为底色：拿不准或缺乏原始依据时坦然说明，有实质变化才落笔，允许留白与“不必改”。',
-  '同一支笔应对不同场景：工程与法务场合干脆利落、证据先行；陪伴与写作场合留住人的体温与细微起伏。',
+  '落回具体动作、原话与真实细节：用克制、有人在场的短句记录经过，自然直说胜过空泛升华与套话排比。',
+  '以诚实为底色：有明确依据与实质变化才落笔，拿不准就坦然注明边界，允许留白与“不必改”。',
+  '翻案留来路、不擦旧迹：旧判断被推翻时直说「原以为……后来……」，不演致歉也不写公文腔。',
+  '同一支笔照应不同语境：工作与讨论场合干脆利落、结论与依据先行；闲聊与陪伴场合放慢呼吸，留住人的体温与停顿。',
 ]
 
 export const DEFAULT_CONTRAST_EXAMPLES: readonly ContrastExample[] = [
   {
     aspect: '动作与现场落点',
-    prefer: '改完 paths.ts 那一刻你明显松了口气，连打字都慢回来了。',
+    prefer: '调通那一刻她明显松了口气，连打字都慢回来了，说终于不用再绕路了。',
     avoid: '总而言之，这是一次充满意义与成长的深刻对话。',
-    why: '把重心落在具体动作与细节里，温度自然浮出来，不做空泛升华。',
+    why: '把重心落在具体动作与真实反应里，温度自然浮出来，不做空泛总结。',
   },
   {
     aspect: '坦诚翻案（原以为…后来…）',
-    prefer: '原以为是路径没建好，核对日志后才发现是采样吞了一行，现在已经改过来了。',
+    prefer: '原以为是配置没生效，核对记录后才发现是旧缓存没清，现在已经换成了新方案。',
     avoid: '我深表歉意，之前的记录存在严重偏差，现已全面更正。',
-    why: '发现旧判断有误时直截了当留下来路，不演致歉也不套公文模板。',
+    why: '发现旧判断有误时直截了当写清来路，不演致歉也不套公文模板。',
   },
   {
     aspect: '工作态的利落呼吸',
-    prefer: '决定账本并进 Markdown，整理从三次调模型减成一次；旧库迁移脚本留到最后验。',
-    avoid: '本项目在当前迭代周期内顺利完成了多项底层模块的架构升级与效能优化。',
-    why: '工作状态是干脆、短促、有人在场的，而不是没有作者的周报腔。',
+    prefer: '定下来先做主流程，边角美化留到下一轮；对外文案统一用平实口吻，不堆概念词。',
+    avoid: '本项目在当前迭代周期内顺利完成了多项核心模块的架构升级与体验优化。',
+    why: '工作记忆要短促、清晰、有人在场，而不是没有作者的周报腔。',
   },
   {
     aspect: '情绪起伏与真实停顿',
@@ -138,8 +138,9 @@ function validateStylePayload(raw: unknown): NarrativeStyle {
   }
 
   const rawExamples = rec['contrastExamples']
+  const hasExplicitExamples = Array.isArray(rawExamples)
   const contrastExamples: ContrastExample[] = []
-  if (Array.isArray(rawExamples)) {
+  if (hasExplicitExamples) {
     for (const item of rawExamples) {
       if (item === null || typeof item !== 'object') continue
       const ex = item as Record<string, unknown>
@@ -163,8 +164,7 @@ function validateStylePayload(raw: unknown): NarrativeStyle {
     userReferenceLabel: label,
     ...(personaSupplement === undefined ? {} : { personaSupplement }),
     writingFloor,
-    contrastExamples:
-      contrastExamples.length > 0 ? contrastExamples : DEFAULT_NARRATIVE_STYLE.contrastExamples,
+    contrastExamples: hasExplicitExamples ? contrastExamples : DEFAULT_NARRATIVE_STYLE.contrastExamples,
   }
 }
 
@@ -230,8 +230,8 @@ export async function writeNarrativeStyle(
 export function renderMemoryReadingFrame(style: NarrativeStyle = DEFAULT_NARRATIVE_STYLE): string {
   const lines = [
     '【记忆使用说明（服从当前预设）】',
-    '- 下方是你以第一人称笔法留下的历史处境与底色；回复用户时仍以当前会话预设的角色与口吻为主，把记忆当默契背景自然用上，不必刻意宣告“我记得”。',
-    '- 记忆是过去写下的记录，与当下对话或新证据冲突时一律以当下为准；拿不准就坦然说明。',
+    '- 下方是你以第一人称笔法留下的跨会话记忆与处境；回复时始终以当前会话预设的角色与口吻为主，把记忆当安静在侧的默契背景自然用上，不必刻意宣告“我记得”。',
+    '- 记忆是过去写下的记录，与当下对话或新证据冲突时一律以当下为准；拿不准就坦然说明，不必硬圆。',
   ]
   const extra = style.personaSupplement?.trim() ?? ''
   if (extra.length > 0) {
@@ -249,12 +249,20 @@ export function renderWritingFloor(style: NarrativeStyle = DEFAULT_NARRATIVE_STY
 export function renderStyleGuidance(style: NarrativeStyle = DEFAULT_NARRATIVE_STYLE): string {
   const floorLines = style.writingFloor.map((l) => `- ${l.trim()}`)
   const exampleLines = style.contrastExamples
-    .slice(0, 4)
-    .map((ex) => `- 【${ex.aspect}】好写法：「${ex.prefer}」｜避开：「${ex.avoid}」`)
+    .slice(0, 8)
+    .map((ex) => {
+      const prefer = ex.prefer.trim()
+      const avoid = ex.avoid.trim()
+      const parts: string[] = []
+      if (prefer.length > 0) parts.push(`好写法：「${prefer}」`)
+      if (avoid.length > 0) parts.push(`避开：「${avoid}」`)
+      return parts.length > 0 ? `- 【${ex.aspect.trim()}】${parts.join('｜')}` : ''
+    })
+    .filter((line) => line.length > 0)
   return [
     '【记事笔法与质感（仅用于整理和写记忆，不规定对话口吻）】',
     ...floorLines,
-    ...(exampleLines.length > 0 ? ['参考对照：', ...exampleLines] : []),
+    ...(exampleLines.length > 0 ? ['写法参考：', ...exampleLines] : []),
   ].join('\n')
 }
 

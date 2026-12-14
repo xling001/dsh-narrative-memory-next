@@ -19,6 +19,7 @@ import {
   LENGTH_LIMITS,
   lintCandidate,
   NarrativeEngine,
+  renderStyleGuidance,
   SealedLeakError,
   type LlmClient,
 } from '../src/core/index.js'
@@ -686,5 +687,27 @@ describe('Portable Core Engine (src/core/)', () => {
       callerTrack: 'companion',
     })
     expect(listRes.text).toContain(compSess.meta.id)
+  })
+
+  it('supports customizable contrastExamples with optional/blank avoid and explicit empty list', async () => {
+    const saved = await engine.writeStyle({
+      ...DEFAULT_NARRATIVE_STYLE,
+      contrastExamples: [
+        { aspect: '只写好写法', prefer: '留住具体动作和停顿。', avoid: '', why: '' },
+        { aspect: '只写避开', prefer: '', avoid: '禁止周报腔。', why: '' },
+      ],
+    })
+    expect(saved.contrastExamples).toHaveLength(2)
+    expect(saved.contrastExamples[0]?.avoid).toBe('')
+
+    const guidance = renderStyleGuidance(saved)
+    expect(guidance).toContain('【只写好写法】好写法：「留住具体动作和停顿。」')
+    expect(guidance).not.toContain('避开：「」')
+    expect(guidance).toContain('【只写避开】避开：「禁止周报腔。」')
+
+    // Explicit empty array stays empty instead of silently resetting to built-in examples
+    const cleared = await engine.writeStyle({ ...DEFAULT_NARRATIVE_STYLE, contrastExamples: [] })
+    expect(cleared.contrastExamples).toHaveLength(0)
+    expect(renderStyleGuidance(cleared)).not.toContain('写法参考：')
   })
 })

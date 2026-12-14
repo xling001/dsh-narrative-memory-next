@@ -768,7 +768,53 @@ export function GardenArchivePage(): VNode {
               value: styleDraft.writingFloorText,
               onInput: (e: Event) => setStyleDraft({ ...styleDraft, writingFloorText: (e.target as HTMLTextAreaElement).value }),
             }),
-            h('div', { className: 'nm-muted', style: { marginTop: '14px' } }, '写记忆对照例（决定模型写手记时的气息、翻案方式与留白）：'),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '14px', justifyContent: 'space-between' } },
+              h('span', { className: 'nm-muted' }, '写法参考（可自定义增删；「好写法」与「避开」可只填一边，不想写直接留空）：'),
+              h(
+                'div',
+                { className: 'nm-row' },
+                styleDraft.contrastExamples.length < 8
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        onClick: () =>
+                          setStyleDraft({
+                            ...styleDraft,
+                            contrastExamples: [
+                              ...styleDraft.contrastExamples,
+                              {
+                                aspect: `自定义参考 ${String(styleDraft.contrastExamples.length + 1)}`,
+                                prefer: '',
+                                avoid: '',
+                                why: '',
+                              },
+                            ],
+                          }),
+                      },
+                      '+ 新增写法参考',
+                    )
+                  : null,
+                styleState?.defaults
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        onClick: () =>
+                          setStyleDraft({
+                            ...styleDraft,
+                            contrastExamples: styleState.defaults!.contrastExamples.map((e) => ({ ...e })),
+                          }),
+                      },
+                      '恢复默认例',
+                    )
+                  : null,
+              ),
+            ),
             h(
               'div',
               { className: 'nm-spec-grid' },
@@ -776,11 +822,41 @@ export function GardenArchivePage(): VNode {
                 h(
                   'div',
                   { key: `ex-${String(idx)}`, className: 'nm-spec-card' },
-                  h('div', { className: 'nm-stamp', style: { marginBottom: '6px', display: 'inline-block' } }, `0${String(idx + 1)} · ${ex.aspect}`),
-                  h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '好写法'),
+                  h(
+                    'div',
+                    { className: 'nm-row', style: { marginBottom: '6px' } },
+                    h('span', { className: 'nm-stamp' }, String(idx + 1).padStart(2, '0')),
+                    h('input', {
+                      className: 'nm-input',
+                      style: { flex: '1', padding: '3px 7px', fontSize: '12px' },
+                      placeholder: '这条参考的标题（如：留白与停顿）…',
+                      value: ex.aspect,
+                      onInput: (e: Event) => {
+                        const next = styleDraft.contrastExamples.map((item, i) =>
+                          i === idx ? { ...item, aspect: (e.target as HTMLInputElement).value } : item,
+                        )
+                        setStyleDraft({ ...styleDraft, contrastExamples: next })
+                      },
+                    }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        onClick: () =>
+                          setStyleDraft({
+                            ...styleDraft,
+                            contrastExamples: styleDraft.contrastExamples.filter((_, i) => i !== idx),
+                          }),
+                      },
+                      '删掉',
+                    ),
+                  ),
+                  h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '好写法（可选，与“避开”至少填一项）'),
                   h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
+                    placeholder: '写一句你喜欢的记事样子…',
                     value: ex.prefer,
                     onInput: (e: Event) => {
                       const next = styleDraft.contrastExamples.map((item, i) =>
@@ -789,10 +865,11 @@ export function GardenArchivePage(): VNode {
                       setStyleDraft({ ...styleDraft, contrastExamples: next })
                     },
                   }),
-                  h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '避开'),
+                  h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '避开（可选，可留空）'),
                   h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
+                    placeholder: '不想写可以直接留空…',
                     value: ex.avoid,
                     onInput: (e: Event) => {
                       const next = styleDraft.contrastExamples.map((item, i) =>

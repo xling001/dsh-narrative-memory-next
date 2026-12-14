@@ -122,6 +122,10 @@ export interface StylePayload {
     readonly writingFloor: readonly string[]
     readonly contrastExamples: readonly ContrastExampleItem[]
   }
+  readonly defaults?: {
+    readonly writingFloor: readonly string[]
+    readonly contrastExamples: readonly ContrastExampleItem[]
+  }
 }
 
 export interface ApiResult<T> {

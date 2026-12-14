@@ -246,7 +246,8 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('对主对话预设的轻量补充')
     expect(text).toContain('检测到 .narrative/style.json 语法损坏')
     expect(text).toContain('备份损坏原稿并重置写入')
-    expect(text).toContain('情绪停顿')
+    expect(text).toContain('+ 新增写法参考')
+    expect(text).toContain('避开（可选，可留空）')
   })
 
   it('renders vault collapsible catalogue list collapsed by default and expanded on selection', async () => {

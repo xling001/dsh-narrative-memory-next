@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { relative } from 'node:path'
 import {
   CorruptedStyleFileError,
+  DEFAULT_NARRATIVE_STYLE,
   LENGTH_LIMITS,
   MAX_PINNED_ITEMS,
   parseSessionId,
@@ -398,6 +399,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         const resStyle = await engine.readStyle()
         return ok(res, {
           ...resStyle,
+          defaults: DEFAULT_NARRATIVE_STYLE,
           limits: LENGTH_LIMITS,
         })
       }
