@@ -230,19 +230,29 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         const slug = (url.searchParams.get('slug') ?? '').trim()
         if (slug.length === 0) return fail(res, 400, 'invalid_input', '缺少工作区 slug')
         const sessions = await engine.folioStore.listSessions({ workspace: slug })
+        const hydrated = await Promise.all(
+          sessions.map(async (m) => {
+            let title = m.title
+            if (m.status !== 'sealed' && deps.getLiveHostTitle !== undefined) {
+              const live = await deps.getLiveHostTitle(m.id).catch(() => null)
+              if (live !== null && live.trim().length > 0) title = live
+            }
+            return {
+              id: m.id,
+              shortId: m.shortId,
+              title,
+              track: m.track,
+              preset: m.preset,
+              status: m.status,
+              turnCount: m.turnCount,
+              sceneCount: m.sceneCount,
+              updatedAt: m.updatedAt,
+            }
+          }),
+        )
         return ok(res, {
           workspace: slug,
-          sessions: sessions.map((m) => ({
-            id: m.id,
-            shortId: m.shortId,
-            title: m.title,
-            track: m.track,
-            preset: m.preset,
-            status: m.status,
-            turnCount: m.turnCount,
-            sceneCount: m.sceneCount,
-            updatedAt: m.updatedAt,
-          })),
+          sessions: hydrated,
         })
       }
 

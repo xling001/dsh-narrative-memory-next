@@ -376,4 +376,42 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(turns[0]?.turn).toBe(73)
     expect(llmCalls).toBe(0)
   })
+
+  it('auto-backfills placeholder "新会话" title from first user message and syncs late DSH sessionTitle', async () => {
+    let liveTitle: string | null = null
+    let httpHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null
+    const services: Record<string, unknown> = {
+      sessionTitle: {
+        get: () => liveTitle,
+      },
+      webServer: {
+        register(spec: { handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> }) {
+          httpHandler = spec.handler
+        },
+      },
+    }
+    const ctx: CordisLike = {
+      get: (k) => services[k],
+      on: () => undefined,
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+
+    const rt = apply(ctx, { vaultPath: tmpDir })
+    // 1. Session starts before any message or DSH title -> starts as '新会话'
+    const nsId = await rt.ensureMappedSession({ id: 'session-late-title', cwd: 'E:/work/dshproject' })
+    expect((await rt.engine.folioStore.readFolio(nsId))?.meta.title).toBe('新会话')
+
+    // 2. First real turn arrives before DSH generates a title -> auto-backfills from first user message
+    await rt.ensureMappedSession({ id: 'session-late-title' }, '帮我看一下 DRC 重构方案应该怎么切分')
+    expect((await rt.engine.folioStore.readFolio(nsId))?.meta.title).toBe('帮我看一下 DRC 重构方案应该怎么…')
+
+    // 3. Later DSH generates a real title -> opening /workspace-sessions or /session-page syncs & persists it
+    liveTitle = 'DRC 重构咨询'
+    const wsRes = await invokeRoute(httpHandler!, 'GET', '/workspace-sessions?slug=dshproject')
+    expect(wsRes.status).toBe(200)
+    const wsSessions = (wsRes.json()['value'] as { sessions: { id: string; title: string }[] }).sessions
+    expect(wsSessions.find((s) => s.id === nsId)?.title).toBe('DRC 重构咨询')
+    expect((await rt.engine.folioStore.readFolio(nsId))?.meta.title).toBe('DRC 重构咨询')
+  })
 })

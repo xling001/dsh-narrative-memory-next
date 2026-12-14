@@ -127,6 +127,49 @@ function extractPlainText(data: unknown): string {
   return parts.join('\n').trim()
 }
 
+const PLACEHOLDER_TITLES = new Set(['', '新会话', 'new session', 'untitled', '未命名', '未命名会话'])
+
+function isPlaceholderTitle(title: string | undefined): boolean {
+  if (title === undefined) return true
+  return PLACEHOLDER_TITLES.has(title.trim().toLowerCase())
+}
+
+function deriveTitleFromText(text: string): string | null {
+  const clean = stripHarnessRuntimeBlocks(text).replace(/\s+/g, ' ').trim()
+  if (clean.length === 0) return null
+  return clean.length > 18 ? `${clean.slice(0, 18)}…` : clean
+}
+
+async function probeHostTitle(ctx: Pick<CordisLike, 'get'>, hostSessionOrId: unknown): Promise<string | undefined> {
+  const unwrapped = unwrapHostSession(hostSessionOrId)
+  const direct = readStr(unwrapped, 'title') ?? readStr(hostSessionOrId, 'title')
+  if (direct !== undefined && !isPlaceholderTitle(direct)) return direct
+
+  try {
+    const st = ctx.get('sessionTitle') as
+      | { get?: (s: unknown) => unknown; getTitle?: (s: unknown) => unknown; titleForSession?: (s: unknown) => unknown }
+      | undefined
+    const fn = st?.get ?? st?.getTitle ?? st?.titleForSession
+    if (typeof fn === 'function') {
+      const hostId = extractHostSessionId(hostSessionOrId)
+      const argsToTry: unknown[] = [unwrapped]
+      if (hostId !== null && hostId !== unwrapped) argsToTry.push(hostId)
+      for (const arg of argsToTry) {
+        try {
+          const r = await Promise.resolve(fn.call(st, arg))
+          const t = typeof r === 'string' ? r.trim() : readStr(r, 'title')
+          if (t !== undefined && !isPlaceholderTitle(t)) return t
+        } catch {
+          // try next arg shape
+        }
+      }
+    }
+  } catch {
+    // optional
+  }
+  return undefined
+}
+
 async function probeHostMetadata(
   ctx: Pick<CordisLike, 'get'>,
   hostSession: unknown,
@@ -153,18 +196,7 @@ async function probeHostMetadata(
   } catch {
     // optional
   }
-  try {
-    const st = ctx.get('sessionTitle') as
-      | { get?: (s: unknown) => unknown; getTitle?: (s: unknown) => unknown; titleForSession?: (s: unknown) => unknown }
-      | undefined
-    const fn = st?.get ?? st?.getTitle ?? st?.titleForSession
-    if (typeof fn === 'function') {
-      const r = await Promise.resolve(fn.call(st, hostSession))
-      title = typeof r === 'string' ? r.trim() : readStr(r, 'title')
-    }
-  } catch {
-    // optional
-  }
+  title = await probeHostTitle(ctx, hostSession)
 
   return {
     ...(cwd ? { cwd } : {}),
@@ -248,6 +280,50 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     }
   }
 
+  const lookupHostIdForNs = (nsId: string): string | null => {
+    for (const [k, v] of hostToNs.entries()) {
+      if (v === nsId) return k
+    }
+    return null
+  }
+
+  const syncSessionTitle = async (
+    nsId: string,
+    hostSessionOrId?: unknown,
+    fallbackUserText?: string,
+  ): Promise<string | null> => {
+    const folio = await engine.folioStore.readFolio(nsId)
+    if (folio === null || folio.meta.status === 'sealed') return null
+
+    const probeArg = hostSessionOrId ?? lookupHostIdForNs(nsId)
+    const liveTitle = probeArg !== null && probeArg !== undefined ? await probeHostTitle(ctx, probeArg) : undefined
+    if (liveTitle !== undefined && liveTitle !== folio.meta.title) {
+      await engine.folioStore.updateMeta(nsId, { title: liveTitle })
+      return liveTitle
+    }
+
+    if (isPlaceholderTitle(folio.meta.title)) {
+      let fallback = fallbackUserText !== undefined ? deriveTitleFromText(fallbackUserText) : null
+      if (fallback === null) {
+        const turns = await engine.folioStore.listTurns(nsId)
+        const firstReal = turns.find((t) => !t.sealed && !t.synthetic && t.userText.trim().length > 0)
+        if (firstReal !== undefined) fallback = deriveTitleFromText(firstReal.userText)
+      }
+      if (fallback === null && folio.page.now.trim().length > 0) {
+        fallback = deriveTitleFromText(folio.page.now)
+      }
+      if (fallback === null && folio.scenes.length > 0) {
+        fallback = deriveTitleFromText(folio.scenes[0]!.title)
+      }
+      if (fallback !== null && !isPlaceholderTitle(fallback)) {
+        await engine.folioStore.updateMeta(nsId, { title: fallback })
+        return fallback
+      }
+    }
+
+    return folio.meta.title
+  }
+
   const ensureMappedSession = async (hostSessionOrId: unknown, firstUserText?: string): Promise<string> => {
     await loadHostMap()
     const hostId = extractHostSessionId(hostSessionOrId)
@@ -255,6 +331,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const existing = lookupNsId(hostId)
     if (existing !== null && (await engine.folioStore.hasSession(existing))) {
       if (!snapshotTextByNs.has(existing)) void warmSnapshot(existing)
+      await syncSessionTitle(existing, hostSessionOrId, firstUserText).catch(() => undefined)
       return existing
     }
 
@@ -265,11 +342,8 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const rawPreset = meta.rawPreset ?? readStr(unwrapped, 'preset') ?? readStr(unwrapped, 'agentPreset')
     const preset: ScenePreset = resolveScenePreset(rawPreset, workspace, config)
 
-    const cleanFirst = firstUserText ? stripHarnessRuntimeBlocks(firstUserText).replace(/\s+/g, ' ').trim() : ''
-    const title =
-      meta.title ??
-      readStr(unwrapped, 'title') ??
-      (cleanFirst.length > 0 ? (cleanFirst.length > 16 ? `${cleanFirst.slice(0, 16)}…` : cleanFirst) : '新会话')
+    const fallbackTitle = firstUserText !== undefined ? deriveTitleFromText(firstUserText) : null
+    const title = meta.title ?? fallbackTitle ?? '新会话'
 
     const folio = await engine.folioStore.createSession({
       title,
@@ -432,6 +506,12 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const handler = createNarrativeHttpHandler({
       engine,
       resolveSessionId: (id) => lookupNsId(id),
+      getLiveHostTitle: async (hostOrNsId) => {
+        await loadHostMap()
+        const nsId = lookupNsId(hostOrNsId)
+        if (nsId === null) return null
+        return syncSessionTitle(nsId, parseSessionId(hostOrNsId) !== null ? undefined : hostOrNsId)
+      },
       onAfterSeal: (nsId) => {
         snapshotTextByNs.delete(nsId)
       },
