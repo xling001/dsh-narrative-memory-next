@@ -27,7 +27,17 @@ import {
   type WorkspaceSummary,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket, SpecimenCrest } from './theme.js'
+import {
+  BotanicalFlourish,
+  CollectorTicket,
+  FrameCorners,
+  OpenBookFolio,
+  PageBotanicalWatermark,
+  SessionBookCard,
+  SpecimenCrest,
+  type BookChapterKey,
+  type BotanicalSpecies,
+} from './theme.js'
 
 type PaneId = 'workspaces' | 'vault' | 'horizon' | 'us' | 'garden'
 type NoticeState = { area: 'global' | 'climate' | 'vault' | 'horizon' | 'us' | 'style'; text: string } | null
@@ -80,6 +90,9 @@ export function GardenArchivePage(): VNode {
   // 02 Vault superseded visibility & two-step delete confirmation (appended at tail to keep hook indices stable)
   const [showSuperseded, setShowSuperseded] = useState(false)
   const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
+  // 01 Bookshelf cover wall & opened reading book chapter
+  const [shelfView, setShelfView] = useState<'books' | 'list'>('books')
+  const [bookChapter, setBookChapter] = useState<BookChapterKey>('now')
 
   const loadWorkspaces = async (): Promise<void> => {
     const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
@@ -98,8 +111,25 @@ export function GardenArchivePage(): VNode {
 
   const openHistoricalSession = async (nsId: string): Promise<void> => {
     const res = await apiRequest<SessionPagePayload>(`/session-page?hostId=${encodeURIComponent(nsId)}`)
-    if (res.ok && res.value) setPreviewSession(res.value)
-    else setNotice({ area: 'global', text: res.message ?? '无法读取历史会话本' })
+    if (res.ok && res.value) {
+      const p = res.value
+      const defaultCh: BookChapterKey =
+        p.page.now || p.page.open || p.page.facts
+          ? 'now'
+          : p.memories.length > 0
+            ? 'memories'
+            : p.decisions.length > 0
+              ? 'decisions'
+              : p.notes.length > 0
+                ? 'notes'
+                : p.scenes.length > 0
+                  ? 'scenes'
+                  : 'now'
+      setBookChapter(defaultCh)
+      setPreviewSession(p)
+    } else {
+      setNotice({ area: 'global', text: res.message ?? '无法读取历史会话本' })
+    }
   }
 
   const loadVault = async (): Promise<void> => {
@@ -337,9 +367,21 @@ export function GardenArchivePage(): VNode {
       label,
     )
 
+  const pageSpecies: BotanicalSpecies =
+    pane === 'workspaces'
+      ? 'iris'
+      : pane === 'vault'
+        ? 'wisteria'
+        : pane === 'horizon'
+          ? 'fern'
+          : pane === 'us'
+            ? 'lily'
+            : 'poppy'
+
   return h(
     'div',
     { className: 'nm-page' },
+    h(PageBotanicalWatermark, { species: pageSpecies }),
     h(
       'div',
       { className: 'nm-shell' },
@@ -371,6 +413,7 @@ export function GardenArchivePage(): VNode {
             h(
               'section',
               { className: 'nm-frame' },
+              h(FrameCorners, null),
               h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')),
               workspaces.length === 0
                 ? h('div', { className: 'nm-muted' }, '尚无已记录的工作区。开启一场对话后将自动浮现。')
@@ -405,6 +448,7 @@ export function GardenArchivePage(): VNode {
                   h(
                     'section',
                     { className: 'nm-frame' },
+                    h(FrameCorners, null),
                     h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, '人写唯一入口 · 建议 ≤250 字')),
                     h('div', { className: 'nm-muted' }, '这里的坑'),
                     h('textarea', {
@@ -438,44 +482,69 @@ export function GardenArchivePage(): VNode {
                   h(
                     'section',
                     { className: 'nm-frame' },
-                    h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 历史会话名录`), h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 场`)),
-                    wsSessions.length === 0
-                      ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
-                      : h(
-                          'div',
-                          null,
-                          ...wsSessions.map((s, idx) =>
-                            h(
+                    h(FrameCorners, null),
+                    h(
+                      'div',
+                      { className: 'nm-sec-head' },
+                      h('span', { className: 'nm-sec-title' }, `${selectedWs} · 藏书书架`),
+                      h(
+                        'div',
+                        { className: 'nm-row' },
+                        h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 册会话`),
+                        wsSessions.length > 0
+                          ? h(
                               'button',
                               {
-                                key: s.id,
                                 type: 'button',
-                                className: `nm-catalog-row ${previewSession?.id === s.id ? 'nm-on' : ''}`,
-                                onClick: () => void openHistoricalSession(s.id),
+                                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                                onClick: () => setShelfView(shelfView === 'books' ? 'list' : 'books'),
                               },
-                              h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')),
-                              h('span', null, s.title),
-                              h('span', { className: 'nm-leader' }),
-                              h('span', { className: 'nm-row-meta' }, `${s.shortId} · ${String(s.turnCount)} 轮 · ${trackLabel(s.track)}`),
+                              shelfView === 'books' ? '切名录清单' : '切书架封面',
+                            )
+                          : null,
+                      ),
+                    ),
+                    wsSessions.length === 0
+                      ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
+                      : shelfView === 'books'
+                        ? h(
+                            'div',
+                            { className: 'nm-book-shelf' },
+                            ...wsSessions.map((s) =>
+                              h(SessionBookCard, {
+                                key: s.id,
+                                session: s,
+                                active: previewSession?.id === s.id,
+                                onOpen: () => void openHistoricalSession(s.id),
+                              }),
+                            ),
+                          )
+                        : h(
+                            'div',
+                            null,
+                            ...wsSessions.map((s, idx) =>
+                              h(
+                                'button',
+                                {
+                                  key: s.id,
+                                  type: 'button',
+                                  className: `nm-catalog-row ${previewSession?.id === s.id ? 'nm-on' : ''}`,
+                                  onClick: () => void openHistoricalSession(s.id),
+                                },
+                                h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')),
+                                h('span', null, s.title),
+                                h('span', { className: 'nm-leader' }),
+                                h('span', { className: 'nm-row-meta' }, `${s.shortId} · ${String(s.turnCount)} 轮 · ${trackLabel(s.track)}`),
+                              ),
                             ),
                           ),
-                        ),
                     previewSession
-                      ? h(
-                          'div',
-                          { className: 'nm-note-card', style: { marginTop: '12px' } },
-                          h(
-                            'div',
-                            { className: 'nm-row' },
-                            h('strong', null, `会话本预览 · ${previewSession.title}`),
-                            h('span', { className: 'nm-spacer' }),
-                            h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setPreviewSession(null) }, '合上'),
-                          ),
-                          h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, previewSession.page.now || '（此刻在场为空）'),
-                          previewSession.notes.length > 0
-                            ? h('div', { className: 'nm-reply-box' }, `页边批注 ${String(previewSession.notes.length)} 条：${previewSession.notes[0]?.text ?? ''}`)
-                            : null,
-                        )
+                      ? h(OpenBookFolio, {
+                          session: previewSession,
+                          chapter: bookChapter,
+                          onSelectChapter: setBookChapter,
+                          onClose: () => setPreviewSession(null),
+                        })
                       : null,
                   ),
                 )
@@ -488,6 +557,7 @@ export function GardenArchivePage(): VNode {
         ? h(
             'section',
             { className: 'nm-frame' },
+            h(FrameCorners, null),
             h(
               'div',
               { className: 'nm-sec-head' },
@@ -627,6 +697,7 @@ export function GardenArchivePage(): VNode {
         ? h(
             'section',
             { className: 'nm-frame' },
+            h(FrameCorners, null),
             h(
               'div',
               { className: 'nm-sec-head' },
@@ -697,6 +768,7 @@ export function GardenArchivePage(): VNode {
         ? h(
             'section',
             { className: 'nm-frame' },
+            h(FrameCorners, null),
             h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '我们 · Us.md'), h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况')),
             h('div', { className: 'nm-muted' }, '关系底盘（只有你能写，模型没有通向这里的写路径）'),
             h('textarea', {
@@ -722,6 +794,7 @@ export function GardenArchivePage(): VNode {
         ? h(
             'section',
             { className: 'nm-frame' },
+            h(FrameCorners, null),
             h(
               'div',
               { className: 'nm-sec-head' },

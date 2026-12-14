@@ -371,4 +371,69 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(shownText).toContain('彻底删除')
     expect(shownText).toContain('隐藏已作废 (1)')
   })
+
+  it('renders «One Session, One Book» hardcover shelf and opened reading book with categorized TOC', async () => {
+    const wsList = [
+      {
+        slug: 'dshproject',
+        sessionCount: 1,
+        lastActiveAt: '2026-12-14T15:00:00.000Z',
+        pitfalls: '',
+        rhythm: '',
+        tone: '',
+        userReferenceLabel: '她',
+        climateUpdatedAt: '',
+        climatePath: 'Workspaces/dshproject.md',
+      },
+    ]
+    const wsSessions = [
+      {
+        id: 'ns-20261214-aca0a7',
+        shortId: 'aca0a7',
+        title: 'DRC 重构咨询',
+        track: 'work',
+        preset: 'engineering',
+        status: 'promoted',
+        turnCount: 5,
+        sceneCount: 1,
+        updatedAt: '2026-12-14T15:15:00.000Z',
+      },
+    ]
+    const previewBook = {
+      id: 'ns-20261214-aca0a7',
+      shortId: 'aca0a7',
+      title: 'DRC 重构咨询',
+      vaultTitle: 'DRC 重构咨询',
+      workspace: 'dshproject',
+      track: 'work',
+      preset: 'engineering',
+      status: 'promoted',
+      turnCount: 5,
+      updatedAt: '2026-12-14T15:15:00.000Z',
+      page: { now: '已实测仓库，结论为渐进绞杀而非重写。', facts: '', open: '' },
+      scenes: [],
+      notes: [],
+      decisions: [],
+      memories: [],
+      climate: null,
+    }
+    const seed: unknown[] = [
+      'workspaces', null, false, wsList, 'dshproject', { pitfalls: '', rhythm: '', tone: '' }, wsSessions, previewBook,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now',
+    ]
+    const { registrations, styleText, resetHooks } = await loadBuiltClient(seed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('藏书书架')
+    expect(text).toContain('DRC 重构咨询')
+    expect(text).toContain('合上此书')
+    expect(text).toContain('已实测仓库，结论为渐进绞杀而非重写')
+    expect(styleText).toContain('.nm-book-shelf')
+    expect(styleText).toContain('.nm-watermark')
+    expect(styleText).toContain('.nm-ticket-lace')
+  })
 })

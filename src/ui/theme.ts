@@ -1,12 +1,13 @@
 /**
- * Classical Editorial, Botanical Line-Art SVGs & Babel Collector's Ticket
- * Design System (`src/ui/theme.ts`).
+ * Classical Editorial, Gilded Botanical Line-Art & «Library of Babel»
+ * Ornate Collector's Ticket + Session Book Cover Design System (`src/ui/theme.ts`).
  *
  * Visual anchors:
  *  - 19th-century European literary supplement (`HEIMA ILLUSTRÉ`) double-hairline masthead
- *  - Botanical specimen fine linework (`FLORA`) — monochrome 0.9px vector strokes
- *  - Scalloped-corner collector's ticket stub (`Yau & Kael Cinema` / Library of Babel)
- *  - Forking-vine 1-hop neighborhood graph (`The Garden of Forking Paths`)
+ *  - Large asymmetrical engraved botanical background watermarks (`FLORA`) — unique per page
+ *  - Ornate scalloped-corner collector's ticket stub (`Yau & Kael Cinema` / Library of Babel)
+ *  - «One Session, One Book» gilded hardcover covers opening into tabbed reading folios
+ *  - Forking-vine 1-hop botanical relationship drawer
  */
 
 import './react-env.js'
@@ -19,8 +20,20 @@ import {
   trackLabel,
   type NeighborhoodEdge,
   type PanelMemory,
+  type SessionPagePayload,
+  type WorkspaceSessionItem,
 } from './api.js'
+import {
+  BookCoverEngraving,
+  FrameCorners,
+  PageBotanicalWatermark,
+  pickBookEdition,
+  TicketLaceRule,
+  type BotanicalSpecies,
+} from './artwork.js'
 import type { Child, VNode } from './react-env.js'
+
+export { FrameCorners, PageBotanicalWatermark, type BotanicalSpecies }
 
 /** Single-encoded `#` (%23g) fractal paper grain — NEVER double-encode (%2523). */
 export const PAPER_GRAIN_SVG =
@@ -53,108 +66,86 @@ export function GardenIcon(props: { size?: number }): VNode {
   )
 }
 
-/** Symmetrical botanical iris/olive flourish flanking mastheads and section dividers. */
+/** Symmetrical gilded botanical scrollwork flanking mastheads and section dividers. */
 export function BotanicalFlourish(props: { label?: string; wide?: boolean }): VNode {
-  const w = props.wide ? 110 : 68
+  const w = props.wide ? 136 : 74
   const sprig = (flip: boolean): VNode =>
     h(
       'svg',
       {
         width: w,
-        height: 16,
-        viewBox: '0 0 88 16',
+        height: 20,
+        viewBox: '0 0 112 20',
         fill: 'none',
         stroke: 'currentColor',
-        strokeWidth: 0.85,
+        strokeWidth: 0.9,
         strokeLinecap: 'round',
         className: 'nm-flourish-svg',
         style: flip ? { transform: 'scaleX(-1)' } : undefined,
         'aria-hidden': 'true',
       },
-      h('path', { d: 'M2 8 C20 8, 34 8, 84 8' }),
-      h('path', { d: 'M24 8 C30 3, 38 3, 44 7' }),
-      h('path', { d: 'M34 8 C40 13, 48 13, 54 9' }),
-      h('path', { d: 'M56 8 C61 4, 68 4, 73 7.5' }),
-      h('circle', { cx: 81, cy: 8, r: 1.3, fill: 'currentColor', stroke: 'none' }),
+      h('path', { d: 'M2 10 C22 10, 44 10, 106 10' }),
+      h('path', { d: 'M18 10 C26 3, 38 3, 46 8.5' }),
+      h('path', { d: 'M32 10 C40 17, 52 17, 60 11.5' }),
+      h('path', { d: 'M56 10 C64 4, 76 4, 83 9' }),
+      h('path', { d: 'M72 10 C78 15, 88 15, 94 11', opacity: 0.7 }),
+      h('path', { d: 'M94 10 C98 7, 102 7, 105 10 C102 13, 98 13, 94 10' }),
+      h('circle', { cx: 108, cy: 10, r: 1.4, fill: 'currentColor', stroke: 'none' }),
+      h('circle', { cx: 46, cy: 5, r: 0.9, fill: 'currentColor', stroke: 'none', opacity: 0.7 }),
     )
   return h(
     'div',
     { className: 'nm-flourish' },
     sprig(false),
-    props.label ? h('span', { className: 'nm-flourish-label' }, props.label) : h('span', { className: 'nm-flourish-dot' }, '✦'),
+    props.label
+      ? h('span', { className: 'nm-flourish-label' }, props.label)
+      : h('span', { className: 'nm-flourish-dot' }, '❖'),
     sprig(true),
   )
 }
 
-/** Forking vine botanical arch header for «The Garden of Forking Paths» settings page. */
-export function GardenVineArch(): VNode {
-  return h(
-    'svg',
-    {
-      className: 'nm-garden-arch',
-      viewBox: '0 0 420 56',
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 0.9,
-      strokeLinecap: 'round',
-      'aria-hidden': 'true',
-    },
-    h('path', { d: 'M14 50 C14 22, 64 10, 210 10 C356 10, 406 22, 406 50' }),
-    h('path', { d: 'M32 50 C48 28, 92 20, 210 18 C328 20, 372 28, 388 50', opacity: 0.45 }),
-    h('path', { d: 'M122 14 C132 5, 146 6, 152 12' }),
-    h('path', { d: 'M298 14 C288 5, 274 6, 268 12' }),
-    h('path', { d: 'M172 11 C182 3, 194 4, 200 10' }),
-    h('path', { d: 'M248 11 C238 3, 226 4, 220 10' }),
-    h('circle', { cx: 210, cy: 10, r: 2.6 }),
-    h('circle', { cx: 210, cy: 10, r: 0.9, fill: 'currentColor', stroke: 'none' }),
-    h('path', { d: 'M203 18 L210 14 L217 18', opacity: 0.6 }),
-  )
-}
-
-/** Classical 1px monochrome line-art emblem per memory kind. */
+/** Classical fine-line engraved emblem per memory kind. */
 export function SpecimenCrest(props: { kind: string }): VNode {
   const k = props.kind
   let paths: Child[]
   if (k === 'decision') {
-    // Ornate key: settled choice & reversal
     paths = [
-      h('circle', { cx: 7, cy: 10, r: 3.3 }),
-      h('path', { d: 'M10.3 10h7.2M15 10v2.6M17.2 10v2' }),
+      h('circle', { cx: 6.8, cy: 10, r: 3.4 }),
+      h('circle', { cx: 6.8, cy: 10, r: 1.1, fill: 'currentColor', stroke: 'none' }),
+      h('path', { d: 'M10.2 10h7.4M14.8 10v2.8M17.2 10v2.1' }),
     ]
   } else if (k === 'verbatim') {
-    // Celestial astrolabe star-lens: grounded living moment
     paths = [
-      h('circle', { cx: 10, cy: 10, r: 5.2, opacity: 0.55 }),
-      h('path', { d: 'M10 3v14M3 10h14' }),
-      h('circle', { cx: 10, cy: 10, r: 1.5, fill: 'currentColor', stroke: 'none' }),
+      h('circle', { cx: 10, cy: 10, r: 5.5, opacity: 0.55 }),
+      h('path', { d: 'M10 2.6v14.8M2.6 10h14.8' }),
+      h('path', { d: 'M6.2 6.2l7.6 7.6M13.8 6.2l-7.6 7.6', opacity: 0.4 }),
+      h('circle', { cx: 10, cy: 10, r: 1.6, fill: 'currentColor', stroke: 'none' }),
     ]
   } else if (k === 'habit') {
-    // Lunar phase ring: recurring pattern across sessions
     paths = [
-      h('circle', { cx: 10, cy: 10, r: 6, opacity: 0.45 }),
-      h('path', { d: 'M11.6 5.4a4.8 4.8 0 1 0 0 9.2 3.7 3.7 0 1 1 0-9.2z' }),
+      h('circle', { cx: 10, cy: 10, r: 6.2, opacity: 0.45 }),
+      h('path', { d: 'M11.6 5.2a4.9 4.9 0 1 0 0 9.6 3.7 3.7 0 1 1 0-9.6z' }),
+      h('circle', { cx: 14.8, cy: 6.4, r: 0.9, fill: 'currentColor', stroke: 'none' }),
     ]
   } else if (k === 'motif') {
-    // Intertwined twin botanical vines: woven thread
     paths = [
-      h('path', { d: 'M4 15 C7 11, 13 9, 16 5' }),
-      h('path', { d: 'M4 5 C8 8, 12 12, 16 15', opacity: 0.6 }),
-      h('circle', { cx: 10, cy: 10, r: 1.4 }),
+      h('path', { d: 'M3.5 15.5 C7 11, 13 9, 16.5 4.5' }),
+      h('path', { d: 'M3.5 4.5 C8 8, 12 12, 16.5 15.5', opacity: 0.65 }),
+      h('circle', { cx: 10, cy: 10, r: 1.7 }),
     ]
   } else {
-    // Delicate fern frond: note
     paths = [
-      h('path', { d: 'M5 15 C7 10, 11 7, 15 4' }),
-      h('path', { d: 'M7.5 11.5 L5.5 9.5M10 9.2 L8 7.2M12.3 7.2 L10.5 5.4' }),
-      h('path', { d: 'M8.5 11.5 L11 12.2M10.8 9.2 L13.2 9.8' }),
+      h('path', { d: 'M4.5 15.5 C7 10, 11 7, 15.5 3.8' }),
+      h('path', { d: 'M7.2 11.8 L5.1 9.6M9.8 9.4 L7.8 7.2M12.2 7.2 L10.4 5.2' }),
+      h('path', { d: 'M8.4 11.6 L11.2 12.4M10.8 9.2 L13.4 9.9' }),
     ]
   }
 
   return h(
     'svg',
     {
-      width: 18,
-      height: 18,
+      width: 19,
+      height: 19,
       viewBox: '0 0 20 20',
       fill: 'none',
       stroke: 'currentColor',
@@ -168,7 +159,7 @@ export function SpecimenCrest(props: { kind: string }): VNode {
   )
 }
 
-/** 1-Hop Forking Path Botanical Relationship Drawer (`The Garden of Forking Paths`). */
+/** 1-Hop Forking Path Botanical Relationship Drawer. */
 export function ForkingPathGraph(props: {
   edges: readonly NeighborhoodEdge[]
   loading?: boolean
@@ -183,7 +174,7 @@ export function ForkingPathGraph(props: {
   return h(
     'div',
     { className: 'nm-forkpath' },
-    h('div', { className: 'nm-forkhead' }, '关联脉络'),
+    h('div', { className: 'nm-forkhead' }, '✦ 关联脉络'),
     ...props.edges.map((edge, idx) =>
       h(
         'div',
@@ -191,18 +182,19 @@ export function ForkingPathGraph(props: {
         h(
           'svg',
           {
-            width: 24,
-            height: 28,
-            viewBox: '0 0 24 28',
+            width: 26,
+            height: 30,
+            viewBox: '0 0 26 30',
             fill: 'none',
             stroke: 'currentColor',
             strokeWidth: 0.95,
             className: 'nm-forkvine',
             'aria-hidden': 'true',
           },
-          h('path', { d: 'M6 0 L6 14 C6 20, 12 20, 20 20' }),
-          h('circle', { cx: 20, cy: 20, r: 2.2, fill: 'currentColor', stroke: 'none' }),
-          h('path', { d: 'M6 10 C10 8, 12 6, 13 4', opacity: 0.55 }),
+          h('path', { d: 'M6 0 L6 15 C6 21, 13 21, 21 21' }),
+          h('circle', { cx: 21, cy: 21, r: 2.3, fill: 'currentColor', stroke: 'none' }),
+          h('path', { d: 'M6 10 C10 8, 13 6, 14 3.5', opacity: 0.65 }),
+          h('path', { d: 'M6 16 C3 14, 2 12, 2.5 9.5', opacity: 0.45 }),
         ),
         h(
           'button',
@@ -224,7 +216,7 @@ export function ForkingPathGraph(props: {
   )
 }
 
-/** Library of Babel Scalloped-Corner Collector's Ticket Card. */
+/** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card. */
 export function CollectorTicket(props: {
   memory: PanelMemory
   actions?: Child
@@ -239,14 +231,17 @@ export function CollectorTicket(props: {
 
   return h(
     'article',
-    { className: `nm-collector-ticket ${m.status === 'superseded' ? 'nm-ticket-void' : ''}` },
+    {
+      className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
+    },
     h(
       'div',
       { className: 'nm-ticket-inner' },
+      h(TicketLaceRule, null),
       h(
         'header',
         { className: 'nm-ticket-head' },
-        h(SpecimenCrest, { kind: m.kind }),
+        h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })),
         h('span', { className: 'nm-ticket-title' }, m.title),
         h('span', { className: 'nm-stamp' }, kindLabel(m.kind)),
         m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null,
@@ -288,27 +283,210 @@ export function CollectorTicket(props: {
   )
 }
 
+/** «One Session, One Book» Hardcover Collector's Book Cover Card. */
+export function SessionBookCard(props: {
+  session: WorkspaceSessionItem
+  active?: boolean
+  onOpen: () => void
+}): VNode {
+  const s = props.session
+  const ed = pickBookEdition(s.id)
+  const dateLabel = s.updatedAt ? s.updatedAt.slice(5, 10).replace('-', '.') : ''
+  return h(
+    'button',
+    {
+      type: 'button',
+      className: `nm-book-card nm-ed-${ed.key} ${props.active ? 'nm-book-open' : ''} ${s.status === 'sealed' ? 'nm-book-sealed' : ''}`,
+      onClick: props.onOpen,
+    },
+    h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }),
+    h(
+      'div',
+      { className: 'nm-book-face' },
+      h(
+        'div',
+        { className: 'nm-book-top' },
+        h('span', { className: 'nm-book-numeral' }, `VOL. ${ed.numeral}`),
+        h('span', { className: 'nm-book-track' }, trackLabel(s.track)),
+      ),
+      h(
+        'div',
+        { className: 'nm-book-window' },
+        h(BookCoverEngraving, { edition: ed.key }),
+      ),
+      h('div', { className: 'nm-book-title' }, s.title),
+      h(
+        'div',
+        { className: 'nm-book-foot' },
+        h('span', null, `${String(s.turnCount)} 轮`),
+        h('span', null, `${dateLabel || s.shortId}`),
+      ),
+    ),
+  )
+}
+
+export type BookChapterKey = 'now' | 'notes' | 'decisions' | 'scenes' | 'memories'
+
+/** Opened Hardcover Session Book with table of contents & categorized chapter browsing. */
+export function OpenBookFolio(props: {
+  session: SessionPagePayload
+  chapter: BookChapterKey
+  onSelectChapter: (chapter: BookChapterKey) => void
+  onClose: () => void
+}): VNode {
+  const s = props.session
+  const ed = pickBookEdition(s.id)
+  const ch = props.chapter
+  const chapters: Array<{ key: BookChapterKey; label: string; count?: number; empty: boolean }> = [
+    { key: 'now', label: '此刻在场', empty: !s.page.now && !s.page.open && !s.page.facts },
+    { key: 'notes', label: '页边批注', count: s.notes.length, empty: s.notes.length === 0 },
+    { key: 'decisions', label: '决定账本', count: s.decisions.length, empty: s.decisions.length === 0 },
+    { key: 'scenes', label: '第一现场', count: s.scenes.length, empty: s.scenes.length === 0 },
+    { key: 'memories', label: '本场手记', count: s.memories.length, empty: s.memories.length === 0 },
+  ]
+
+  let chapterBody: VNode
+  if (ch === 'now') {
+    chapterBody = h(
+      'div',
+      null,
+      h('p', { className: 'nm-ticket-body' }, s.page.now || '（这场对话的此刻在场尚未起笔。）'),
+      s.page.open
+        ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场未完'), h('p', { className: 'nm-ticket-body' }, s.page.open))
+        : null,
+      s.page.facts
+        ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场更正'), h('p', { className: 'nm-ticket-body' }, s.page.facts))
+        : null,
+    )
+  } else if (ch === 'notes') {
+    chapterBody =
+      s.notes.length === 0
+        ? h('div', { className: 'nm-muted' }, '这场尚无页边批注。')
+        : h(
+            'div',
+            null,
+            ...s.notes.map((n) =>
+              h(
+                'div',
+                { key: `bn-${String(n.index)}`, className: 'nm-note-card' },
+                n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null,
+                h('p', { className: 'nm-note-text' }, n.text),
+                n.replies.length > 0
+                  ? h(
+                      'div',
+                      { className: 'nm-reply-box' },
+                      ...n.replies.map((r, ri) =>
+                        h('div', { key: `br-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r),
+                      ),
+                    )
+                  : null,
+              ),
+            ),
+          )
+  } else if (ch === 'decisions') {
+    chapterBody =
+      s.decisions.length === 0
+        ? h('div', { className: 'nm-muted' }, '这场尚无沉淀的决定。')
+        : h('div', null, ...s.decisions.map((m) => h(CollectorTicket, { key: m.id, memory: m })))
+  } else if (ch === 'scenes') {
+    chapterBody =
+      s.scenes.length === 0
+        ? h('div', { className: 'nm-muted' }, '这场尚无抓取的第一现场。')
+        : h(
+            'div',
+            null,
+            ...s.scenes.map((sc) =>
+              h(
+                'div',
+                { key: sc.id, className: 'nm-note-card' },
+                h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, `第 ${String(sc.turn)} 轮`), h('strong', null, sc.title)),
+                h('p', { className: 'nm-ticket-body', style: { marginTop: '4px' } }, sc.body),
+                sc.quote ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), sc.quote) : null,
+              ),
+            ),
+          )
+  } else {
+    chapterBody =
+      s.memories.length === 0
+        ? h('div', { className: 'nm-muted' }, '这场尚无提炼的跨会话手记。')
+        : h('div', null, ...s.memories.map((m) => h(CollectorTicket, { key: m.id, memory: m })))
+  }
+
+  return h(
+    'article',
+    { className: `nm-open-book nm-ed-${ed.key}` },
+    h(FrameCorners, null),
+    h(
+      'header',
+      { className: 'nm-open-book-head' },
+      h('div', { className: 'nm-open-book-emblem' }, h(BookCoverEngraving, { edition: ed.key })),
+      h(
+        'div',
+        { style: { flex: '1', minWidth: '0' } },
+        h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`),
+        h('h3', { className: 'nm-open-book-title' }, s.title),
+      ),
+      h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书'),
+    ),
+    h(
+      'nav',
+      { className: 'nm-book-toc', 'aria-label': '书内目录' },
+      ...chapters.map((item) =>
+        h(
+          'button',
+          {
+            key: item.key,
+            type: 'button',
+            className: `nm-book-chbtn ${ch === item.key ? 'nm-on' : ''} ${item.empty ? 'nm-ch-empty' : ''}`,
+            onClick: () => props.onSelectChapter(item.key),
+          },
+          item.label,
+          item.count !== undefined ? h('span', { className: 'nm-ch-count' }, String(item.count)) : null,
+        ),
+      ),
+    ),
+    h('div', { className: 'nm-open-book-body' }, chapterBody),
+  )
+}
+
 export const CLIENT_CSS = `
 .nm-page, .nm-tab {
+  color-scheme: dark;
   --nm-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
   --nm-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
   --nm-mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #1B1820) 96%, #2A2334);
-  --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #221E29) 92%, #2E273B);
-  --nm-ticket: color-mix(in srgb, var(--dsw-alias-surface-secondary, #24202D) 94%, #312940);
+  --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #1B1820) 94%, #241D2E);
+  --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #211D29) 92%, #2B2337);
+  --nm-ticket: color-mix(in srgb, var(--dsw-alias-surface-secondary, #25202E) 94%, #312740);
   --nm-ink: var(--dsw-alias-label-primary, #ECE7F2);
-  --nm-ink2: color-mix(in srgb, var(--dsw-alias-label-secondary, #B5ADC2) 92%, var(--nm-ink));
+  --nm-ink2: color-mix(in srgb, var(--dsw-alias-label-secondary, #B5ADC2) 94%, var(--nm-ink));
   --nm-accent: #B5A8D5;
-  --nm-accent-soft: color-mix(in srgb, var(--nm-accent) 15%, transparent);
-  --nm-accent-mid: color-mix(in srgb, var(--nm-accent) 26%, transparent);
-  --nm-rule: color-mix(in srgb, var(--nm-ink) 16%, transparent);
-  --nm-rule-strong: color-mix(in srgb, var(--nm-accent) 38%, transparent);
-  --nm-flora: color-mix(in srgb, var(--nm-accent) 34%, transparent);
-  --nm-warn: #D49B6A;
-  --nm-danger: #D97A7A;
+  --nm-gold: #D8BE8B;
+  --nm-gold-soft: color-mix(in srgb, var(--nm-gold) 15%, transparent);
+  --nm-gold-rule: color-mix(in srgb, var(--nm-gold) 36%, transparent);
+  --nm-accent-soft: color-mix(in srgb, var(--nm-accent) 16%, transparent);
+  --nm-accent-mid: color-mix(in srgb, var(--nm-accent) 28%, transparent);
+  --nm-rule: color-mix(in srgb, var(--nm-ink) 15%, transparent);
+  --nm-rule-strong: color-mix(in srgb, var(--nm-gold) 36%, var(--nm-accent));
+  --nm-flora: color-mix(in srgb, var(--nm-gold) 44%, var(--nm-accent));
+  --nm-wm-color: color-mix(in srgb, var(--nm-gold) 56%, var(--nm-accent));
+  --nm-wm-opacity: 0.20;
+  --nm-shadow: 0 10px 28px rgba(8, 5, 14, 0.34);
+  --nm-glow: 0 0 0 1px color-mix(in srgb, var(--nm-gold) 34%, transparent), 0 10px 24px rgba(10, 6, 18, 0.38);
+  --nm-warn: #DFA46E;
+  --nm-danger: #DF8282;
+  --nm-jewel-decision: #D8BE8B;
+  --nm-jewel-verbatim: #8FB4DC;
+  --nm-jewel-note: #8EC0A9;
+  --nm-jewel-habit: #B5A8D5;
+  --nm-jewel-motif: #D894A7;
+  position: relative;
   color: var(--nm-ink);
   background-color: var(--nm-surface);
-  background-image: url("${PAPER_GRAIN_SVG}");
+  background-image:
+    radial-gradient(620px 360px at 88% -6%, color-mix(in srgb, var(--nm-gold) 10%, transparent), transparent 72%),
+    radial-gradient(560px 420px at 6% 96%, color-mix(in srgb, var(--nm-accent) 12%, transparent), transparent 70%),
+    url("${PAPER_GRAIN_SVG}");
   font-family: var(--nm-body);
   font-size: 13px;
   line-height: 1.8;
@@ -317,97 +495,452 @@ export const CLIENT_CSS = `
 
 @media (prefers-color-scheme: light) {
   .nm-page, .nm-tab {
+    color-scheme: light;
     --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #F7F3EB) 94%, #EFE8D9);
     --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #FCF9F2) 96%, #F3ECE0);
     --nm-ticket: #FDFBF6;
     --nm-ink: #241F29;
     --nm-ink2: #574F63;
     --nm-accent: #6A5594;
-    --nm-rule: rgba(58, 46, 74, 0.17);
-    --nm-rule-strong: rgba(106, 85, 148, 0.36);
-    --nm-flora: rgba(106, 85, 148, 0.30);
+    --nm-gold: #9A7437;
+    --nm-gold-soft: rgba(154, 116, 55, 0.11);
+    --nm-gold-rule: rgba(154, 116, 55, 0.34);
+    --nm-rule: rgba(58, 46, 74, 0.16);
+    --nm-rule-strong: rgba(138, 104, 58, 0.36);
+    --nm-flora: rgba(124, 92, 54, 0.44);
+    --nm-wm-color: #7D5E3B;
+    --nm-wm-opacity: 0.19;
+    --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
+    --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
     --nm-warn: #9E622B;
     --nm-danger: #A63A3A;
+    --nm-jewel-decision: #9A7437;
+    --nm-jewel-verbatim: #3A648F;
+    --nm-jewel-note: #3A765F;
+    --nm-jewel-habit: #6A5594;
+    --nm-jewel-motif: #9A4862;
   }
 }
 
 :root[data-theme="light"] .nm-page, :root[data-theme="light"] .nm-tab,
 .light .nm-page, .light .nm-tab {
+  color-scheme: light;
   --nm-surface: #F7F3EB;
   --nm-card: #FCF9F2;
   --nm-ticket: #FDFBF6;
   --nm-ink: #241F29;
   --nm-ink2: #574F63;
   --nm-accent: #6A5594;
-  --nm-rule: rgba(58, 46, 74, 0.17);
-  --nm-rule-strong: rgba(106, 85, 148, 0.36);
-  --nm-flora: rgba(106, 85, 148, 0.30);
+  --nm-gold: #9A7437;
+  --nm-gold-soft: rgba(154, 116, 55, 0.11);
+  --nm-gold-rule: rgba(154, 116, 55, 0.34);
+  --nm-rule: rgba(58, 46, 74, 0.16);
+  --nm-rule-strong: rgba(138, 104, 58, 0.36);
+  --nm-flora: rgba(124, 92, 54, 0.44);
+  --nm-wm-color: #7D5E3B;
+  --nm-wm-opacity: 0.19;
+  --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
+  --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
   --nm-warn: #9E622B;
   --nm-danger: #A63A3A;
+  --nm-jewel-decision: #9A7437;
+  --nm-jewel-verbatim: #3A648F;
+  --nm-jewel-note: #3A765F;
+  --nm-jewel-habit: #6A5594;
+  --nm-jewel-motif: #9A4862;
 }
 
-.nm-page { height: 100%; overflow-y: auto; padding: 24px 28px 48px; }
-.nm-shell { max-width: 820px; margin: 0 auto; }
-.nm-tab { height: 100%; overflow-y: auto; padding: 14px 16px 40px; }
+.nm-page { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 56px; }
+.nm-shell { position: relative; z-index: 1; max-width: 860px; margin: 0 auto; }
+.nm-tab { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 44px; }
+.nm-tab-inner { position: relative; z-index: 1; }
 
-/* Editorial Masthead & Botanical Flourish */
-.nm-masthead { border-top: 2px solid var(--nm-rule-strong); border-bottom: 1px solid var(--nm-rule); padding: 8px 0 12px; margin-bottom: 14px; text-align: center; }
-.nm-mast-meta { display: flex; justify-content: space-between; align-items: center; font: 400 10px/1.4 var(--nm-mono); letter-spacing: .12em; color: var(--nm-ink2); padding-bottom: 8px; border-bottom: 1px solid var(--nm-rule); }
-.nm-mast-title { margin: 10px 0 4px; font: 600 22px/1.3 var(--nm-serif); letter-spacing: .16em; color: var(--nm-ink); }
-.nm-mast-sub { font: 400 11px/1.5 var(--nm-serif); letter-spacing: .14em; color: var(--nm-ink2); }
+/* Large Asymmetrical Background Botanical Watermark Layer */
+.nm-watermark {
+  position: fixed;
+  width: 520px;
+  height: 520px;
+  color: var(--nm-wm-color);
+  opacity: var(--nm-wm-opacity);
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nm-wm-bl { left: -24px; bottom: -20px; }
+.nm-wm-tr { right: -20px; top: 4px; }
+.nm-wm-br { right: -22px; bottom: -20px; }
+.nm-wm-compact { position: sticky; float: left; width: 320px; height: 320px; margin-bottom: -320px; left: -16px; top: calc(100% - 300px); opacity: calc(var(--nm-wm-opacity) * 0.95); }
 
-.nm-flourish { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0; color: var(--nm-flora); }
+/* Editorial Masthead & Gilded Botanical Flourish */
+.nm-masthead {
+  position: relative;
+  border-top: 2px solid var(--nm-gold);
+  border-bottom: 1px solid var(--nm-rule-strong);
+  padding: 8px 0 14px;
+  margin-bottom: 16px;
+  text-align: center;
+  box-shadow: inset 0 4px 0 -2px var(--nm-rule);
+}
+.nm-mast-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: 400 10.5px/1.4 var(--nm-mono);
+  letter-spacing: .16em;
+  color: var(--nm-ink2);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--nm-rule);
+  font-variant-numeric: tabular-nums;
+}
+.nm-mast-title {
+  margin: 12px 0 4px;
+  font: 600 26px/1.25 var(--nm-serif);
+  letter-spacing: .22em;
+  color: var(--nm-ink);
+  text-shadow: 0 1px 12px color-mix(in srgb, var(--nm-gold) 18%, transparent);
+}
+.nm-mast-sub { font: 400 11.5px/1.5 var(--nm-serif); letter-spacing: .14em; color: var(--nm-ink2); }
+
+.nm-flourish { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 6px 0 2px; color: var(--nm-flora); }
 .nm-flourish-svg { flex: 0 0 auto; }
-.nm-flourish-label { font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .18em; color: var(--nm-ink2); }
-.nm-flourish-dot { font-size: 10px; color: var(--nm-accent); opacity: .75; }
-
-.nm-garden-arch { display: block; width: 100%; max-width: 440px; height: 48px; margin: 0 auto 4px; color: var(--nm-flora); }
+.nm-flourish-label { font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .16em; color: var(--nm-ink2); }
+.nm-flourish-dot { font-size: 11px; color: var(--nm-gold); opacity: .88; }
 
 /* Navigation */
-.nm-nav { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--nm-rule); border-bottom: 1px solid var(--nm-rule); margin-bottom: 18px; }
-.nm-navbtn { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 12px; background: transparent; border: 1px solid transparent; border-radius: 999px; cursor: pointer; color: var(--nm-ink2); font: 400 12.5px/1.6 var(--nm-serif); letter-spacing: .08em; transition: all .15s ease; }
-.nm-navbtn:hover { color: var(--nm-ink); border-color: var(--nm-rule); }
-.nm-navbtn.nm-on { color: var(--nm-ink); border-color: var(--nm-accent); background: var(--nm-accent-soft); }
-.nm-navnum { font: 400 9.5px/1 var(--nm-mono); color: var(--nm-accent); opacity: .85; }
+.nm-nav {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  border-top: 1px solid var(--nm-rule);
+  border-bottom: 1px solid var(--nm-rule-strong);
+  margin-bottom: 20px;
+}
+.nm-navbtn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--nm-ink2);
+  font: 500 12.5px/1.55 var(--nm-serif);
+  letter-spacing: .08em;
+  white-space: nowrap;
+  transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nm-navbtn:hover { color: var(--nm-ink); border-color: var(--nm-gold-rule); background: var(--nm-gold-soft); }
+.nm-navbtn.nm-on {
+  color: var(--nm-ink);
+  border-color: var(--nm-gold);
+  background: linear-gradient(135deg, var(--nm-gold-soft), var(--nm-accent-soft));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--nm-gold) 14%, transparent);
+}
+.nm-navnum { font: 400 9.5px/1 var(--nm-mono); color: var(--nm-gold); opacity: .92; }
 
-/* Framed Panels & Specimen Sections */
-.nm-frame { position: relative; border: 1px solid var(--nm-rule-strong); border-radius: 10px; background: var(--nm-card); padding: 16px 18px; margin-bottom: 16px; box-shadow: inset 0 0 0 3px var(--nm-surface), inset 0 0 0 4px var(--nm-rule); }
-.nm-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px dotted var(--nm-rule); }
-.nm-sec-title { font: 600 14px/1.4 var(--nm-serif); letter-spacing: .1em; color: var(--nm-ink); }
-.nm-sec-sub { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); }
+/* Framed Panels with Baroque Corner Filigree */
+.nm-frame {
+  position: relative;
+  border: 1px solid var(--nm-rule-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nm-card) 84%, transparent);
+  backdrop-filter: blur(2px);
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--nm-surface) 72%, transparent), inset 0 0 0 4px var(--nm-rule), var(--nm-shadow);
+}
+.nm-corners { position: absolute; inset: 5px; pointer-events: none; color: var(--nm-gold); opacity: .55; }
+.nm-corner { position: absolute; width: 22px; height: 22px; }
+.nm-c-tl { top: 0; left: 0; }
+.nm-c-tr { top: 0; right: 0; transform: scaleX(-1); }
+.nm-c-bl { bottom: 0; left: 0; transform: scaleY(-1); }
+.nm-c-br { bottom: 0; right: 0; transform: scale(-1); }
+
+.nm-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding-bottom: 7px;
+  border-bottom: 1px dashed var(--nm-gold-rule);
+}
+.nm-sec-title { font: 600 14.5px/1.4 var(--nm-serif); letter-spacing: .12em; color: var(--nm-ink); }
+.nm-sec-sub { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); font-variant-numeric: tabular-nums; }
 
 /* Catalog Leader Rows */
-.nm-catalog-row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 6px; background: transparent; border: none; border-radius: 6px; cursor: pointer; text-align: left; color: var(--nm-ink); font: inherit; transition: background .15s ease; }
-.nm-catalog-row:hover { background: var(--nm-accent-soft); }
-.nm-catalog-row.nm-on { background: var(--nm-accent-soft); box-shadow: inset 2px 0 0 var(--nm-accent); }
-.nm-leader { flex: 1; border-bottom: 1px dotted var(--nm-rule); transform: translateY(-3px); min-width: 16px; }
-.nm-row-num { font: 400 10px/1 var(--nm-mono); color: var(--nm-accent); }
-.nm-row-meta { font: 400 11px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
-
-/* Babel Collector's Scalloped Ticket Card */
-.nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.nm-collector-ticket {
-  position: relative;
-  padding: 5px;
-  border: 1px solid var(--nm-rule-strong);
-  background:
-    radial-gradient(circle 7px at 0 0, var(--nm-surface) 98%, transparent 100%),
-    radial-gradient(circle 7px at 100% 0, var(--nm-surface) 98%, transparent 100%),
-    radial-gradient(circle 7px at 0 100%, var(--nm-surface) 98%, transparent 100%),
-    radial-gradient(circle 7px at 100% 100%, var(--nm-surface) 98%, transparent 100%),
-    var(--nm-ticket);
-  border-radius: 4px;
-  margin: 8px 0;
+.nm-catalog-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--nm-ink);
+  font: inherit;
+  transition: background-color 160ms ease, border-color 160ms ease;
 }
-.nm-ticket-void { opacity: .76; }
-.nm-ticket-inner { border: 1px solid var(--nm-rule); padding: 11px 13px 9px; }
-.nm-ticket-head { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
-.nm-crest { flex: 0 0 auto; color: var(--nm-accent); }
-.nm-ticket-title { flex: 1; min-width: 0; font: 600 13.5px/1.45 var(--nm-serif); color: var(--nm-ink); }
+.nm-catalog-row:hover { background: var(--nm-gold-soft); border-color: var(--nm-gold-rule); }
+.nm-catalog-row.nm-on {
+  background: linear-gradient(90deg, var(--nm-gold-soft), var(--nm-accent-soft));
+  border-color: var(--nm-gold-rule);
+  box-shadow: inset 3px 0 0 var(--nm-gold);
+}
+.nm-leader { flex: 1; border-bottom: 1px dotted var(--nm-rule); transform: translateY(-3px); min-width: 16px; }
+.nm-row-num { font: 400 10.5px/1 var(--nm-mono); color: var(--nm-gold); }
+.nm-row-meta { font: 400 11.5px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
+
+/* «One Session, One Book» Hardcover Bookshelf & Opened Reading Book */
+.nm-book-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 14px;
+  margin-top: 6px;
+}
+.nm-book-card {
+  --ed-tone: var(--nm-gold);
+  --ed-bg: color-mix(in srgb, var(--nm-ticket) 92%, #2B2440);
+  position: relative;
+  display: flex;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--ed-tone) 44%, var(--nm-rule));
+  border-radius: 4px 8px 8px 4px;
+  background: var(--ed-bg);
+  color: var(--nm-ink);
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  box-shadow: 2px 5px 14px rgba(8, 5, 14, 0.28), inset 0 0 0 1px color-mix(in srgb, var(--ed-tone) 18%, transparent);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+}
+.nm-book-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--ed-tone);
+  box-shadow: 0 10px 22px rgba(8, 5, 14, 0.38), 0 0 0 1px color-mix(in srgb, var(--ed-tone) 46%, transparent);
+}
+.nm-book-card.nm-book-open {
+  border-color: var(--nm-gold);
+  box-shadow: var(--nm-glow);
+  transform: translateY(-2px);
+}
+.nm-book-sealed { opacity: .62; }
+.nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1A2840); }
+.nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #2B2040); }
+.nm-ed-fern { --ed-tone: #8EC0A9; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #193029); }
+.nm-ed-rose { --ed-tone: #D894A7; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #3B1D27); }
+.nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1E2E22); }
+.nm-ed-fan { --ed-tone: #D8BE8B; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #332717); }
+
+@media (prefers-color-scheme: light) {
+  .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
+  .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
+  .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
+  .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
+  .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
+  .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+}
+:root[data-theme="light"] .nm-ed-celestial, .light .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
+:root[data-theme="light"] .nm-ed-iris, .light .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
+:root[data-theme="light"] .nm-ed-fern, .light .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
+:root[data-theme="light"] .nm-ed-rose, .light .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
+:root[data-theme="light"] .nm-ed-lyre, .light .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
+:root[data-theme="light"] .nm-ed-fan, .light .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+
+.nm-book-spine {
+  flex: 0 0 11px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ed-tone) 34%, transparent), color-mix(in srgb, var(--ed-tone) 8%, transparent) 60%, color-mix(in srgb, var(--ed-tone) 26%, transparent));
+  border-right: 1px solid color-mix(in srgb, var(--ed-tone) 38%, transparent);
+}
+.nm-book-face {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 9px 10px 8px;
+  margin: 4px 4px 4px 0;
+  border: 1px solid color-mix(in srgb, var(--ed-tone) 26%, transparent);
+  border-left: none;
+  border-radius: 0 5px 5px 0;
+}
+.nm-book-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: 400 9px/1.3 var(--nm-mono);
+  letter-spacing: .1em;
+  color: var(--ed-tone);
+}
+.nm-book-window {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 76px;
+  margin: 7px 4px 6px;
+  border: 1px solid color-mix(in srgb, var(--ed-tone) 30%, transparent);
+  border-radius: 38px 38px 6px 6px;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--ed-tone) 14%, transparent), transparent 72%);
+  color: var(--ed-tone);
+}
+.nm-book-plate { width: 64px; height: 62px; }
+.nm-book-title {
+  font: 600 12.5px/1.4 var(--nm-serif);
+  color: var(--nm-ink);
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 35px;
+}
+.nm-book-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed color-mix(in srgb, var(--ed-tone) 32%, transparent);
+  font: 400 9.5px/1.3 var(--nm-mono);
+  color: var(--nm-ink2);
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-open-book {
+  position: relative;
+  margin-top: 16px;
+  padding: 18px 20px;
+  border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 48%, var(--nm-rule));
+  border-radius: 10px;
+  background: var(--ed-bg, var(--nm-ticket));
+  box-shadow: inset 0 0 0 3px var(--nm-surface), var(--nm-shadow);
+}
+.nm-open-book-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.nm-open-book-emblem {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 42%, transparent);
+  border-radius: 24px 24px 6px 6px;
+  color: var(--ed-tone, var(--nm-gold));
+  background: color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 10%, transparent);
+}
+.nm-open-book-emblem .nm-book-plate { width: 38px; height: 36px; }
+.nm-open-book-title { margin: 2px 0 0; font: 600 16px/1.35 var(--nm-serif); letter-spacing: .08em; color: var(--nm-ink); }
+.nm-book-toc {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 7px 0;
+  margin-bottom: 12px;
+  border-top: 1px solid var(--nm-rule);
+  border-bottom: 1px dashed var(--nm-gold-rule);
+}
+.nm-book-chbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--nm-ink2);
+  cursor: pointer;
+  font: 500 12px/1.5 var(--nm-serif);
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+.nm-book-chbtn:hover { color: var(--nm-ink); border-color: var(--nm-gold-rule); }
+.nm-book-chbtn.nm-on { color: var(--nm-ink); border-color: var(--nm-gold); background: var(--nm-gold-soft); }
+.nm-book-chbtn.nm-ch-empty { opacity: .62; }
+.nm-ch-count { font: 400 10px/1 var(--nm-mono); color: var(--nm-gold); }
+.nm-open-book-body { min-height: 60px; }
+
+/* Babel Collector's Ornate Scalloped Ticket Card */
+.nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+.nm-collector-ticket {
+  --tk-jewel: var(--nm-accent);
+  position: relative;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--tk-jewel) 48%, var(--nm-rule));
+  background:
+    radial-gradient(circle 8px at 0 0, var(--nm-surface) 96%, transparent 100%),
+    radial-gradient(circle 8px at 100% 0, var(--nm-surface) 96%, transparent 100%),
+    radial-gradient(circle 8px at 0 100%, var(--nm-surface) 96%, transparent 100%),
+    radial-gradient(circle 8px at 100% 100%, var(--nm-surface) 96%, transparent 100%),
+    linear-gradient(165deg, color-mix(in srgb, var(--tk-jewel) 9%, var(--nm-ticket)), var(--nm-ticket) 52%);
+  -webkit-mask-image:
+    radial-gradient(circle 7px at 0 0, transparent 98%, #000 100%),
+    radial-gradient(circle 7px at 100% 0, transparent 98%, #000 100%),
+    radial-gradient(circle 7px at 0 100%, transparent 98%, #000 100%),
+    radial-gradient(circle 7px at 100% 100%, transparent 98%, #000 100%),
+    radial-gradient(circle 5px at 0 74%, transparent 96%, #000 100%),
+    radial-gradient(circle 5px at 100% 74%, transparent 96%, #000 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 7px at 0 0, transparent 98%, #000 100%),
+    radial-gradient(circle 7px at 100% 0, transparent 98%, #000 100%),
+    radial-gradient(circle 7px at 0 100%, transparent 98%, #000 100%),
+    radial-gradient(circle 7px at 100% 100%, transparent 98%, #000 100%),
+    radial-gradient(circle 5px at 0 74%, transparent 96%, #000 100%),
+    radial-gradient(circle 5px at 100% 74%, transparent 96%, #000 100%);
+  mask-composite: intersect;
+  border-radius: 3px;
+  margin: 8px 0;
+  box-shadow: var(--nm-shadow);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 200ms ease;
+}
+.nm-collector-ticket:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--tk-jewel) 74%, var(--nm-gold));
+  box-shadow: var(--nm-glow);
+}
+.nm-kind-decision { --tk-jewel: var(--nm-jewel-decision); }
+.nm-kind-verbatim { --tk-jewel: var(--nm-jewel-verbatim); }
+.nm-kind-note { --tk-jewel: var(--nm-jewel-note); }
+.nm-kind-habit { --tk-jewel: var(--nm-jewel-habit); }
+.nm-kind-motif { --tk-jewel: var(--nm-jewel-motif); }
+.nm-ticket-pinned { border-color: var(--nm-gold); }
+.nm-ticket-void { opacity: .74; }
+.nm-ticket-inner {
+  border: 1px solid color-mix(in srgb, var(--tk-jewel) 28%, var(--nm-rule));
+  padding: 6px 13px 10px;
+}
+.nm-ticket-lace { display: block; width: 100%; height: 11px; margin-bottom: 6px; color: var(--tk-jewel); opacity: .7; }
+.nm-ticket-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.nm-crest-badge {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--tk-jewel) 42%, transparent);
+  background: color-mix(in srgb, var(--tk-jewel) 12%, transparent);
+  color: var(--tk-jewel);
+}
+.nm-crest { flex: 0 0 auto; color: var(--tk-jewel, var(--nm-accent)); }
+.nm-ticket-title { flex: 1; min-width: 0; font: 600 14px/1.45 var(--nm-serif); color: var(--nm-ink); letter-spacing: .03em; }
 .nm-ticket-void .nm-ticket-title { text-decoration: line-through; color: var(--nm-ink2); }
 .nm-ticket-body { margin: 0 0 8px; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
-.nm-ticket-stub { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 9px; padding-top: 7px; border-top: 1px dashed var(--nm-rule-strong); }
-.nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .06em; color: var(--nm-ink2); }
+.nm-ticket-stub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, var(--tk-jewel) 44%, var(--nm-rule));
+}
+.nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .07em; color: var(--nm-ink2); font-variant-numeric: tabular-nums; }
 .nm-stub-actions { display: flex; align-items: center; gap: 6px; }
 
 /* Collapsible Catalogue List Rows */
@@ -416,69 +949,147 @@ export const CLIENT_CSS = `
 .nm-cat-item:last-child { border-bottom: none; }
 .nm-cat-row {
   width: 100%; display: flex; align-items: center; gap: 8px;
-  padding: 9px 6px; background: none; border: none; color: inherit;
+  padding: 9px 8px; background: none; border: none; color: inherit;
   cursor: pointer; text-align: left; font: inherit;
+  transition: background-color 150ms ease;
 }
-.nm-cat-row:hover { background: var(--nm-accent-soft); border-radius: 4px; }
+.nm-cat-row:hover { background: var(--nm-gold-soft); border-radius: 5px; }
 .nm-cat-title { flex: 1; min-width: 0; font: 500 13px/1.45 var(--nm-serif); color: var(--nm-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nm-cat-void .nm-cat-title { text-decoration: line-through; color: var(--nm-ink2); }
-.nm-cat-meta { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; }
-.nm-cat-chevron { color: var(--nm-accent); font-size: 11px; width: 12px; text-align: center; }
+.nm-cat-meta { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nm-cat-chevron { color: var(--nm-gold); font-size: 11px; width: 12px; text-align: center; }
 .nm-cat-body { padding: 2px 0 10px 6px; }
 
 /* Stamps & Quotes */
-.nm-stamp { padding: 1px 6px; border-radius: 3px; border: 1px solid var(--nm-rule-strong); font: 400 10px/1.4 var(--nm-body); color: var(--nm-accent); white-space: nowrap; }
-.nm-stamp-void { border-style: dotted; color: var(--nm-ink2); }
-.nm-quote { margin: 6px 0 8px; padding: 7px 11px; border-left: 2px solid var(--nm-accent); background: var(--nm-accent-soft); border-radius: 4px; font: 400 12.5px/1.8 var(--nm-serif); color: var(--nm-ink2); }
-.nm-qmark { color: var(--nm-accent); font-weight: 700; margin-right: 3px; }
+.nm-stamp {
+  padding: 1px 7px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--tk-jewel, var(--nm-gold)) 48%, transparent);
+  background: color-mix(in srgb, var(--tk-jewel, var(--nm-gold)) 10%, transparent);
+  font: 400 10px/1.45 var(--nm-serif);
+  letter-spacing: .06em;
+  color: var(--tk-jewel, var(--nm-gold));
+  white-space: nowrap;
+}
+.nm-stamp-void { border-style: dotted; color: var(--nm-ink2); background: transparent; border-color: var(--nm-rule); }
+.nm-quote {
+  margin: 7px 0 9px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--nm-gold);
+  background: linear-gradient(90deg, var(--nm-gold-soft), color-mix(in srgb, var(--nm-accent) 8%, transparent));
+  border-radius: 4px;
+  font: 400 12.5px/1.85 var(--nm-serif);
+  color: var(--nm-ink2);
+}
+.nm-qmark { color: var(--nm-gold); font-weight: 700; margin-right: 4px; font-size: 14px; }
 .nm-voidnote { font: 400 11.5px/1.6 var(--nm-body); color: var(--nm-warn); margin-bottom: 6px; }
-.nm-revisit-box { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--nm-rule); font: 400 12.5px/1.8 var(--nm-body); color: var(--nm-ink2); white-space: pre-wrap; }
+.nm-revisit-box { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--nm-gold-rule); font: 400 12.5px/1.8 var(--nm-body); color: var(--nm-ink2); white-space: pre-wrap; }
 
 /* Forking Path 1-Hop Vine */
-.nm-forkpath { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--nm-surface); border: 1px dotted var(--nm-rule-strong); }
-.nm-forkhead { font: 400 10px/1.4 var(--nm-serif); letter-spacing: .12em; color: var(--nm-accent); margin-bottom: 6px; }
-.nm-forkrow { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 4px; }
+.nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted var(--nm-gold-rule); }
+.nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-gold); margin-bottom: 6px; }
+.nm-forkrow { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 5px; }
 .nm-forkvine { flex: 0 0 auto; color: var(--nm-flora); margin-top: -2px; }
-.nm-forkcard { flex: 1; text-align: left; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--nm-rule); background: var(--nm-card); color: var(--nm-ink); cursor: pointer; font: inherit; }
-.nm-forkcard:hover { border-color: var(--nm-accent); }
+.nm-forkcard {
+  flex: 1;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--nm-rule);
+  background: var(--nm-card);
+  color: var(--nm-ink);
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.nm-forkcard:hover { border-color: var(--nm-gold); background: var(--nm-gold-soft); }
 .nm-forkwarn { border-color: var(--nm-warn); }
 .nm-forkmeta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; }
-.nm-forkrel { font-size: 10px; color: var(--nm-accent); font-family: var(--nm-mono); }
+.nm-forkrel { font-size: 10px; color: var(--nm-gold); font-family: var(--nm-mono); }
 .nm-forktitle { font-weight: 500; }
 .nm-forkexcerpt { font-size: 11px; color: var(--nm-ink2); margin-top: 2px; }
 
 /* Interweaving Marginalia Letterbox */
-.nm-note-card { border: 1px solid var(--nm-rule); border-left: 2.5px solid var(--nm-accent); border-radius: 6px; background: var(--nm-ticket); padding: 9px 11px; margin-bottom: 9px; }
-.nm-note-target { display: inline-block; margin-bottom: 4px; padding: 1px 6px; border-radius: 3px; background: var(--nm-accent-soft); color: var(--nm-accent); font: 400 10px/1.4 var(--nm-mono); }
-.nm-note-text { margin: 0; font: 400 13px/1.8 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
-.nm-reply-box { margin-top: 7px; padding: 6px 10px; border-radius: 5px; background: var(--nm-surface); border-left: 1.5px dotted var(--nm-rule-strong); font: 400 12px/1.75 var(--nm-body); color: var(--nm-ink2); }
+.nm-note-card {
+  border: 1px solid var(--nm-rule);
+  border-left: 2.5px solid var(--nm-gold);
+  border-radius: 6px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket)), var(--nm-ticket));
+  padding: 10px 12px;
+  margin-bottom: 9px;
+}
+.nm-note-target { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 3px; background: var(--nm-gold-soft); color: var(--nm-gold); font: 400 10px/1.4 var(--nm-mono); }
+.nm-note-text { margin: 0; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
+.nm-reply-box { margin-top: 7px; padding: 7px 10px; border-radius: 5px; background: var(--nm-surface); border-left: 1.5px dotted var(--nm-gold-rule); font: 400 12px/1.75 var(--nm-body); color: var(--nm-ink2); }
 .nm-reply-line { margin: 2px 0; }
-.nm-reply-arrow { color: var(--nm-accent); margin-right: 5px; }
+.nm-reply-arrow { color: var(--nm-gold); margin-right: 5px; }
 
 /* Controls, Inputs, Pills, Alerts */
-.nm-toc { position: sticky; top: -14px; z-index: 4; display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 4px; margin: 0 -4px 12px; backdrop-filter: blur(8px); background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border-bottom: 1px dashed var(--nm-rule); }
-.nm-tocbtn { background: none; border: none; padding: 1px 4px; cursor: pointer; font: 400 11.5px/1.4 var(--nm-serif); color: var(--nm-ink); letter-spacing: .06em; }
-.nm-tocbtn.nm-tocempty { color: var(--nm-ink2); opacity: .7; }
-.nm-tocbtn.nm-on { color: var(--nm-accent); text-decoration: underline; text-underline-offset: 4px; }
+.nm-toc {
+  position: sticky;
+  top: -14px;
+  z-index: 4;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 4px;
+  margin: 0 -4px 12px;
+  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--nm-surface) 86%, transparent);
+  border-bottom: 1px dashed var(--nm-gold-rule);
+}
+.nm-tocbtn { background: none; border: none; padding: 1px 5px; cursor: pointer; font: 500 11.5px/1.4 var(--nm-serif); color: var(--nm-ink); letter-spacing: .08em; transition: color 150ms ease; }
+.nm-tocbtn:hover { color: var(--nm-gold); }
+.nm-tocbtn.nm-tocempty { color: var(--nm-ink2); opacity: .72; }
+.nm-tocbtn.nm-on { color: var(--nm-gold); text-decoration: underline; text-underline-offset: 4px; }
 
-.nm-textarea, .nm-input { width: 100%; box-sizing: border-box; background: var(--nm-ticket); color: var(--nm-ink); border: 1px solid var(--nm-rule-strong); border-radius: 6px; padding: 8px 10px; font: 400 13px/1.75 var(--nm-body); }
-.nm-textarea:focus, .nm-input:focus { outline: none; border-color: var(--nm-accent); box-shadow: 0 0 0 2px var(--nm-accent-soft); }
-.nm-btn { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--nm-accent); background: var(--nm-accent-soft); color: var(--nm-ink); cursor: pointer; font: 400 11.5px/1.5 var(--nm-body); letter-spacing: .05em; }
-.nm-btn:hover { background: var(--nm-accent-mid); }
-.nm-btn:disabled { opacity: .45; cursor: default; }
+.nm-textarea, .nm-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--nm-ticket);
+  color: var(--nm-ink);
+  border: 1px solid var(--nm-rule-strong);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: 400 13px/1.75 var(--nm-body);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.nm-textarea:focus, .nm-input:focus { outline: none; border-color: var(--nm-gold); box-shadow: 0 0 0 2px var(--nm-gold-soft); }
+.nm-btn {
+  padding: 4px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--nm-gold);
+  background: linear-gradient(135deg, var(--nm-gold-soft), var(--nm-accent-soft));
+  color: var(--nm-ink);
+  cursor: pointer;
+  font: 400 11.5px/1.5 var(--nm-body);
+  letter-spacing: .06em;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+.nm-btn:hover { border-color: var(--nm-gold); background: var(--nm-accent-mid); transform: translateY(-1px); }
+.nm-btn:disabled { opacity: .45; cursor: default; transform: none; }
 .nm-btn-ghost { border-color: var(--nm-rule); background: transparent; color: var(--nm-ink2); }
-.nm-btn-ghost:hover { border-color: var(--nm-accent); color: var(--nm-ink); }
+.nm-btn-ghost:hover { border-color: var(--nm-gold); color: var(--nm-ink); background: var(--nm-gold-soft); }
 .nm-btn-danger { border-color: var(--nm-danger); color: var(--nm-danger); background: transparent; }
-.nm-btn-sm { padding: 2px 8px; font-size: 10.5px; }
+.nm-btn-sm { padding: 2px 9px; font-size: 10.5px; }
 .nm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .nm-spacer { flex: 1; }
 .nm-muted { color: var(--nm-ink2); font-size: 12px; }
-.nm-notice { margin: 8px 0; padding: 7px 11px; border-radius: 6px; border: 1px solid var(--nm-rule-strong); background: var(--nm-accent-soft); font-size: 12px; color: var(--nm-ink); }
-.nm-inline-msg { font-size: 12px; color: var(--nm-accent); padding: 2px 8px; border-radius: 4px; background: var(--nm-accent-soft); }
+.nm-notice { margin: 8px 0; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--nm-gold-rule); background: var(--nm-gold-soft); font-size: 12px; color: var(--nm-ink); }
+.nm-inline-msg { font-size: 12px; color: var(--nm-gold); padding: 2px 9px; border-radius: 4px; background: var(--nm-gold-soft); }
 .nm-alert-warn { margin: 10px 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--nm-warn); background: color-mix(in srgb, var(--nm-warn) 12%, transparent); color: var(--nm-ink); font-size: 12.5px; }
-.nm-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
-.nm-spec-card { border: 1px solid var(--nm-rule); border-radius: 8px; padding: 10px 12px; background: var(--nm-ticket); }
-.nm-diff-del { color: var(--nm-danger); font-size: 12px; padding: 2px 6px; border-left: 2px solid var(--nm-danger); margin: 3px 0; }
-.nm-diff-add { color: var(--nm-accent); font-size: 12px; padding: 2px 6px; border-left: 2px solid var(--nm-accent); margin: 3px 0; }
-.nm-footer-mark { text-align: center; margin-top: 22px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .16em; color: var(--nm-ink2); opacity: .75; }
+.nm-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+.nm-spec-card {
+  border: 1px solid var(--nm-rule-strong);
+  border-radius: 8px;
+  padding: 11px 13px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket)), var(--nm-ticket));
+}
+.nm-diff-del { color: var(--nm-danger); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-danger); margin: 3px 0; }
+.nm-diff-add { color: var(--nm-gold); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-gold); margin: 3px 0; }
+.nm-footer-mark { text-align: center; margin-top: 24px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .2em; color: var(--nm-gold); opacity: .75; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-book-card, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-watermark { transition: none !important; transform: none !important; }
+}
 `

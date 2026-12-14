@@ -133,16 +133,413 @@ window.__ModuleLoader__.load({
         }
         return rows;
     }
+    // ── artwork.js ───────────────────────────────────────────
+    /**
+     * Bespoke Classical Botanical Watermarks, Baroque Filigree Ornaments &
+     * «Library of Babel» Session Book Cover Engravings (`src/ui/artwork.ts`).
+     *
+     * Pure inline SVG vector art (zero external URLs, zero double-encoding, crisp at any DPI):
+     *  - 6 asymmetrical page-level botanical line-art watermarks (one distinct plant per view)
+     *  - 6 deterministic gilded/cyanotype book-cover editions for «One Session, One Book»
+     *  - Corner filigree & scalloped ticket-lace ornaments
+     */
+
+    const BOOK_EDITIONS = [
+        { key: 'celestial', numeral: 'I', motifName: '星轨仪' },
+        { key: 'iris', numeral: 'II', motifName: '鸢尾夜曲' },
+        { key: 'fern', numeral: 'III', motifName: '山蕨蓝晒' },
+        { key: 'rose', numeral: 'IV', motifName: '玫瑰花窗' },
+        { key: 'lyre', numeral: 'V', motifName: '月桂竖琴' },
+        { key: 'fan', numeral: 'VI', motifName: '午夜金扇' },
+    ];
+    /** Deterministically maps a session ID to one of the 6 collector's book cover editions. */
+    function pickBookEdition(seed) {
+        let hash = 2166136261;
+        for (let i = 0; i < seed.length; i += 1) {
+            hash ^= seed.charCodeAt(i);
+            hash = Math.imul(hash, 16777619);
+        }
+        const idx = Math.abs(hash) % BOOK_EDITIONS.length;
+        return BOOK_EDITIONS[idx];
+    }
+    /** Delicate Baroque corner filigree accent for classical editorial frames. */
+    function FrameCorners() {
+        const corner = (cls) => h('svg', {
+            className: `nm-corner ${cls}`,
+            width: 24,
+            height: 24,
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 0.9,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+        }, h('path', { d: 'M2 18 L2 2 L18 2' }), h('path', { d: 'M5.5 13 C5.5 7.5, 7.5 5.5, 13 5.5', opacity: 0.7 }), h('path', { d: 'M2 9 C4.5 9, 6.2 7.2, 6.5 5', opacity: 0.55 }), h('path', { d: 'M9 2 C9 4.5, 7.2 6.2, 5 6.5', opacity: 0.55 }), h('circle', { cx: 4.6, cy: 4.6, r: 1.15, fill: 'currentColor', stroke: 'none' }));
+        return h('div', { className: 'nm-corners', 'aria-hidden': 'true' }, corner('nm-c-tl'), corner('nm-c-tr'), corner('nm-c-bl'), corner('nm-c-br'));
+    }
+    /** Fine engraved lace rule rendered along the top edge of Collector's Tickets. */
+    function TicketLaceRule() {
+        return h('svg', {
+            className: 'nm-ticket-lace',
+            viewBox: '0 0 280 12',
+            preserveAspectRatio: 'none',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 0.85,
+            'aria-hidden': 'true',
+        }, h('path', { d: 'M0 9.5 Q7 3 14 9.5 T28 9.5 T42 9.5 T56 9.5 T70 9.5 T84 9.5 T98 9.5 T112 9.5 T126 9.5 T140 9.5 T154 9.5 T168 9.5 T182 9.5 T196 9.5 T210 9.5 T224 9.5 T238 9.5 T252 9.5 T266 9.5 T280 9.5', opacity: 0.6 }), h('line', { x1: 0, y1: 2, x2: 280, y2: 2, opacity: 0.35 }), h('circle', { cx: 140, cy: 5.5, r: 1.6, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 126, cy: 5.5, r: 0.9, fill: 'currentColor', stroke: 'none', opacity: 0.7 }), h('circle', { cx: 154, cy: 5.5, r: 0.9, fill: 'currentColor', stroke: 'none', opacity: 0.7 }));
+    }
+    /**
+     * Large asymmetrical botanical background watermark — one unique engraved specimen
+     * per page, sweeping diagonally across quiet negative space without ever competing
+     * with foreground prose.
+     */
+    function PageBotanicalWatermark(props) {
+        const s = props.species;
+        let artwork;
+        let placement = 'nm-wm-bl';
+        if (s === 'iris') {
+            // 01 Workspaces / Library — Grand Iris sweeping diagonally from bottom-left
+            placement = 'nm-wm-bl';
+            artwork = [
+                // Long sweeping sword leaves with central veins
+                h('path', { d: 'M24 414 C56 320, 108 242, 224 148', strokeWidth: 1.35 }),
+                h('path', { d: 'M40 416 C86 354, 152 296, 286 244', strokeWidth: 1.15 }),
+                h('path', { d: 'M16 402 C36 300, 62 214, 128 118 C114 206, 86 296, 48 412', strokeWidth: 0.95, opacity: 0.75 }),
+                h('path', { d: 'M52 416 C118 366, 198 334, 318 314 C236 354, 156 382, 84 416', strokeWidth: 0.95, opacity: 0.7 }),
+                h('path', { d: 'M72 340 C128 288, 184 252, 256 226', strokeWidth: 0.65, opacity: 0.55 }),
+                // Grand upper iris blossom (standards & falls)
+                h('path', { d: 'M224 148 C206 112, 214 68, 246 50 C272 68, 274 108, 244 138', strokeWidth: 1.2 }),
+                h('path', { d: 'M234 142 C258 102, 296 74, 330 82 C332 116, 296 146, 246 152', strokeWidth: 1.15 }),
+                h('path', { d: 'M222 146 C182 128, 146 138, 134 166 C164 186, 200 176, 228 156', strokeWidth: 1.15 }),
+                h('path', { d: 'M232 156 C256 172, 290 198, 280 232 C250 234, 226 202, 224 162', strokeWidth: 1.2 }),
+                h('path', { d: 'M224 156 C198 188, 174 226, 196 254 C222 246, 232 204, 232 162', strokeWidth: 1.1, opacity: 0.85 }),
+                // Petal vein detail & gilded stamen dots
+                h('path', { d: 'M238 136 C244 106, 248 84, 248 64', strokeWidth: 0.65, opacity: 0.6 }),
+                h('path', { d: 'M244 144 C272 126, 294 112, 314 96', strokeWidth: 0.65, opacity: 0.6 }),
+                h('path', { d: 'M232 162 C248 184, 260 202, 268 220', strokeWidth: 0.65, opacity: 0.6 }),
+                // Secondary side iris bud
+                h('path', { d: 'M126 266 C148 210, 166 170, 170 112', strokeWidth: 1.0, opacity: 0.8 }),
+                h('path', { d: 'M170 112 C154 88, 158 58, 178 44 C194 64, 190 92, 174 112', strokeWidth: 1.05, opacity: 0.85 }),
+                h('path', { d: 'M162 108 C148 98, 146 80, 158 70', strokeWidth: 0.8, opacity: 0.65 }),
+                h('circle', { cx: 234, cy: 148, r: 2.6, fill: 'currentColor', stroke: 'none', opacity: 0.75 }),
+                h('circle', { cx: 288, cy: 56, r: 1.6, fill: 'currentColor', stroke: 'none', opacity: 0.55 }),
+                h('circle', { cx: 344, cy: 132, r: 1.3, fill: 'currentColor', stroke: 'none', opacity: 0.5 }),
+            ];
+        }
+        else if (s === 'wisteria') {
+            // 02 Vault — Cascading Wisteria Arch Vine from top-right
+            placement = 'nm-wm-tr';
+            artwork = [
+                // Sweeping woody overhead vine & tendrils
+                h('path', { d: 'M416 26 C332 16, 240 40, 154 96 C106 128, 72 168, 42 218', strokeWidth: 1.4 }),
+                h('path', { d: 'M416 42 C346 42, 272 68, 210 112', strokeWidth: 0.95, opacity: 0.65 }),
+                h('path', { d: 'M154 96 C132 76, 114 82, 118 98 C122 112, 140 108, 144 96', strokeWidth: 0.8, opacity: 0.6 }),
+                // Three cascading wisteria racemes (blossom clusters)
+                ...[
+                    { x: 346, y: 40, len: 220, count: 9 },
+                    { x: 266, y: 62, len: 185, count: 8 },
+                    { x: 186, y: 98, len: 150, count: 6 },
+                ].flatMap((c, ci) => {
+                    const items = [
+                        h('path', {
+                            key: `st-${String(ci)}`,
+                            d: `M${String(c.x)} ${String(c.y)} Q${String(c.x - 6)} ${String(c.y + c.len * 0.5)} ${String(c.x + 4)} ${String(c.y + c.len)}`,
+                            strokeWidth: 0.85,
+                            opacity: 0.7,
+                        }),
+                    ];
+                    for (let i = 0; i < c.count; i += 1) {
+                        const t = (i + 0.5) / c.count;
+                        const py = c.y + t * c.len;
+                        const spread = (1 - t * 0.65) * 24;
+                        const px = c.x + (i % 2 === 0 ? -spread * 0.45 : spread * 0.45);
+                        const r = (1 - t * 0.55) * 11 + 4;
+                        items.push(h('path', {
+                            key: `p-${String(ci)}-${String(i)}`,
+                            d: `M${String(c.x)} ${String(py - 4)} C${String(px - r)} ${String(py - 2)}, ${String(px - r * 0.8)} ${String(py + r)}, ${String(px)} ${String(py + r * 1.15)} C${String(px + r * 0.8)} ${String(py + r)}, ${String(px + r * 0.5)} ${String(py - 2)}, ${String(c.x)} ${String(py - 4)}`,
+                            strokeWidth: 0.85,
+                            opacity: 0.85 - t * 0.3,
+                        }));
+                    }
+                    return items;
+                }),
+                // Pinnate side leaflets
+                h('path', { d: 'M304 42 C286 16, 254 12, 232 22 C254 34, 282 40, 304 42', strokeWidth: 0.9, opacity: 0.7 }),
+                h('path', { d: 'M222 72 C200 44, 168 38, 146 52 C170 66, 198 72, 222 72', strokeWidth: 0.9, opacity: 0.65 }),
+                h('path', { d: 'M378 88 C398 112, 408 144, 398 176 C382 152, 376 118, 378 88', strokeWidth: 0.9, opacity: 0.65 }),
+            ];
+        }
+        else if (s === 'fern') {
+            // 03 Horizon — Sweeping Woodland Fern Fronds & Celestial Crescent Arc
+            placement = 'nm-wm-bl';
+            const buildFrond = (key, sx, sy, ex, ey, cx, cy, pairs) => {
+                const nodes = [
+                    h('path', { key: `${key}-stem`, d: `M${String(sx)} ${String(sy)} Q${String(cx)} ${String(cy)} ${String(ex)} ${String(ey)}`, strokeWidth: 1.25 }),
+                ];
+                for (let i = 1; i <= pairs; i += 1) {
+                    const t = i / (pairs + 1);
+                    const mt = 1 - t;
+                    const x = mt * mt * sx + 2 * mt * t * cx + t * t * ex;
+                    const y = mt * mt * sy + 2 * mt * t * cy + t * t * ey;
+                    const tx = 2 * mt * (cx - sx) + 2 * t * (ex - cx);
+                    const ty = 2 * mt * (cy - sy) + 2 * t * (ey - cy);
+                    const len = Math.hypot(tx, ty) || 1;
+                    const nx = -ty / len;
+                    const ny = tx / len;
+                    const leafLen = Math.sin(t * Math.PI) * 44 + 8;
+                    const lx1 = x + nx * leafLen + (tx / len) * (leafLen * 0.35);
+                    const ly1 = y + ny * leafLen + (ty / len) * (leafLen * 0.35);
+                    const lx2 = x - nx * leafLen + (tx / len) * (leafLen * 0.35);
+                    const ly2 = y - ny * leafLen + (ty / len) * (leafLen * 0.35);
+                    nodes.push(h('path', { key: `${key}-l-${String(i)}`, d: `M${String(x)} ${String(y)} Q${String((x + lx1) / 2 + ny * 4)} ${String((y + ly1) / 2 - nx * 4)} ${String(lx1)} ${String(ly1)}`, strokeWidth: 0.95, opacity: 0.85 }), h('path', { key: `${key}-r-${String(i)}`, d: `M${String(x)} ${String(y)} Q${String((x + lx2) / 2 - ny * 4)} ${String((y + ly2) / 2 + nx * 4)} ${String(lx2)} ${String(ly2)}`, strokeWidth: 0.95, opacity: 0.8 }));
+                }
+                return nodes;
+            };
+            artwork = [
+                // Delicate celestial astrolabe arc in upper distance
+                h('circle', { cx: 296, cy: 118, r: 74, strokeDasharray: '3 5', strokeWidth: 0.75, opacity: 0.45 }),
+                h('circle', { cx: 296, cy: 118, r: 52, strokeWidth: 0.65, opacity: 0.35 }),
+                h('path', { d: 'M306 90 A28 28 0 1 0 306 146 A21 21 0 1 1 306 90 Z', strokeWidth: 1.05, opacity: 0.65 }),
+                ...buildFrond('f1', 26, 412, 260, 88, 92, 224, 13),
+                ...buildFrond('f2', 42, 416, 356, 204, 166, 304, 11),
+                ...buildFrond('f3', 14, 396, 134, 126, 36, 250, 9),
+            ];
+        }
+        else if (s === 'lily') {
+            // 04 Us — Lily of the Valley twin arched stems & protective leaves
+            placement = 'nm-wm-bl';
+            artwork = [
+                // Broad protective lily leaves with parallel veins
+                h('path', { d: 'M30 416 C28 296, 74 186, 152 104 C138 214, 108 320, 62 416', strokeWidth: 1.25 }),
+                h('path', { d: 'M46 412 C56 310, 92 214, 146 122', strokeWidth: 0.65, opacity: 0.55 }),
+                h('path', { d: 'M68 416 C124 342, 212 276, 336 254 C264 316, 178 370, 96 416', strokeWidth: 1.15, opacity: 0.85 }),
+                h('path', { d: 'M84 410 C150 356, 222 308, 314 268', strokeWidth: 0.65, opacity: 0.5 }),
+                // Twin arching flower stems
+                h('path', { d: 'M54 414 C96 290, 158 176, 266 112 C298 94, 332 94, 358 112', strokeWidth: 1.2 }),
+                h('path', { d: 'M66 416 C124 318, 198 228, 304 184 C332 172, 358 176, 378 194', strokeWidth: 1.0, opacity: 0.8 }),
+                // Hanging bell blossoms along stem 1 & 2
+                ...[
+                    { x: 186, y: 170, s: 1.05 },
+                    { x: 222, y: 140, s: 1.0 },
+                    { x: 262, y: 116, s: 0.95 },
+                    { x: 304, y: 102, s: 0.88 },
+                    { x: 344, y: 106, s: 0.78 },
+                    { x: 244, y: 214, s: 0.95 },
+                    { x: 288, y: 192, s: 0.9 },
+                    { x: 332, y: 180, s: 0.82 },
+                    { x: 368, y: 188, s: 0.72 },
+                ].flatMap((b, i) => [
+                    h('path', { key: `lk-${String(i)}`, d: `M${String(b.x)} ${String(b.y)} C${String(b.x + 2)} ${String(b.y + 10)}, ${String(b.x + 1)} ${String(b.y + 16)}, ${String(b.x - 1)} ${String(b.y + 20)}`, strokeWidth: 0.75, opacity: 0.75 }),
+                    h('path', {
+                        key: `lb-${String(i)}`,
+                        d: `M${String(b.x - 1)} ${String(b.y + 18)} C${String(b.x - 13 * b.s)} ${String(b.y + 22 * b.s)}, ${String(b.x - 14 * b.s)} ${String(b.y + 38 * b.s)}, ${String(b.x - 7 * b.s)} ${String(b.y + 42 * b.s)} Q${String(b.x - 1)} ${String(b.y + 37 * b.s)} ${String(b.x + 5 * b.s)} ${String(b.y + 42 * b.s)} C${String(b.x + 12 * b.s)} ${String(b.y + 38 * b.s)}, ${String(b.x + 11 * b.s)} ${String(b.y + 22 * b.s)}, ${String(b.x - 1)} ${String(b.y + 18)}`,
+                        strokeWidth: 1.0,
+                    }),
+                    h('circle', { key: `ld-${String(i)}`, cx: b.x - 1, cy: b.y + 41 * b.s, r: 1.4, fill: 'currentColor', stroke: 'none', opacity: 0.65 }),
+                ]),
+            ];
+        }
+        else if (s === 'poppy') {
+            // 05 Pen / Style — Wild Poppy & Quill-like Pinnate Leaves from bottom-right
+            placement = 'nm-wm-br';
+            artwork = [
+                // Graceful curved stems rising from bottom-right toward top-left
+                h('path', { d: 'M382 416 C356 320, 304 236, 212 146', strokeWidth: 1.3 }),
+                h('path', { d: 'M366 416 C300 342, 232 288, 126 238', strokeWidth: 1.1, opacity: 0.85 }),
+                h('path', { d: 'M396 414 C382 328, 364 252, 322 178 C314 162, 298 158, 292 172', strokeWidth: 0.95, opacity: 0.75 }),
+                // Grand ruffled open poppy blossom
+                h('path', { d: 'M212 146 C176 110, 186 58, 230 56 C264 56, 280 96, 246 134', strokeWidth: 1.2 }),
+                h('path', { d: 'M212 146 C164 134, 126 156, 134 196 C144 226, 190 218, 216 168', strokeWidth: 1.2 }),
+                h('path', { d: 'M222 150 C252 176, 298 172, 306 134 C310 104, 278 88, 244 128', strokeWidth: 1.15 }),
+                h('path', { d: 'M218 154 C202 198, 224 236, 260 226 C284 218, 282 176, 238 154', strokeWidth: 1.1, opacity: 0.85 }),
+                // Radiant poppy center seed-pod & stamens
+                h('circle', { cx: 218, cy: 146, r: 10, strokeWidth: 1.0 }),
+                h('circle', { cx: 218, cy: 146, r: 4.5, strokeWidth: 0.75, opacity: 0.7 }),
+                ...[0, 40, 80, 120, 160, 200, 240, 280, 320].map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    const x1 = 218 + Math.cos(rad) * 11;
+                    const y1 = 146 + Math.sin(rad) * 11;
+                    const x2 = 218 + Math.cos(rad) * 24;
+                    const y2 = 146 + Math.sin(rad) * 24;
+                    return h('path', { key: `st-${String(deg)}`, d: `M${String(x1)} ${String(y1)} L${String(x2)} ${String(y2)}`, strokeWidth: 0.7, opacity: 0.65 });
+                }),
+                // Side profile poppy blossom
+                h('path', { d: 'M126 238 C90 212, 86 174, 118 168 C142 164, 152 198, 134 228', strokeWidth: 1.1 }),
+                h('path', { d: 'M126 238 C86 244, 68 272, 92 292 C114 306, 140 280, 132 246', strokeWidth: 1.05, opacity: 0.85 }),
+                // Nodding bud
+                h('path', { d: 'M292 172 C280 186, 284 206, 298 210 C310 204, 308 184, 292 172', strokeWidth: 1.0, opacity: 0.8 }),
+                // Delicate deeply lobed leaves
+                h('path', { d: 'M338 338 C294 318, 258 326, 226 352 C264 358, 302 356, 338 338', strokeWidth: 0.9, opacity: 0.7 }),
+                h('path', { d: 'M364 368 C326 376, 294 390, 266 410 C306 404, 340 392, 364 368', strokeWidth: 0.85, opacity: 0.6 }),
+            ];
+        }
+        else {
+            // Right Sidebar Session Folio — Quiet Sweeping Olive Sprig from bottom-left
+            placement = 'nm-wm-bl';
+            artwork = [
+                h('path', { d: 'M18 416 C64 338, 132 254, 232 168 C272 134, 314 106, 364 82', strokeWidth: 1.3 }),
+                h('path', { d: 'M126 266 C144 210, 174 162, 224 114', strokeWidth: 1.0, opacity: 0.8 }),
+                h('path', { d: 'M186 210 C236 202, 286 206, 338 224', strokeWidth: 0.95, opacity: 0.75 }),
+                // Pairs of olive leaves with midribs
+                ...[
+                    { x: 88, y: 318, a: -65, l: 42 },
+                    { x: 96, y: 310, a: 12, l: 40 },
+                    { x: 152, y: 244, a: -72, l: 44 },
+                    { x: 162, y: 236, a: 6, l: 42 },
+                    { x: 214, y: 184, a: -66, l: 40 },
+                    { x: 224, y: 176, a: 10, l: 38 },
+                    { x: 278, y: 132, a: -58, l: 36 },
+                    { x: 290, y: 126, a: 16, l: 34 },
+                    { x: 336, y: 96, a: -42, l: 30 },
+                    { x: 180, y: 164, a: -82, l: 34 },
+                    { x: 254, y: 204, a: -24, l: 34 },
+                    { x: 288, y: 212, a: 32, l: 32 },
+                ].flatMap((lf, i) => {
+                    const rad = (lf.a * Math.PI) / 180;
+                    const ex = lf.x + Math.cos(rad) * lf.l;
+                    const ey = lf.y + Math.sin(rad) * lf.l;
+                    const mx = (lf.x + ex) / 2;
+                    const my = (lf.y + ey) / 2;
+                    const nx = -Math.sin(rad) * (lf.l * 0.24);
+                    const ny = Math.cos(rad) * (lf.l * 0.24);
+                    return [
+                        h('path', {
+                            key: `ol-${String(i)}`,
+                            d: `M${String(lf.x)} ${String(lf.y)} Q${String(mx + nx)} ${String(my + ny)} ${String(ex)} ${String(ey)} Q${String(mx - nx)} ${String(my - ny)} ${String(lf.x)} ${String(lf.y)}`,
+                            strokeWidth: 0.95,
+                        }),
+                        h('path', { key: `ov-${String(i)}`, d: `M${String(lf.x)} ${String(lf.y)} L${String(ex)} ${String(ey)}`, strokeWidth: 0.55, opacity: 0.5 }),
+                    ];
+                }),
+                // Three delicate olives
+                h('ellipse', { cx: 146, cy: 274, rx: 5.5, ry: 8, transform: 'rotate(-24 146 274)', strokeWidth: 1.0 }),
+                h('ellipse', { cx: 242, cy: 196, rx: 5, ry: 7.5, transform: 'rotate(18 242 196)', strokeWidth: 1.0 }),
+                h('ellipse', { cx: 202, cy: 142, rx: 4.5, ry: 6.5, transform: 'rotate(-16 202 142)', strokeWidth: 0.95 }),
+            ];
+        }
+        return h('svg', {
+            className: `nm-watermark ${placement} ${props.compact ? 'nm-wm-compact' : ''}`,
+            viewBox: '0 0 420 420',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+        }, ...artwork);
+    }
+    /** Central fine-line engraving plate rendered inside a Session Book Cover medallion. */
+    function BookCoverEngraving(props) {
+        const e = props.edition;
+        let art;
+        if (e === 'celestial') {
+            art = [
+                h('circle', { cx: 50, cy: 48, r: 30, strokeWidth: 0.9 }),
+                h('circle', { cx: 50, cy: 48, r: 22, strokeDasharray: '2 3', strokeWidth: 0.75, opacity: 0.75 }),
+                h('ellipse', { cx: 50, cy: 48, rx: 32, ry: 11, transform: 'rotate(-22 50 48)', strokeWidth: 0.85 }),
+                h('ellipse', { cx: 50, cy: 48, rx: 32, ry: 11, transform: 'rotate(26 50 48)', strokeWidth: 0.7, opacity: 0.65 }),
+                h('path', { d: 'M53 38 A10 10 0 1 0 53 58 A7.5 7.5 0 1 1 53 38 Z', strokeWidth: 1.05 }),
+                h('path', { d: 'M50 11 L50 18 M50 78 L50 85 M13 48 L20 48 M80 48 L87 48', strokeWidth: 0.8 }),
+                h('circle', { cx: 74, cy: 26, r: 1.6, fill: 'currentColor', stroke: 'none' }),
+                h('circle', { cx: 26, cy: 68, r: 1.2, fill: 'currentColor', stroke: 'none', opacity: 0.75 }),
+            ];
+        }
+        else if (e === 'iris') {
+            art = [
+                h('path', { d: 'M50 84 C50 66, 50 54, 50 38', strokeWidth: 1.15 }),
+                h('path', { d: 'M50 82 C36 68, 28 54, 24 34', strokeWidth: 0.9, opacity: 0.75 }),
+                h('path', { d: 'M50 82 C64 68, 72 54, 76 34', strokeWidth: 0.9, opacity: 0.75 }),
+                h('path', { d: 'M50 38 C38 26, 40 12, 50 10 C60 12, 62 26, 50 38', strokeWidth: 1.1 }),
+                h('path', { d: 'M48 40 C30 30, 18 38, 22 52 C32 58, 42 50, 48 42', strokeWidth: 1.05 }),
+                h('path', { d: 'M52 40 C70 30, 82 38, 78 52 C68 58, 58 50, 52 42', strokeWidth: 1.05 }),
+                h('path', { d: 'M50 44 C40 56, 42 68, 50 72 C58 68, 60 56, 50 44', strokeWidth: 1.0 }),
+                h('circle', { cx: 50, cy: 40, r: 2.2, fill: 'currentColor', stroke: 'none' }),
+            ];
+        }
+        else if (e === 'fern') {
+            art = [
+                h('circle', { cx: 64, cy: 30, r: 13, strokeWidth: 0.75, opacity: 0.5 }),
+                h('path', { d: 'M32 86 C36 60, 48 36, 66 14', strokeWidth: 1.15 }),
+                h('path', { d: 'M24 86 C26 66, 32 48, 42 28', strokeWidth: 0.95, opacity: 0.75 }),
+                h('path', { d: 'M40 86 C52 70, 66 56, 80 44', strokeWidth: 0.95, opacity: 0.75 }),
+                ...[
+                    [39, 68, 26, 62, 52, 70],
+                    [44, 56, 30, 48, 58, 58],
+                    [50, 44, 37, 36, 64, 46],
+                    [56, 32, 46, 25, 68, 34],
+                    [61, 22, 54, 17, 70, 24],
+                ].flatMap(([x, y, x1, y1, x2, y2], i) => [
+                    h('path', { key: `fl-${String(i)}`, d: `M${String(x)} ${String(y)} L${String(x1)} ${String(y1)}`, strokeWidth: 0.9 }),
+                    h('path', { key: `fr-${String(i)}`, d: `M${String(x)} ${String(y)} L${String(x2)} ${String(y2)}`, strokeWidth: 0.9 }),
+                ]),
+            ];
+        }
+        else if (e === 'rose') {
+            art = [
+                h('circle', { cx: 50, cy: 48, r: 30, strokeWidth: 1.0 }),
+                h('circle', { cx: 50, cy: 48, r: 24, strokeWidth: 0.7, opacity: 0.65 }),
+                h('circle', { cx: 50, cy: 48, r: 7, strokeWidth: 0.9 }),
+                ...[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => h('path', {
+                    key: `rp-${String(deg)}`,
+                    d: 'M50 41 C43 32, 45 21, 50 18 C55 21, 57 32, 50 41',
+                    transform: `rotate(${String(deg)} 50 48)`,
+                    strokeWidth: 0.9,
+                })),
+                h('circle', { cx: 50, cy: 48, r: 2.2, fill: 'currentColor', stroke: 'none' }),
+            ];
+        }
+        else if (e === 'lyre') {
+            art = [
+                // Laurel wreath
+                h('path', { d: 'M36 80 C16 68, 14 34, 34 18', strokeWidth: 1.0 }),
+                h('path', { d: 'M64 80 C84 68, 86 34, 66 18', strokeWidth: 1.0 }),
+                // Classical lyre arms & strings
+                h('path', { d: 'M36 28 C30 44, 34 62, 50 68 C66 62, 70 44, 64 28', strokeWidth: 1.15 }),
+                h('path', { d: 'M34 30 L66 30', strokeWidth: 1.1 }),
+                h('path', { d: 'M43 30 L43 65 M50 30 L50 67 M57 30 L57 65', strokeWidth: 0.75, opacity: 0.8 }),
+                h('path', { d: 'M42 74 L58 74', strokeWidth: 1.1 }),
+                h('circle', { cx: 50, cy: 18, r: 2.0, fill: 'currentColor', stroke: 'none' }),
+            ];
+        }
+        else {
+            // Art Deco gilded midnight fan
+            art = [
+                h('path', { d: 'M14 70 A36 36 0 0 1 86 70 Z', strokeWidth: 1.05 }),
+                h('path', { d: 'M24 70 A26 26 0 0 1 76 70', strokeWidth: 0.8, opacity: 0.7 }),
+                h('path', { d: 'M36 70 A14 14 0 0 1 64 70', strokeWidth: 0.8, opacity: 0.8 }),
+                ...[-75, -55, -35, -15, 0, 15, 35, 55, 75].map((deg) => {
+                    const rad = ((deg - 90) * Math.PI) / 180;
+                    const x = 50 + Math.cos(rad) * 35;
+                    const y = 70 + Math.sin(rad) * 35;
+                    return h('line', { key: `fn-${String(deg)}`, x1: 50, y1: 70, x2: x, y2: y, strokeWidth: 0.75, opacity: 0.8 });
+                }),
+                h('circle', { cx: 50, cy: 20, r: 2, fill: 'currentColor', stroke: 'none' }),
+                h('circle', { cx: 26, cy: 28, r: 1.2, fill: 'currentColor', stroke: 'none', opacity: 0.7 }),
+                h('circle', { cx: 74, cy: 28, r: 1.2, fill: 'currentColor', stroke: 'none', opacity: 0.7 }),
+            ];
+        }
+        return h('svg', {
+            className: 'nm-book-plate',
+            viewBox: '0 0 100 96',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+        }, ...art);
+    }
     // ── theme.js ───────────────────────────────────────────
     /**
-     * Classical Editorial, Botanical Line-Art SVGs & Babel Collector's Ticket
-     * Design System (`src/ui/theme.ts`).
+     * Classical Editorial, Gilded Botanical Line-Art & «Library of Babel»
+     * Ornate Collector's Ticket + Session Book Cover Design System (`src/ui/theme.ts`).
      *
      * Visual anchors:
      *  - 19th-century European literary supplement (`HEIMA ILLUSTRÉ`) double-hairline masthead
-     *  - Botanical specimen fine linework (`FLORA`) — monochrome 0.9px vector strokes
-     *  - Scalloped-corner collector's ticket stub (`Yau & Kael Cinema` / Library of Babel)
-     *  - Forking-vine 1-hop neighborhood graph (`The Garden of Forking Paths`)
+     *  - Large asymmetrical engraved botanical background watermarks (`FLORA`) — unique per page
+     *  - Ornate scalloped-corner collector's ticket stub (`Yau & Kael Cinema` / Library of Babel)
+     *  - «One Session, One Book» gilded hardcover covers opening into tabbed reading folios
+     *  - Forking-vine 1-hop botanical relationship drawer
      */
 
     /** Single-encoded `#` (%23g) fractal paper grain — NEVER double-encode (%2523). */
@@ -166,80 +563,68 @@ window.__ModuleLoader__.load({
             'aria-hidden': 'true',
         }, h('path', { d: 'M4.5 3.5h8.5a2 2 0 0 1 2 2v11l-3.2-1.8L8.5 16.5H4.5z' }), h('path', { d: 'M10 12.2C10 9.6 11.4 7.8 13.5 6.8' }), h('path', { d: 'M10 10.6C8.6 9.9 7.7 8.9 7.4 7.6' }), h('circle', { cx: 13.8, cy: 6.4, r: 0.9, fill: 'currentColor', stroke: 'none' }));
     }
-    /** Symmetrical botanical iris/olive flourish flanking mastheads and section dividers. */
+    /** Symmetrical gilded botanical scrollwork flanking mastheads and section dividers. */
     function BotanicalFlourish(props) {
-        const w = props.wide ? 110 : 68;
+        const w = props.wide ? 136 : 74;
         const sprig = (flip) => h('svg', {
             width: w,
-            height: 16,
-            viewBox: '0 0 88 16',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 0.85,
-            strokeLinecap: 'round',
-            className: 'nm-flourish-svg',
-            style: flip ? { transform: 'scaleX(-1)' } : undefined,
-            'aria-hidden': 'true',
-        }, h('path', { d: 'M2 8 C20 8, 34 8, 84 8' }), h('path', { d: 'M24 8 C30 3, 38 3, 44 7' }), h('path', { d: 'M34 8 C40 13, 48 13, 54 9' }), h('path', { d: 'M56 8 C61 4, 68 4, 73 7.5' }), h('circle', { cx: 81, cy: 8, r: 1.3, fill: 'currentColor', stroke: 'none' }));
-        return h('div', { className: 'nm-flourish' }, sprig(false), props.label ? h('span', { className: 'nm-flourish-label' }, props.label) : h('span', { className: 'nm-flourish-dot' }, '✦'), sprig(true));
-    }
-    /** Forking vine botanical arch header for «The Garden of Forking Paths» settings page. */
-    function GardenVineArch() {
-        return h('svg', {
-            className: 'nm-garden-arch',
-            viewBox: '0 0 420 56',
+            height: 20,
+            viewBox: '0 0 112 20',
             fill: 'none',
             stroke: 'currentColor',
             strokeWidth: 0.9,
             strokeLinecap: 'round',
+            className: 'nm-flourish-svg',
+            style: flip ? { transform: 'scaleX(-1)' } : undefined,
             'aria-hidden': 'true',
-        }, h('path', { d: 'M14 50 C14 22, 64 10, 210 10 C356 10, 406 22, 406 50' }), h('path', { d: 'M32 50 C48 28, 92 20, 210 18 C328 20, 372 28, 388 50', opacity: 0.45 }), h('path', { d: 'M122 14 C132 5, 146 6, 152 12' }), h('path', { d: 'M298 14 C288 5, 274 6, 268 12' }), h('path', { d: 'M172 11 C182 3, 194 4, 200 10' }), h('path', { d: 'M248 11 C238 3, 226 4, 220 10' }), h('circle', { cx: 210, cy: 10, r: 2.6 }), h('circle', { cx: 210, cy: 10, r: 0.9, fill: 'currentColor', stroke: 'none' }), h('path', { d: 'M203 18 L210 14 L217 18', opacity: 0.6 }));
+        }, h('path', { d: 'M2 10 C22 10, 44 10, 106 10' }), h('path', { d: 'M18 10 C26 3, 38 3, 46 8.5' }), h('path', { d: 'M32 10 C40 17, 52 17, 60 11.5' }), h('path', { d: 'M56 10 C64 4, 76 4, 83 9' }), h('path', { d: 'M72 10 C78 15, 88 15, 94 11', opacity: 0.7 }), h('path', { d: 'M94 10 C98 7, 102 7, 105 10 C102 13, 98 13, 94 10' }), h('circle', { cx: 108, cy: 10, r: 1.4, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 46, cy: 5, r: 0.9, fill: 'currentColor', stroke: 'none', opacity: 0.7 }));
+        return h('div', { className: 'nm-flourish' }, sprig(false), props.label
+            ? h('span', { className: 'nm-flourish-label' }, props.label)
+            : h('span', { className: 'nm-flourish-dot' }, '❖'), sprig(true));
     }
-    /** Classical 1px monochrome line-art emblem per memory kind. */
+    /** Classical fine-line engraved emblem per memory kind. */
     function SpecimenCrest(props) {
         const k = props.kind;
         let paths;
         if (k === 'decision') {
-            // Ornate key: settled choice & reversal
             paths = [
-                h('circle', { cx: 7, cy: 10, r: 3.3 }),
-                h('path', { d: 'M10.3 10h7.2M15 10v2.6M17.2 10v2' }),
+                h('circle', { cx: 6.8, cy: 10, r: 3.4 }),
+                h('circle', { cx: 6.8, cy: 10, r: 1.1, fill: 'currentColor', stroke: 'none' }),
+                h('path', { d: 'M10.2 10h7.4M14.8 10v2.8M17.2 10v2.1' }),
             ];
         }
         else if (k === 'verbatim') {
-            // Celestial astrolabe star-lens: grounded living moment
             paths = [
-                h('circle', { cx: 10, cy: 10, r: 5.2, opacity: 0.55 }),
-                h('path', { d: 'M10 3v14M3 10h14' }),
-                h('circle', { cx: 10, cy: 10, r: 1.5, fill: 'currentColor', stroke: 'none' }),
+                h('circle', { cx: 10, cy: 10, r: 5.5, opacity: 0.55 }),
+                h('path', { d: 'M10 2.6v14.8M2.6 10h14.8' }),
+                h('path', { d: 'M6.2 6.2l7.6 7.6M13.8 6.2l-7.6 7.6', opacity: 0.4 }),
+                h('circle', { cx: 10, cy: 10, r: 1.6, fill: 'currentColor', stroke: 'none' }),
             ];
         }
         else if (k === 'habit') {
-            // Lunar phase ring: recurring pattern across sessions
             paths = [
-                h('circle', { cx: 10, cy: 10, r: 6, opacity: 0.45 }),
-                h('path', { d: 'M11.6 5.4a4.8 4.8 0 1 0 0 9.2 3.7 3.7 0 1 1 0-9.2z' }),
+                h('circle', { cx: 10, cy: 10, r: 6.2, opacity: 0.45 }),
+                h('path', { d: 'M11.6 5.2a4.9 4.9 0 1 0 0 9.6 3.7 3.7 0 1 1 0-9.6z' }),
+                h('circle', { cx: 14.8, cy: 6.4, r: 0.9, fill: 'currentColor', stroke: 'none' }),
             ];
         }
         else if (k === 'motif') {
-            // Intertwined twin botanical vines: woven thread
             paths = [
-                h('path', { d: 'M4 15 C7 11, 13 9, 16 5' }),
-                h('path', { d: 'M4 5 C8 8, 12 12, 16 15', opacity: 0.6 }),
-                h('circle', { cx: 10, cy: 10, r: 1.4 }),
+                h('path', { d: 'M3.5 15.5 C7 11, 13 9, 16.5 4.5' }),
+                h('path', { d: 'M3.5 4.5 C8 8, 12 12, 16.5 15.5', opacity: 0.65 }),
+                h('circle', { cx: 10, cy: 10, r: 1.7 }),
             ];
         }
         else {
-            // Delicate fern frond: note
             paths = [
-                h('path', { d: 'M5 15 C7 10, 11 7, 15 4' }),
-                h('path', { d: 'M7.5 11.5 L5.5 9.5M10 9.2 L8 7.2M12.3 7.2 L10.5 5.4' }),
-                h('path', { d: 'M8.5 11.5 L11 12.2M10.8 9.2 L13.2 9.8' }),
+                h('path', { d: 'M4.5 15.5 C7 10, 11 7, 15.5 3.8' }),
+                h('path', { d: 'M7.2 11.8 L5.1 9.6M9.8 9.4 L7.8 7.2M12.2 7.2 L10.4 5.2' }),
+                h('path', { d: 'M8.4 11.6 L11.2 12.4M10.8 9.2 L13.4 9.9' }),
             ];
         }
         return h('svg', {
-            width: 18,
-            height: 18,
+            width: 19,
+            height: 19,
             viewBox: '0 0 20 20',
             fill: 'none',
             stroke: 'currentColor',
@@ -250,7 +635,7 @@ window.__ModuleLoader__.load({
             'aria-hidden': 'true',
         }, ...paths);
     }
-    /** 1-Hop Forking Path Botanical Relationship Drawer (`The Garden of Forking Paths`). */
+    /** 1-Hop Forking Path Botanical Relationship Drawer. */
     function ForkingPathGraph(props) {
         if (props.loading) {
             return h('div', { className: 'nm-forkpath nm-muted' }, '正在读取关联条目…');
@@ -258,28 +643,30 @@ window.__ModuleLoader__.load({
         if (props.edges.length === 0) {
             return h('div', { className: 'nm-forkpath nm-muted' }, '暂无关联条目。');
         }
-        return h('div', { className: 'nm-forkpath' }, h('div', { className: 'nm-forkhead' }, '关联脉络'), ...props.edges.map((edge, idx) => h('div', { key: `${edge.relation}-${edge.targetId}-${String(idx)}`, className: 'nm-forkrow' }, h('svg', {
-            width: 24,
-            height: 28,
-            viewBox: '0 0 24 28',
+        return h('div', { className: 'nm-forkpath' }, h('div', { className: 'nm-forkhead' }, '✦ 关联脉络'), ...props.edges.map((edge, idx) => h('div', { key: `${edge.relation}-${edge.targetId}-${String(idx)}`, className: 'nm-forkrow' }, h('svg', {
+            width: 26,
+            height: 30,
+            viewBox: '0 0 26 30',
             fill: 'none',
             stroke: 'currentColor',
             strokeWidth: 0.95,
             className: 'nm-forkvine',
             'aria-hidden': 'true',
-        }, h('path', { d: 'M6 0 L6 14 C6 20, 12 20, 20 20' }), h('circle', { cx: 20, cy: 20, r: 2.2, fill: 'currentColor', stroke: 'none' }), h('path', { d: 'M6 10 C10 8, 12 6, 13 4', opacity: 0.55 })), h('button', {
+        }, h('path', { d: 'M6 0 L6 15 C6 21, 13 21, 21 21' }), h('circle', { cx: 21, cy: 21, r: 2.3, fill: 'currentColor', stroke: 'none' }), h('path', { d: 'M6 10 C10 8, 13 6, 14 3.5', opacity: 0.65 }), h('path', { d: 'M6 16 C3 14, 2 12, 2.5 9.5', opacity: 0.45 })), h('button', {
             type: 'button',
             className: `nm-forkcard ${edge.relation === 'superseded_by' ? 'nm-forkwarn' : ''}`,
             onClick: () => props.onJump?.(edge),
         }, h('div', { className: 'nm-forkmeta' }, h('span', { className: 'nm-forkrel' }, relationLabel(edge.relation)), h('span', { className: 'nm-forktitle' }, edge.label)), edge.excerpt ? h('div', { className: 'nm-forkexcerpt' }, edge.excerpt) : null))));
     }
-    /** Library of Babel Scalloped-Corner Collector's Ticket Card. */
+    /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card. */
     function CollectorTicket(props) {
         const m = props.memory;
         const parts = m.body.split(/\n(?=##\s+后来再看)/);
         const mainBody = parts[0] ?? m.body;
         const revisits = parts.slice(1);
-        return h('article', { className: `nm-collector-ticket ${m.status === 'superseded' ? 'nm-ticket-void' : ''}` }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h(SpecimenCrest, { kind: m.kind }), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), h('p', { className: 'nm-ticket-body' }, mainBody.trim()), m.quote
+        return h('article', {
+            className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
+        }, h('div', { className: 'nm-ticket-inner' }, h(TicketLaceRule, null), h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), h('p', { className: 'nm-ticket-body' }, mainBody.trim()), m.quote
             ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), m.quote)
             : null, m.supersededReason
             ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
@@ -291,27 +678,108 @@ window.__ModuleLoader__.load({
             })
             : null, h('footer', { className: 'nm-ticket-stub' }, h('span', { className: 'nm-stub-code' }, `NO. ${shortTicketCode(m.id)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${provLabel(m.provenance)} · ${trackLabel(m.track)}`), h('div', { className: 'nm-stub-actions' }, props.actions ?? null))));
     }
+    /** «One Session, One Book» Hardcover Collector's Book Cover Card. */
+    function SessionBookCard(props) {
+        const s = props.session;
+        const ed = pickBookEdition(s.id);
+        const dateLabel = s.updatedAt ? s.updatedAt.slice(5, 10).replace('-', '.') : '';
+        return h('button', {
+            type: 'button',
+            className: `nm-book-card nm-ed-${ed.key} ${props.active ? 'nm-book-open' : ''} ${s.status === 'sealed' ? 'nm-book-sealed' : ''}`,
+            onClick: props.onOpen,
+        }, h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }), h('div', { className: 'nm-book-face' }, h('div', { className: 'nm-book-top' }, h('span', { className: 'nm-book-numeral' }, `VOL. ${ed.numeral}`), h('span', { className: 'nm-book-track' }, trackLabel(s.track))), h('div', { className: 'nm-book-window' }, h(BookCoverEngraving, { edition: ed.key })), h('div', { className: 'nm-book-title' }, s.title), h('div', { className: 'nm-book-foot' }, h('span', null, `${String(s.turnCount)} 轮`), h('span', null, `${dateLabel || s.shortId}`))));
+    }
+    /** Opened Hardcover Session Book with table of contents & categorized chapter browsing. */
+    function OpenBookFolio(props) {
+        const s = props.session;
+        const ed = pickBookEdition(s.id);
+        const ch = props.chapter;
+        const chapters = [
+            { key: 'now', label: '此刻在场', empty: !s.page.now && !s.page.open && !s.page.facts },
+            { key: 'notes', label: '页边批注', count: s.notes.length, empty: s.notes.length === 0 },
+            { key: 'decisions', label: '决定账本', count: s.decisions.length, empty: s.decisions.length === 0 },
+            { key: 'scenes', label: '第一现场', count: s.scenes.length, empty: s.scenes.length === 0 },
+            { key: 'memories', label: '本场手记', count: s.memories.length, empty: s.memories.length === 0 },
+        ];
+        let chapterBody;
+        if (ch === 'now') {
+            chapterBody = h('div', null, h('p', { className: 'nm-ticket-body' }, s.page.now || '（这场对话的此刻在场尚未起笔。）'), s.page.open
+                ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场未完'), h('p', { className: 'nm-ticket-body' }, s.page.open))
+                : null, s.page.facts
+                ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场更正'), h('p', { className: 'nm-ticket-body' }, s.page.facts))
+                : null);
+        }
+        else if (ch === 'notes') {
+            chapterBody =
+                s.notes.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无页边批注。')
+                    : h('div', null, ...s.notes.map((n) => h('div', { key: `bn-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
+                        ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `br-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
+                        : null)));
+        }
+        else if (ch === 'decisions') {
+            chapterBody =
+                s.decisions.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无沉淀的决定。')
+                    : h('div', null, ...s.decisions.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
+        }
+        else if (ch === 'scenes') {
+            chapterBody =
+                s.scenes.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无抓取的第一现场。')
+                    : h('div', null, ...s.scenes.map((sc) => h('div', { key: sc.id, className: 'nm-note-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, `第 ${String(sc.turn)} 轮`), h('strong', null, sc.title)), h('p', { className: 'nm-ticket-body', style: { marginTop: '4px' } }, sc.body), sc.quote ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), sc.quote) : null)));
+        }
+        else {
+            chapterBody =
+                s.memories.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无提炼的跨会话手记。')
+                    : h('div', null, ...s.memories.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
+        }
+        return h('article', { className: `nm-open-book nm-ed-${ed.key}` }, h(FrameCorners, null), h('header', { className: 'nm-open-book-head' }, h('div', { className: 'nm-open-book-emblem' }, h(BookCoverEngraving, { edition: ed.key })), h('div', { style: { flex: '1', minWidth: '0' } }, h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`), h('h3', { className: 'nm-open-book-title' }, s.title)), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书')), h('nav', { className: 'nm-book-toc', 'aria-label': '书内目录' }, ...chapters.map((item) => h('button', {
+            key: item.key,
+            type: 'button',
+            className: `nm-book-chbtn ${ch === item.key ? 'nm-on' : ''} ${item.empty ? 'nm-ch-empty' : ''}`,
+            onClick: () => props.onSelectChapter(item.key),
+        }, item.label, item.count !== undefined ? h('span', { className: 'nm-ch-count' }, String(item.count)) : null))), h('div', { className: 'nm-open-book-body' }, chapterBody));
+    }
     const CLIENT_CSS = `
     .nm-page, .nm-tab {
+      color-scheme: dark;
       --nm-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
       --nm-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
       --nm-mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-      --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #1B1820) 96%, #2A2334);
-      --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #221E29) 92%, #2E273B);
-      --nm-ticket: color-mix(in srgb, var(--dsw-alias-surface-secondary, #24202D) 94%, #312940);
+      --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #1B1820) 94%, #241D2E);
+      --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #211D29) 92%, #2B2337);
+      --nm-ticket: color-mix(in srgb, var(--dsw-alias-surface-secondary, #25202E) 94%, #312740);
       --nm-ink: var(--dsw-alias-label-primary, #ECE7F2);
-      --nm-ink2: color-mix(in srgb, var(--dsw-alias-label-secondary, #B5ADC2) 92%, var(--nm-ink));
+      --nm-ink2: color-mix(in srgb, var(--dsw-alias-label-secondary, #B5ADC2) 94%, var(--nm-ink));
       --nm-accent: #B5A8D5;
-      --nm-accent-soft: color-mix(in srgb, var(--nm-accent) 15%, transparent);
-      --nm-accent-mid: color-mix(in srgb, var(--nm-accent) 26%, transparent);
-      --nm-rule: color-mix(in srgb, var(--nm-ink) 16%, transparent);
-      --nm-rule-strong: color-mix(in srgb, var(--nm-accent) 38%, transparent);
-      --nm-flora: color-mix(in srgb, var(--nm-accent) 34%, transparent);
-      --nm-warn: #D49B6A;
-      --nm-danger: #D97A7A;
+      --nm-gold: #D8BE8B;
+      --nm-gold-soft: color-mix(in srgb, var(--nm-gold) 15%, transparent);
+      --nm-gold-rule: color-mix(in srgb, var(--nm-gold) 36%, transparent);
+      --nm-accent-soft: color-mix(in srgb, var(--nm-accent) 16%, transparent);
+      --nm-accent-mid: color-mix(in srgb, var(--nm-accent) 28%, transparent);
+      --nm-rule: color-mix(in srgb, var(--nm-ink) 15%, transparent);
+      --nm-rule-strong: color-mix(in srgb, var(--nm-gold) 36%, var(--nm-accent));
+      --nm-flora: color-mix(in srgb, var(--nm-gold) 44%, var(--nm-accent));
+      --nm-wm-color: color-mix(in srgb, var(--nm-gold) 56%, var(--nm-accent));
+      --nm-wm-opacity: 0.20;
+      --nm-shadow: 0 10px 28px rgba(8, 5, 14, 0.34);
+      --nm-glow: 0 0 0 1px color-mix(in srgb, var(--nm-gold) 34%, transparent), 0 10px 24px rgba(10, 6, 18, 0.38);
+      --nm-warn: #DFA46E;
+      --nm-danger: #DF8282;
+      --nm-jewel-decision: #D8BE8B;
+      --nm-jewel-verbatim: #8FB4DC;
+      --nm-jewel-note: #8EC0A9;
+      --nm-jewel-habit: #B5A8D5;
+      --nm-jewel-motif: #D894A7;
+      position: relative;
       color: var(--nm-ink);
       background-color: var(--nm-surface);
-      background-image: url("${PAPER_GRAIN_SVG}");
+      background-image:
+        radial-gradient(620px 360px at 88% -6%, color-mix(in srgb, var(--nm-gold) 10%, transparent), transparent 72%),
+        radial-gradient(560px 420px at 6% 96%, color-mix(in srgb, var(--nm-accent) 12%, transparent), transparent 70%),
+        url("${PAPER_GRAIN_SVG}");
       font-family: var(--nm-body);
       font-size: 13px;
       line-height: 1.8;
@@ -320,97 +788,452 @@ window.__ModuleLoader__.load({
 
     @media (prefers-color-scheme: light) {
       .nm-page, .nm-tab {
+        color-scheme: light;
         --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #F7F3EB) 94%, #EFE8D9);
         --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #FCF9F2) 96%, #F3ECE0);
         --nm-ticket: #FDFBF6;
         --nm-ink: #241F29;
         --nm-ink2: #574F63;
         --nm-accent: #6A5594;
-        --nm-rule: rgba(58, 46, 74, 0.17);
-        --nm-rule-strong: rgba(106, 85, 148, 0.36);
-        --nm-flora: rgba(106, 85, 148, 0.30);
+        --nm-gold: #9A7437;
+        --nm-gold-soft: rgba(154, 116, 55, 0.11);
+        --nm-gold-rule: rgba(154, 116, 55, 0.34);
+        --nm-rule: rgba(58, 46, 74, 0.16);
+        --nm-rule-strong: rgba(138, 104, 58, 0.36);
+        --nm-flora: rgba(124, 92, 54, 0.44);
+        --nm-wm-color: #7D5E3B;
+        --nm-wm-opacity: 0.19;
+        --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
+        --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
         --nm-warn: #9E622B;
         --nm-danger: #A63A3A;
+        --nm-jewel-decision: #9A7437;
+        --nm-jewel-verbatim: #3A648F;
+        --nm-jewel-note: #3A765F;
+        --nm-jewel-habit: #6A5594;
+        --nm-jewel-motif: #9A4862;
       }
     }
 
     :root[data-theme="light"] .nm-page, :root[data-theme="light"] .nm-tab,
     .light .nm-page, .light .nm-tab {
+      color-scheme: light;
       --nm-surface: #F7F3EB;
       --nm-card: #FCF9F2;
       --nm-ticket: #FDFBF6;
       --nm-ink: #241F29;
       --nm-ink2: #574F63;
       --nm-accent: #6A5594;
-      --nm-rule: rgba(58, 46, 74, 0.17);
-      --nm-rule-strong: rgba(106, 85, 148, 0.36);
-      --nm-flora: rgba(106, 85, 148, 0.30);
+      --nm-gold: #9A7437;
+      --nm-gold-soft: rgba(154, 116, 55, 0.11);
+      --nm-gold-rule: rgba(154, 116, 55, 0.34);
+      --nm-rule: rgba(58, 46, 74, 0.16);
+      --nm-rule-strong: rgba(138, 104, 58, 0.36);
+      --nm-flora: rgba(124, 92, 54, 0.44);
+      --nm-wm-color: #7D5E3B;
+      --nm-wm-opacity: 0.19;
+      --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
+      --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
       --nm-warn: #9E622B;
       --nm-danger: #A63A3A;
+      --nm-jewel-decision: #9A7437;
+      --nm-jewel-verbatim: #3A648F;
+      --nm-jewel-note: #3A765F;
+      --nm-jewel-habit: #6A5594;
+      --nm-jewel-motif: #9A4862;
     }
 
-    .nm-page { height: 100%; overflow-y: auto; padding: 24px 28px 48px; }
-    .nm-shell { max-width: 820px; margin: 0 auto; }
-    .nm-tab { height: 100%; overflow-y: auto; padding: 14px 16px 40px; }
+    .nm-page { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 56px; }
+    .nm-shell { position: relative; z-index: 1; max-width: 860px; margin: 0 auto; }
+    .nm-tab { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 44px; }
+    .nm-tab-inner { position: relative; z-index: 1; }
 
-    /* Editorial Masthead & Botanical Flourish */
-    .nm-masthead { border-top: 2px solid var(--nm-rule-strong); border-bottom: 1px solid var(--nm-rule); padding: 8px 0 12px; margin-bottom: 14px; text-align: center; }
-    .nm-mast-meta { display: flex; justify-content: space-between; align-items: center; font: 400 10px/1.4 var(--nm-mono); letter-spacing: .12em; color: var(--nm-ink2); padding-bottom: 8px; border-bottom: 1px solid var(--nm-rule); }
-    .nm-mast-title { margin: 10px 0 4px; font: 600 22px/1.3 var(--nm-serif); letter-spacing: .16em; color: var(--nm-ink); }
-    .nm-mast-sub { font: 400 11px/1.5 var(--nm-serif); letter-spacing: .14em; color: var(--nm-ink2); }
+    /* Large Asymmetrical Background Botanical Watermark Layer */
+    .nm-watermark {
+      position: fixed;
+      width: 520px;
+      height: 520px;
+      color: var(--nm-wm-color);
+      opacity: var(--nm-wm-opacity);
+      pointer-events: none;
+      z-index: 0;
+      transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-wm-bl { left: -24px; bottom: -20px; }
+    .nm-wm-tr { right: -20px; top: 4px; }
+    .nm-wm-br { right: -22px; bottom: -20px; }
+    .nm-wm-compact { position: sticky; float: left; width: 320px; height: 320px; margin-bottom: -320px; left: -16px; top: calc(100% - 300px); opacity: calc(var(--nm-wm-opacity) * 0.95); }
 
-    .nm-flourish { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0; color: var(--nm-flora); }
+    /* Editorial Masthead & Gilded Botanical Flourish */
+    .nm-masthead {
+      position: relative;
+      border-top: 2px solid var(--nm-gold);
+      border-bottom: 1px solid var(--nm-rule-strong);
+      padding: 8px 0 14px;
+      margin-bottom: 16px;
+      text-align: center;
+      box-shadow: inset 0 4px 0 -2px var(--nm-rule);
+    }
+    .nm-mast-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font: 400 10.5px/1.4 var(--nm-mono);
+      letter-spacing: .16em;
+      color: var(--nm-ink2);
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--nm-rule);
+      font-variant-numeric: tabular-nums;
+    }
+    .nm-mast-title {
+      margin: 12px 0 4px;
+      font: 600 26px/1.25 var(--nm-serif);
+      letter-spacing: .22em;
+      color: var(--nm-ink);
+      text-shadow: 0 1px 12px color-mix(in srgb, var(--nm-gold) 18%, transparent);
+    }
+    .nm-mast-sub { font: 400 11.5px/1.5 var(--nm-serif); letter-spacing: .14em; color: var(--nm-ink2); }
+
+    .nm-flourish { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 6px 0 2px; color: var(--nm-flora); }
     .nm-flourish-svg { flex: 0 0 auto; }
-    .nm-flourish-label { font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .18em; color: var(--nm-ink2); }
-    .nm-flourish-dot { font-size: 10px; color: var(--nm-accent); opacity: .75; }
-
-    .nm-garden-arch { display: block; width: 100%; max-width: 440px; height: 48px; margin: 0 auto 4px; color: var(--nm-flora); }
+    .nm-flourish-label { font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .16em; color: var(--nm-ink2); }
+    .nm-flourish-dot { font-size: 11px; color: var(--nm-gold); opacity: .88; }
 
     /* Navigation */
-    .nm-nav { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--nm-rule); border-bottom: 1px solid var(--nm-rule); margin-bottom: 18px; }
-    .nm-navbtn { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 12px; background: transparent; border: 1px solid transparent; border-radius: 999px; cursor: pointer; color: var(--nm-ink2); font: 400 12.5px/1.6 var(--nm-serif); letter-spacing: .08em; transition: all .15s ease; }
-    .nm-navbtn:hover { color: var(--nm-ink); border-color: var(--nm-rule); }
-    .nm-navbtn.nm-on { color: var(--nm-ink); border-color: var(--nm-accent); background: var(--nm-accent-soft); }
-    .nm-navnum { font: 400 9.5px/1 var(--nm-mono); color: var(--nm-accent); opacity: .85; }
+    .nm-nav {
+      display: flex;
+      justify-content: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      padding: 8px 0;
+      border-top: 1px solid var(--nm-rule);
+      border-bottom: 1px solid var(--nm-rule-strong);
+      margin-bottom: 20px;
+    }
+    .nm-navbtn {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      padding: 4px 11px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      cursor: pointer;
+      color: var(--nm-ink2);
+      font: 500 12.5px/1.55 var(--nm-serif);
+      letter-spacing: .08em;
+      white-space: nowrap;
+      transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-navbtn:hover { color: var(--nm-ink); border-color: var(--nm-gold-rule); background: var(--nm-gold-soft); }
+    .nm-navbtn.nm-on {
+      color: var(--nm-ink);
+      border-color: var(--nm-gold);
+      background: linear-gradient(135deg, var(--nm-gold-soft), var(--nm-accent-soft));
+      box-shadow: 0 2px 10px color-mix(in srgb, var(--nm-gold) 14%, transparent);
+    }
+    .nm-navnum { font: 400 9.5px/1 var(--nm-mono); color: var(--nm-gold); opacity: .92; }
 
-    /* Framed Panels & Specimen Sections */
-    .nm-frame { position: relative; border: 1px solid var(--nm-rule-strong); border-radius: 10px; background: var(--nm-card); padding: 16px 18px; margin-bottom: 16px; box-shadow: inset 0 0 0 3px var(--nm-surface), inset 0 0 0 4px var(--nm-rule); }
-    .nm-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px dotted var(--nm-rule); }
-    .nm-sec-title { font: 600 14px/1.4 var(--nm-serif); letter-spacing: .1em; color: var(--nm-ink); }
-    .nm-sec-sub { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); }
+    /* Framed Panels with Baroque Corner Filigree */
+    .nm-frame {
+      position: relative;
+      border: 1px solid var(--nm-rule-strong);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--nm-card) 84%, transparent);
+      backdrop-filter: blur(2px);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--nm-surface) 72%, transparent), inset 0 0 0 4px var(--nm-rule), var(--nm-shadow);
+    }
+    .nm-corners { position: absolute; inset: 5px; pointer-events: none; color: var(--nm-gold); opacity: .55; }
+    .nm-corner { position: absolute; width: 22px; height: 22px; }
+    .nm-c-tl { top: 0; left: 0; }
+    .nm-c-tr { top: 0; right: 0; transform: scaleX(-1); }
+    .nm-c-bl { bottom: 0; left: 0; transform: scaleY(-1); }
+    .nm-c-br { bottom: 0; right: 0; transform: scale(-1); }
+
+    .nm-sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 0 0 12px;
+      padding-bottom: 7px;
+      border-bottom: 1px dashed var(--nm-gold-rule);
+    }
+    .nm-sec-title { font: 600 14.5px/1.4 var(--nm-serif); letter-spacing: .12em; color: var(--nm-ink); }
+    .nm-sec-sub { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); font-variant-numeric: tabular-nums; }
 
     /* Catalog Leader Rows */
-    .nm-catalog-row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 6px; background: transparent; border: none; border-radius: 6px; cursor: pointer; text-align: left; color: var(--nm-ink); font: inherit; transition: background .15s ease; }
-    .nm-catalog-row:hover { background: var(--nm-accent-soft); }
-    .nm-catalog-row.nm-on { background: var(--nm-accent-soft); box-shadow: inset 2px 0 0 var(--nm-accent); }
-    .nm-leader { flex: 1; border-bottom: 1px dotted var(--nm-rule); transform: translateY(-3px); min-width: 16px; }
-    .nm-row-num { font: 400 10px/1 var(--nm-mono); color: var(--nm-accent); }
-    .nm-row-meta { font: 400 11px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
-
-    /* Babel Collector's Scalloped Ticket Card */
-    .nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-    .nm-collector-ticket {
-      position: relative;
-      padding: 5px;
-      border: 1px solid var(--nm-rule-strong);
-      background:
-        radial-gradient(circle 7px at 0 0, var(--nm-surface) 98%, transparent 100%),
-        radial-gradient(circle 7px at 100% 0, var(--nm-surface) 98%, transparent 100%),
-        radial-gradient(circle 7px at 0 100%, var(--nm-surface) 98%, transparent 100%),
-        radial-gradient(circle 7px at 100% 100%, var(--nm-surface) 98%, transparent 100%),
-        var(--nm-ticket);
-      border-radius: 4px;
-      margin: 8px 0;
+    .nm-catalog-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 10px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--nm-ink);
+      font: inherit;
+      transition: background-color 160ms ease, border-color 160ms ease;
     }
-    .nm-ticket-void { opacity: .76; }
-    .nm-ticket-inner { border: 1px solid var(--nm-rule); padding: 11px 13px 9px; }
-    .nm-ticket-head { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
-    .nm-crest { flex: 0 0 auto; color: var(--nm-accent); }
-    .nm-ticket-title { flex: 1; min-width: 0; font: 600 13.5px/1.45 var(--nm-serif); color: var(--nm-ink); }
+    .nm-catalog-row:hover { background: var(--nm-gold-soft); border-color: var(--nm-gold-rule); }
+    .nm-catalog-row.nm-on {
+      background: linear-gradient(90deg, var(--nm-gold-soft), var(--nm-accent-soft));
+      border-color: var(--nm-gold-rule);
+      box-shadow: inset 3px 0 0 var(--nm-gold);
+    }
+    .nm-leader { flex: 1; border-bottom: 1px dotted var(--nm-rule); transform: translateY(-3px); min-width: 16px; }
+    .nm-row-num { font: 400 10.5px/1 var(--nm-mono); color: var(--nm-gold); }
+    .nm-row-meta { font: 400 11.5px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
+
+    /* «One Session, One Book» Hardcover Bookshelf & Opened Reading Book */
+    .nm-book-shelf {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 14px;
+      margin-top: 6px;
+    }
+    .nm-book-card {
+      --ed-tone: var(--nm-gold);
+      --ed-bg: color-mix(in srgb, var(--nm-ticket) 92%, #2B2440);
+      position: relative;
+      display: flex;
+      padding: 0;
+      border: 1px solid color-mix(in srgb, var(--ed-tone) 44%, var(--nm-rule));
+      border-radius: 4px 8px 8px 4px;
+      background: var(--ed-bg);
+      color: var(--nm-ink);
+      cursor: pointer;
+      text-align: left;
+      overflow: hidden;
+      box-shadow: 2px 5px 14px rgba(8, 5, 14, 0.28), inset 0 0 0 1px color-mix(in srgb, var(--ed-tone) 18%, transparent);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+    }
+    .nm-book-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--ed-tone);
+      box-shadow: 0 10px 22px rgba(8, 5, 14, 0.38), 0 0 0 1px color-mix(in srgb, var(--ed-tone) 46%, transparent);
+    }
+    .nm-book-card.nm-book-open {
+      border-color: var(--nm-gold);
+      box-shadow: var(--nm-glow);
+      transform: translateY(-2px);
+    }
+    .nm-book-sealed { opacity: .62; }
+    .nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1A2840); }
+    .nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #2B2040); }
+    .nm-ed-fern { --ed-tone: #8EC0A9; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #193029); }
+    .nm-ed-rose { --ed-tone: #D894A7; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #3B1D27); }
+    .nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1E2E22); }
+    .nm-ed-fan { --ed-tone: #D8BE8B; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #332717); }
+
+    @media (prefers-color-scheme: light) {
+      .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
+      .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
+      .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
+      .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
+      .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
+      .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+    }
+    :root[data-theme="light"] .nm-ed-celestial, .light .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
+    :root[data-theme="light"] .nm-ed-iris, .light .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
+    :root[data-theme="light"] .nm-ed-fern, .light .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
+    :root[data-theme="light"] .nm-ed-rose, .light .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
+    :root[data-theme="light"] .nm-ed-lyre, .light .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
+    :root[data-theme="light"] .nm-ed-fan, .light .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+
+    .nm-book-spine {
+      flex: 0 0 11px;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--ed-tone) 34%, transparent), color-mix(in srgb, var(--ed-tone) 8%, transparent) 60%, color-mix(in srgb, var(--ed-tone) 26%, transparent));
+      border-right: 1px solid color-mix(in srgb, var(--ed-tone) 38%, transparent);
+    }
+    .nm-book-face {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 9px 10px 8px;
+      margin: 4px 4px 4px 0;
+      border: 1px solid color-mix(in srgb, var(--ed-tone) 26%, transparent);
+      border-left: none;
+      border-radius: 0 5px 5px 0;
+    }
+    .nm-book-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font: 400 9px/1.3 var(--nm-mono);
+      letter-spacing: .1em;
+      color: var(--ed-tone);
+    }
+    .nm-book-window {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 76px;
+      margin: 7px 4px 6px;
+      border: 1px solid color-mix(in srgb, var(--ed-tone) 30%, transparent);
+      border-radius: 38px 38px 6px 6px;
+      background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--ed-tone) 14%, transparent), transparent 72%);
+      color: var(--ed-tone);
+    }
+    .nm-book-plate { width: 64px; height: 62px; }
+    .nm-book-title {
+      font: 600 12.5px/1.4 var(--nm-serif);
+      color: var(--nm-ink);
+      text-align: center;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      min-height: 35px;
+    }
+    .nm-book-foot {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 6px;
+      padding-top: 5px;
+      border-top: 1px dashed color-mix(in srgb, var(--ed-tone) 32%, transparent);
+      font: 400 9.5px/1.3 var(--nm-mono);
+      color: var(--nm-ink2);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .nm-open-book {
+      position: relative;
+      margin-top: 16px;
+      padding: 18px 20px;
+      border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 48%, var(--nm-rule));
+      border-radius: 10px;
+      background: var(--ed-bg, var(--nm-ticket));
+      box-shadow: inset 0 0 0 3px var(--nm-surface), var(--nm-shadow);
+    }
+    .nm-open-book-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .nm-open-book-emblem {
+      flex: 0 0 auto;
+      width: 48px;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 42%, transparent);
+      border-radius: 24px 24px 6px 6px;
+      color: var(--ed-tone, var(--nm-gold));
+      background: color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 10%, transparent);
+    }
+    .nm-open-book-emblem .nm-book-plate { width: 38px; height: 36px; }
+    .nm-open-book-title { margin: 2px 0 0; font: 600 16px/1.35 var(--nm-serif); letter-spacing: .08em; color: var(--nm-ink); }
+    .nm-book-toc {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 7px 0;
+      margin-bottom: 12px;
+      border-top: 1px solid var(--nm-rule);
+      border-bottom: 1px dashed var(--nm-gold-rule);
+    }
+    .nm-book-chbtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--nm-ink2);
+      cursor: pointer;
+      font: 500 12px/1.5 var(--nm-serif);
+      transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+    }
+    .nm-book-chbtn:hover { color: var(--nm-ink); border-color: var(--nm-gold-rule); }
+    .nm-book-chbtn.nm-on { color: var(--nm-ink); border-color: var(--nm-gold); background: var(--nm-gold-soft); }
+    .nm-book-chbtn.nm-ch-empty { opacity: .62; }
+    .nm-ch-count { font: 400 10px/1 var(--nm-mono); color: var(--nm-gold); }
+    .nm-open-book-body { min-height: 60px; }
+
+    /* Babel Collector's Ornate Scalloped Ticket Card */
+    .nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+    .nm-collector-ticket {
+      --tk-jewel: var(--nm-accent);
+      position: relative;
+      padding: 6px;
+      border: 1px solid color-mix(in srgb, var(--tk-jewel) 48%, var(--nm-rule));
+      background:
+        radial-gradient(circle 8px at 0 0, var(--nm-surface) 96%, transparent 100%),
+        radial-gradient(circle 8px at 100% 0, var(--nm-surface) 96%, transparent 100%),
+        radial-gradient(circle 8px at 0 100%, var(--nm-surface) 96%, transparent 100%),
+        radial-gradient(circle 8px at 100% 100%, var(--nm-surface) 96%, transparent 100%),
+        linear-gradient(165deg, color-mix(in srgb, var(--tk-jewel) 9%, var(--nm-ticket)), var(--nm-ticket) 52%);
+      -webkit-mask-image:
+        radial-gradient(circle 7px at 0 0, transparent 98%, #000 100%),
+        radial-gradient(circle 7px at 100% 0, transparent 98%, #000 100%),
+        radial-gradient(circle 7px at 0 100%, transparent 98%, #000 100%),
+        radial-gradient(circle 7px at 100% 100%, transparent 98%, #000 100%),
+        radial-gradient(circle 5px at 0 74%, transparent 96%, #000 100%),
+        radial-gradient(circle 5px at 100% 74%, transparent 96%, #000 100%);
+      -webkit-mask-composite: source-in;
+      mask-image:
+        radial-gradient(circle 7px at 0 0, transparent 98%, #000 100%),
+        radial-gradient(circle 7px at 100% 0, transparent 98%, #000 100%),
+        radial-gradient(circle 7px at 0 100%, transparent 98%, #000 100%),
+        radial-gradient(circle 7px at 100% 100%, transparent 98%, #000 100%),
+        radial-gradient(circle 5px at 0 74%, transparent 96%, #000 100%),
+        radial-gradient(circle 5px at 100% 74%, transparent 96%, #000 100%);
+      mask-composite: intersect;
+      border-radius: 3px;
+      margin: 8px 0;
+      box-shadow: var(--nm-shadow);
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 200ms ease;
+    }
+    .nm-collector-ticket:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in srgb, var(--tk-jewel) 74%, var(--nm-gold));
+      box-shadow: var(--nm-glow);
+    }
+    .nm-kind-decision { --tk-jewel: var(--nm-jewel-decision); }
+    .nm-kind-verbatim { --tk-jewel: var(--nm-jewel-verbatim); }
+    .nm-kind-note { --tk-jewel: var(--nm-jewel-note); }
+    .nm-kind-habit { --tk-jewel: var(--nm-jewel-habit); }
+    .nm-kind-motif { --tk-jewel: var(--nm-jewel-motif); }
+    .nm-ticket-pinned { border-color: var(--nm-gold); }
+    .nm-ticket-void { opacity: .74; }
+    .nm-ticket-inner {
+      border: 1px solid color-mix(in srgb, var(--tk-jewel) 28%, var(--nm-rule));
+      padding: 6px 13px 10px;
+    }
+    .nm-ticket-lace { display: block; width: 100%; height: 11px; margin-bottom: 6px; color: var(--tk-jewel); opacity: .7; }
+    .nm-ticket-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .nm-crest-badge {
+      flex: 0 0 auto;
+      width: 26px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      border: 1px solid color-mix(in srgb, var(--tk-jewel) 42%, transparent);
+      background: color-mix(in srgb, var(--tk-jewel) 12%, transparent);
+      color: var(--tk-jewel);
+    }
+    .nm-crest { flex: 0 0 auto; color: var(--tk-jewel, var(--nm-accent)); }
+    .nm-ticket-title { flex: 1; min-width: 0; font: 600 14px/1.45 var(--nm-serif); color: var(--nm-ink); letter-spacing: .03em; }
     .nm-ticket-void .nm-ticket-title { text-decoration: line-through; color: var(--nm-ink2); }
     .nm-ticket-body { margin: 0 0 8px; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
-    .nm-ticket-stub { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 9px; padding-top: 7px; border-top: 1px dashed var(--nm-rule-strong); }
-    .nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .06em; color: var(--nm-ink2); }
+    .nm-ticket-stub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed color-mix(in srgb, var(--tk-jewel) 44%, var(--nm-rule));
+    }
+    .nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .07em; color: var(--nm-ink2); font-variant-numeric: tabular-nums; }
     .nm-stub-actions { display: flex; align-items: center; gap: 6px; }
 
     /* Collapsible Catalogue List Rows */
@@ -419,71 +1242,149 @@ window.__ModuleLoader__.load({
     .nm-cat-item:last-child { border-bottom: none; }
     .nm-cat-row {
       width: 100%; display: flex; align-items: center; gap: 8px;
-      padding: 9px 6px; background: none; border: none; color: inherit;
+      padding: 9px 8px; background: none; border: none; color: inherit;
       cursor: pointer; text-align: left; font: inherit;
+      transition: background-color 150ms ease;
     }
-    .nm-cat-row:hover { background: var(--nm-accent-soft); border-radius: 4px; }
+    .nm-cat-row:hover { background: var(--nm-gold-soft); border-radius: 5px; }
     .nm-cat-title { flex: 1; min-width: 0; font: 500 13px/1.45 var(--nm-serif); color: var(--nm-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .nm-cat-void .nm-cat-title { text-decoration: line-through; color: var(--nm-ink2); }
-    .nm-cat-meta { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; }
-    .nm-cat-chevron { color: var(--nm-accent); font-size: 11px; width: 12px; text-align: center; }
+    .nm-cat-meta { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .nm-cat-chevron { color: var(--nm-gold); font-size: 11px; width: 12px; text-align: center; }
     .nm-cat-body { padding: 2px 0 10px 6px; }
 
     /* Stamps & Quotes */
-    .nm-stamp { padding: 1px 6px; border-radius: 3px; border: 1px solid var(--nm-rule-strong); font: 400 10px/1.4 var(--nm-body); color: var(--nm-accent); white-space: nowrap; }
-    .nm-stamp-void { border-style: dotted; color: var(--nm-ink2); }
-    .nm-quote { margin: 6px 0 8px; padding: 7px 11px; border-left: 2px solid var(--nm-accent); background: var(--nm-accent-soft); border-radius: 4px; font: 400 12.5px/1.8 var(--nm-serif); color: var(--nm-ink2); }
-    .nm-qmark { color: var(--nm-accent); font-weight: 700; margin-right: 3px; }
+    .nm-stamp {
+      padding: 1px 7px;
+      border-radius: 3px;
+      border: 1px solid color-mix(in srgb, var(--tk-jewel, var(--nm-gold)) 48%, transparent);
+      background: color-mix(in srgb, var(--tk-jewel, var(--nm-gold)) 10%, transparent);
+      font: 400 10px/1.45 var(--nm-serif);
+      letter-spacing: .06em;
+      color: var(--tk-jewel, var(--nm-gold));
+      white-space: nowrap;
+    }
+    .nm-stamp-void { border-style: dotted; color: var(--nm-ink2); background: transparent; border-color: var(--nm-rule); }
+    .nm-quote {
+      margin: 7px 0 9px;
+      padding: 8px 12px;
+      border-left: 2px solid var(--nm-gold);
+      background: linear-gradient(90deg, var(--nm-gold-soft), color-mix(in srgb, var(--nm-accent) 8%, transparent));
+      border-radius: 4px;
+      font: 400 12.5px/1.85 var(--nm-serif);
+      color: var(--nm-ink2);
+    }
+    .nm-qmark { color: var(--nm-gold); font-weight: 700; margin-right: 4px; font-size: 14px; }
     .nm-voidnote { font: 400 11.5px/1.6 var(--nm-body); color: var(--nm-warn); margin-bottom: 6px; }
-    .nm-revisit-box { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--nm-rule); font: 400 12.5px/1.8 var(--nm-body); color: var(--nm-ink2); white-space: pre-wrap; }
+    .nm-revisit-box { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--nm-gold-rule); font: 400 12.5px/1.8 var(--nm-body); color: var(--nm-ink2); white-space: pre-wrap; }
 
     /* Forking Path 1-Hop Vine */
-    .nm-forkpath { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--nm-surface); border: 1px dotted var(--nm-rule-strong); }
-    .nm-forkhead { font: 400 10px/1.4 var(--nm-serif); letter-spacing: .12em; color: var(--nm-accent); margin-bottom: 6px; }
-    .nm-forkrow { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 4px; }
+    .nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted var(--nm-gold-rule); }
+    .nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-gold); margin-bottom: 6px; }
+    .nm-forkrow { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 5px; }
     .nm-forkvine { flex: 0 0 auto; color: var(--nm-flora); margin-top: -2px; }
-    .nm-forkcard { flex: 1; text-align: left; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--nm-rule); background: var(--nm-card); color: var(--nm-ink); cursor: pointer; font: inherit; }
-    .nm-forkcard:hover { border-color: var(--nm-accent); }
+    .nm-forkcard {
+      flex: 1;
+      text-align: left;
+      padding: 6px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--nm-rule);
+      background: var(--nm-card);
+      color: var(--nm-ink);
+      cursor: pointer;
+      font: inherit;
+      transition: border-color 160ms ease, background-color 160ms ease;
+    }
+    .nm-forkcard:hover { border-color: var(--nm-gold); background: var(--nm-gold-soft); }
     .nm-forkwarn { border-color: var(--nm-warn); }
     .nm-forkmeta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; }
-    .nm-forkrel { font-size: 10px; color: var(--nm-accent); font-family: var(--nm-mono); }
+    .nm-forkrel { font-size: 10px; color: var(--nm-gold); font-family: var(--nm-mono); }
     .nm-forktitle { font-weight: 500; }
     .nm-forkexcerpt { font-size: 11px; color: var(--nm-ink2); margin-top: 2px; }
 
     /* Interweaving Marginalia Letterbox */
-    .nm-note-card { border: 1px solid var(--nm-rule); border-left: 2.5px solid var(--nm-accent); border-radius: 6px; background: var(--nm-ticket); padding: 9px 11px; margin-bottom: 9px; }
-    .nm-note-target { display: inline-block; margin-bottom: 4px; padding: 1px 6px; border-radius: 3px; background: var(--nm-accent-soft); color: var(--nm-accent); font: 400 10px/1.4 var(--nm-mono); }
-    .nm-note-text { margin: 0; font: 400 13px/1.8 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
-    .nm-reply-box { margin-top: 7px; padding: 6px 10px; border-radius: 5px; background: var(--nm-surface); border-left: 1.5px dotted var(--nm-rule-strong); font: 400 12px/1.75 var(--nm-body); color: var(--nm-ink2); }
+    .nm-note-card {
+      border: 1px solid var(--nm-rule);
+      border-left: 2.5px solid var(--nm-gold);
+      border-radius: 6px;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket)), var(--nm-ticket));
+      padding: 10px 12px;
+      margin-bottom: 9px;
+    }
+    .nm-note-target { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 3px; background: var(--nm-gold-soft); color: var(--nm-gold); font: 400 10px/1.4 var(--nm-mono); }
+    .nm-note-text { margin: 0; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
+    .nm-reply-box { margin-top: 7px; padding: 7px 10px; border-radius: 5px; background: var(--nm-surface); border-left: 1.5px dotted var(--nm-gold-rule); font: 400 12px/1.75 var(--nm-body); color: var(--nm-ink2); }
     .nm-reply-line { margin: 2px 0; }
-    .nm-reply-arrow { color: var(--nm-accent); margin-right: 5px; }
+    .nm-reply-arrow { color: var(--nm-gold); margin-right: 5px; }
 
     /* Controls, Inputs, Pills, Alerts */
-    .nm-toc { position: sticky; top: -14px; z-index: 4; display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 4px; margin: 0 -4px 12px; backdrop-filter: blur(8px); background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border-bottom: 1px dashed var(--nm-rule); }
-    .nm-tocbtn { background: none; border: none; padding: 1px 4px; cursor: pointer; font: 400 11.5px/1.4 var(--nm-serif); color: var(--nm-ink); letter-spacing: .06em; }
-    .nm-tocbtn.nm-tocempty { color: var(--nm-ink2); opacity: .7; }
-    .nm-tocbtn.nm-on { color: var(--nm-accent); text-decoration: underline; text-underline-offset: 4px; }
+    .nm-toc {
+      position: sticky;
+      top: -14px;
+      z-index: 4;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 4px;
+      margin: 0 -4px 12px;
+      backdrop-filter: blur(10px);
+      background: color-mix(in srgb, var(--nm-surface) 86%, transparent);
+      border-bottom: 1px dashed var(--nm-gold-rule);
+    }
+    .nm-tocbtn { background: none; border: none; padding: 1px 5px; cursor: pointer; font: 500 11.5px/1.4 var(--nm-serif); color: var(--nm-ink); letter-spacing: .08em; transition: color 150ms ease; }
+    .nm-tocbtn:hover { color: var(--nm-gold); }
+    .nm-tocbtn.nm-tocempty { color: var(--nm-ink2); opacity: .72; }
+    .nm-tocbtn.nm-on { color: var(--nm-gold); text-decoration: underline; text-underline-offset: 4px; }
 
-    .nm-textarea, .nm-input { width: 100%; box-sizing: border-box; background: var(--nm-ticket); color: var(--nm-ink); border: 1px solid var(--nm-rule-strong); border-radius: 6px; padding: 8px 10px; font: 400 13px/1.75 var(--nm-body); }
-    .nm-textarea:focus, .nm-input:focus { outline: none; border-color: var(--nm-accent); box-shadow: 0 0 0 2px var(--nm-accent-soft); }
-    .nm-btn { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--nm-accent); background: var(--nm-accent-soft); color: var(--nm-ink); cursor: pointer; font: 400 11.5px/1.5 var(--nm-body); letter-spacing: .05em; }
-    .nm-btn:hover { background: var(--nm-accent-mid); }
-    .nm-btn:disabled { opacity: .45; cursor: default; }
+    .nm-textarea, .nm-input {
+      width: 100%;
+      box-sizing: border-box;
+      background: var(--nm-ticket);
+      color: var(--nm-ink);
+      border: 1px solid var(--nm-rule-strong);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font: 400 13px/1.75 var(--nm-body);
+      transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+    .nm-textarea:focus, .nm-input:focus { outline: none; border-color: var(--nm-gold); box-shadow: 0 0 0 2px var(--nm-gold-soft); }
+    .nm-btn {
+      padding: 4px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--nm-gold);
+      background: linear-gradient(135deg, var(--nm-gold-soft), var(--nm-accent-soft));
+      color: var(--nm-ink);
+      cursor: pointer;
+      font: 400 11.5px/1.5 var(--nm-body);
+      letter-spacing: .06em;
+      transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+    }
+    .nm-btn:hover { border-color: var(--nm-gold); background: var(--nm-accent-mid); transform: translateY(-1px); }
+    .nm-btn:disabled { opacity: .45; cursor: default; transform: none; }
     .nm-btn-ghost { border-color: var(--nm-rule); background: transparent; color: var(--nm-ink2); }
-    .nm-btn-ghost:hover { border-color: var(--nm-accent); color: var(--nm-ink); }
+    .nm-btn-ghost:hover { border-color: var(--nm-gold); color: var(--nm-ink); background: var(--nm-gold-soft); }
     .nm-btn-danger { border-color: var(--nm-danger); color: var(--nm-danger); background: transparent; }
-    .nm-btn-sm { padding: 2px 8px; font-size: 10.5px; }
+    .nm-btn-sm { padding: 2px 9px; font-size: 10.5px; }
     .nm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .nm-spacer { flex: 1; }
     .nm-muted { color: var(--nm-ink2); font-size: 12px; }
-    .nm-notice { margin: 8px 0; padding: 7px 11px; border-radius: 6px; border: 1px solid var(--nm-rule-strong); background: var(--nm-accent-soft); font-size: 12px; color: var(--nm-ink); }
-    .nm-inline-msg { font-size: 12px; color: var(--nm-accent); padding: 2px 8px; border-radius: 4px; background: var(--nm-accent-soft); }
+    .nm-notice { margin: 8px 0; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--nm-gold-rule); background: var(--nm-gold-soft); font-size: 12px; color: var(--nm-ink); }
+    .nm-inline-msg { font-size: 12px; color: var(--nm-gold); padding: 2px 9px; border-radius: 4px; background: var(--nm-gold-soft); }
     .nm-alert-warn { margin: 10px 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--nm-warn); background: color-mix(in srgb, var(--nm-warn) 12%, transparent); color: var(--nm-ink); font-size: 12.5px; }
-    .nm-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
-    .nm-spec-card { border: 1px solid var(--nm-rule); border-radius: 8px; padding: 10px 12px; background: var(--nm-ticket); }
-    .nm-diff-del { color: var(--nm-danger); font-size: 12px; padding: 2px 6px; border-left: 2px solid var(--nm-danger); margin: 3px 0; }
-    .nm-diff-add { color: var(--nm-accent); font-size: 12px; padding: 2px 6px; border-left: 2px solid var(--nm-accent); margin: 3px 0; }
-    .nm-footer-mark { text-align: center; margin-top: 22px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .16em; color: var(--nm-ink2); opacity: .75; }
+    .nm-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+    .nm-spec-card {
+      border: 1px solid var(--nm-rule-strong);
+      border-radius: 8px;
+      padding: 11px 13px;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket)), var(--nm-ticket));
+    }
+    .nm-diff-del { color: var(--nm-danger); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-danger); margin: 3px 0; }
+    .nm-diff-add { color: var(--nm-gold); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-gold); margin: 3px 0; }
+    .nm-footer-mark { text-align: center; margin-top: 24px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .2em; color: var(--nm-gold); opacity: .75; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .nm-book-card, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-watermark { transition: none !important; transform: none !important; }
+    }
     `;
     // ── session-folio.js ───────────────────────────────────────────
     /**
@@ -757,9 +1658,9 @@ window.__ModuleLoader__.load({
                 },
             }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', onClick: () => void submitVerdict(m.id, 'supersede') }, '确认标作废'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setVoidTarget(null) }, '取消')))
             : null);
-        return h('div', { className: 'nm-tab' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), h('div', { className: 'nm-mast-title', style: { fontSize: '17px' } }, d.title), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
+        return h('div', { className: 'nm-tab' }, h(PageBotanicalWatermark, { species: 'olive', compact: true }), h('div', { className: 'nm-tab-inner' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), h('div', { className: 'nm-mast-title', style: { fontSize: '17px' } }, d.title), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
         // 1. Interweaving Marginalia (工作记录)
-        h('section', { id: 'nm-sec-notes', className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
+        h('section', { id: 'nm-sec-notes', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
             ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `r-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
             : null, h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('span', { className: 'nm-spacer' }), confirmDel === n.index
             ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => void deleteNote(n.index) }, '确认删？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDel(-1) }, '算了'))
@@ -792,21 +1693,21 @@ window.__ModuleLoader__.load({
                 },
             }, '— 留一行眉批给它 —')), 
         // 2. Session Page (此刻在场 / 更正 / 未完)
-        h('section', { id: 'nm-sec-now', className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻在场'), h('span', { className: 'nm-sec-sub' }, 'LIVE PRESENT')), h('p', { className: 'nm-ticket-body' }, d.page.now || '（本场此刻页尚未起笔）'), d.page.open
+        h('section', { id: 'nm-sec-now', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻在场'), h('span', { className: 'nm-sec-sub' }, 'LIVE PRESENT')), h('p', { className: 'nm-ticket-body' }, d.page.now || '（本场此刻页尚未起笔）'), d.page.open
             ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginTop: '8px' } }, '本场未完'), h('p', { className: 'nm-ticket-body' }, d.page.open))
             : null, d.page.facts
             ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginTop: '8px' } }, '本场更正'), h('p', { className: 'nm-ticket-body' }, d.page.facts))
             : null), 
         // 3. Decisions born in this session
-        h('section', { id: 'nm-sec-decisions', className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场决定账本'), h('span', { className: 'nm-sec-sub' }, `${String(d.decisions.length)} 条`)), d.decisions.length === 0
+        h('section', { id: 'nm-sec-decisions', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场决定账本'), h('span', { className: 'nm-sec-sub' }, `${String(d.decisions.length)} 条`)), d.decisions.length === 0
             ? h('div', { className: 'nm-muted' }, '本场尚未沉淀拍板决定。')
             : h('div', null, ...d.decisions.map(renderMemoryTicket))), 
         // 4. First-hand Scenes
-        h('section', { id: 'nm-sec-scenes', className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '第一现场'), h('span', { className: 'nm-sec-sub' }, `${String(d.scenes.length)} 处`)), d.scenes.length === 0
+        h('section', { id: 'nm-sec-scenes', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '第一现场'), h('span', { className: 'nm-sec-sub' }, `${String(d.scenes.length)} 处`)), d.scenes.length === 0
             ? h('div', { className: 'nm-muted' }, '本场尚未抓取第一现场。')
             : h('div', null, ...d.scenes.map((s) => h('div', { key: s.id, className: 'nm-note-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, `第 ${String(s.turn)} 轮`), h('strong', null, s.title)), h('p', { className: 'nm-ticket-body', style: { marginTop: '4px' } }, s.body), s.quote ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), s.quote) : null)))), 
         // 5. Session Memories
-        h('section', { id: 'nm-sec-memories', className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)), d.memories.length === 0
+        h('section', { id: 'nm-sec-memories', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)), d.memories.length === 0
             ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
             : h('div', null, ...d.memories.map(renderMemoryTicket))), 
         // 6. Irreversible Seal Safety Drawer
@@ -824,7 +1725,7 @@ window.__ModuleLoader__.load({
                     className: 'nm-btn nm-btn-danger nm-btn-sm',
                     disabled: busy || sealInput.trim() !== d.shortId,
                     onClick: () => void submitSeal(),
-                }, '确认不可逆封存'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => { setSealOpen(false); setSealInput(''); } }, '取消')))), h('div', { className: 'nm-footer-mark' }, '— • —'));
+                }, '确认不可逆封存'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => { setSealOpen(false); setSealInput(''); } }, '取消')))), h('div', { className: 'nm-footer-mark' }, '— ❖ —')));
     }
     // ── garden-archive.js ───────────────────────────────────────────
     /**
@@ -869,6 +1770,9 @@ window.__ModuleLoader__.load({
         // 02 Vault superseded visibility & two-step delete confirmation (appended at tail to keep hook indices stable)
         const [showSuperseded, setShowSuperseded] = useState(false);
         const [confirmDeleteMem, setConfirmDeleteMem] = useState(null);
+        // 01 Bookshelf cover wall & opened reading book chapter
+        const [shelfView, setShelfView] = useState('books');
+        const [bookChapter, setBookChapter] = useState('now');
         const loadWorkspaces = async () => {
             const res = await apiRequest('/workspaces');
             if (res.ok && res.value)
@@ -884,10 +1788,25 @@ window.__ModuleLoader__.load({
         };
         const openHistoricalSession = async (nsId) => {
             const res = await apiRequest(`/session-page?hostId=${encodeURIComponent(nsId)}`);
-            if (res.ok && res.value)
-                setPreviewSession(res.value);
-            else
+            if (res.ok && res.value) {
+                const p = res.value;
+                const defaultCh = p.page.now || p.page.open || p.page.facts
+                    ? 'now'
+                    : p.memories.length > 0
+                        ? 'memories'
+                        : p.decisions.length > 0
+                            ? 'decisions'
+                            : p.notes.length > 0
+                                ? 'notes'
+                                : p.scenes.length > 0
+                                    ? 'scenes'
+                                    : 'now';
+                setBookChapter(defaultCh);
+                setPreviewSession(p);
+            }
+            else {
                 setNotice({ area: 'global', text: res.message ?? '无法读取历史会话本' });
+            }
         };
         const loadVault = async () => {
             const res = await apiRequest('/vault');
@@ -1076,12 +1995,21 @@ window.__ModuleLoader__.load({
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
             onClick: () => setPane(id),
         }, h('span', { className: 'nm-navnum' }, num), label);
-        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice && (notice.area === 'global' || notice.area === 'vault')
+        const pageSpecies = pane === 'workspaces'
+            ? 'iris'
+            : pane === 'vault'
+                ? 'wisteria'
+                : pane === 'horizon'
+                    ? 'fern'
+                    : pane === 'us'
+                        ? 'lily'
+                        : 'poppy';
+        return h('div', { className: 'nm-page' }, h(PageBotanicalWatermark, { species: pageSpecies }), h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice && (notice.area === 'global' || notice.area === 'vault')
             ? h('div', { className: 'nm-notice' }, notice.text)
             : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
         pane === 'workspaces'
-            ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
+            ? h('div', null, h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
                 ? h('div', { className: 'nm-muted' }, '尚无已记录的工作区。开启一场对话后将自动浮现。')
                 : h('div', null, ...workspaces.map((ws, i) => h('button', {
                     key: ws.slug,
@@ -1089,7 +2017,7 @@ window.__ModuleLoader__.load({
                     className: `nm-catalog-row ${selectedWs === ws.slug ? 'nm-on' : ''}`,
                     onClick: () => void openWorkspace(ws),
                 }, h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')), h('strong', null, ws.slug), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}`))))), selectedWs
-                ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, '人写唯一入口 · 建议 ≤250 字')), h('div', { className: 'nm-muted' }, '这里的坑'), h('textarea', {
+                ? h('div', null, h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, '人写唯一入口 · 建议 ≤250 字')), h('div', { className: 'nm-muted' }, '这里的坑'), h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
                     value: climateDraft.pitfalls,
@@ -1106,23 +2034,39 @@ window.__ModuleLoader__.load({
                     onInput: (e) => setClimateDraft({ ...climateDraft, tone: e.target.value }),
                     onKeyDown: (e) => { if (isSubmitKey(e))
                         void saveClimate(); },
-                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'), notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)), h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 历史会话名录`), h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 场`)), wsSessions.length === 0
-                    ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
-                    : h('div', null, ...wsSessions.map((s, idx) => h('button', {
-                        key: s.id,
+                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'), notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)), h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 藏书书架`), h('div', { className: 'nm-row' }, h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 册会话`), wsSessions.length > 0
+                    ? h('button', {
                         type: 'button',
-                        className: `nm-catalog-row ${previewSession?.id === s.id ? 'nm-on' : ''}`,
-                        onClick: () => void openHistoricalSession(s.id),
-                    }, h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')), h('span', null, s.title), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${s.shortId} · ${String(s.turnCount)} 轮 · ${trackLabel(s.track)}`)))), previewSession
-                    ? h('div', { className: 'nm-note-card', style: { marginTop: '12px' } }, h('div', { className: 'nm-row' }, h('strong', null, `会话本预览 · ${previewSession.title}`), h('span', { className: 'nm-spacer' }), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setPreviewSession(null) }, '合上')), h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, previewSession.page.now || '（此刻在场为空）'), previewSession.notes.length > 0
-                        ? h('div', { className: 'nm-reply-box' }, `页边批注 ${String(previewSession.notes.length)} 条：${previewSession.notes[0]?.text ?? ''}`)
-                        : null)
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        onClick: () => setShelfView(shelfView === 'books' ? 'list' : 'books'),
+                    }, shelfView === 'books' ? '切名录清单' : '切书架封面')
+                    : null)), wsSessions.length === 0
+                    ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
+                    : shelfView === 'books'
+                        ? h('div', { className: 'nm-book-shelf' }, ...wsSessions.map((s) => h(SessionBookCard, {
+                            key: s.id,
+                            session: s,
+                            active: previewSession?.id === s.id,
+                            onOpen: () => void openHistoricalSession(s.id),
+                        })))
+                        : h('div', null, ...wsSessions.map((s, idx) => h('button', {
+                            key: s.id,
+                            type: 'button',
+                            className: `nm-catalog-row ${previewSession?.id === s.id ? 'nm-on' : ''}`,
+                            onClick: () => void openHistoricalSession(s.id),
+                        }, h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')), h('span', null, s.title), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${s.shortId} · ${String(s.turnCount)} 轮 · ${trackLabel(s.track)}`)))), previewSession
+                    ? h(OpenBookFolio, {
+                        session: previewSession,
+                        chapter: bookChapter,
+                        onSelectChapter: setBookChapter,
+                        onClose: () => setPreviewSession(null),
+                    })
                     : null))
                 : null)
             : null, 
         // ── 02 Babel Collector's Vault ─────────────────────────────────────────
         pane === 'vault'
-            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '全库记忆'), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '全库记忆'), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
                 type: 'search',
                 className: 'nm-input',
                 style: { flex: '1 1 220px' },
@@ -1194,7 +2138,7 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 03 Horizon ─────────────────────────────────────────────────────────
         pane === 'horizon'
-            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻视界 · Horizon'), h('span', { className: 'nm-sec-sub' }, `第 ${String(horizon?.version ?? 0)} 版 · 模型上限 ${String(horizon?.seasonMaxChars ?? 300)} 字`)), h('div', { className: 'nm-muted' }, '常驻底盘（只有你能写，模型永不覆写）'), h('textarea', {
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻视界 · Horizon'), h('span', { className: 'nm-sec-sub' }, `第 ${String(horizon?.version ?? 0)} 版 · 模型上限 ${String(horizon?.seasonMaxChars ?? 300)} 字`)), h('div', { className: 'nm-muted' }, '常驻底盘（只有你能写，模型永不覆写）'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 4,
                 placeholder: '写下长期不变的约定与底色，空着也完全可以…',
@@ -1219,7 +2163,7 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 04 Us ──────────────────────────────────────────────────────────────
         pane === 'us'
-            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '我们 · Us.md'), h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况')), h('div', { className: 'nm-muted' }, '关系底盘（只有你能写，模型没有通向这里的写路径）'), h('textarea', {
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '我们 · Us.md'), h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况')), h('div', { className: 'nm-muted' }, '关系底盘（只有你能写，模型没有通向这里的写路径）'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 4,
                 value: usDraft,
@@ -1230,7 +2174,7 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 05 Pen & Memory Style Settings ─────────────────────────────────────
         pane === 'garden'
-            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'), h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法')), styleState?.source === 'corrupted'
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'), h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法')), styleState?.source === 'corrupted'
                 ? h('div', { className: 'nm-alert-warn' }, h('strong', null, '检测到 .narrative/style.json 语法损坏，已锁定常规保存以保护你的原稿'), h('p', { style: { margin: '4px 0 8px' } }, `错误详情：${styleState.error ?? 'JSON 格式有误'}。请先在编辑器中修复，或点击下方按钮将损坏文件留存备份后再以当前表单重置。`), h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void saveGardenStyle(true) }, '备份损坏原稿并重置写入'))
                 : null, h('div', { className: 'nm-muted' }, '一、对主对话预设的轻量补充（可选，默认留空；聊天口吻始终以当前 DSH 预设为主，仅在需要跨预设补充统一默契时填写）：'), h('textarea', {
                 className: 'nm-textarea',

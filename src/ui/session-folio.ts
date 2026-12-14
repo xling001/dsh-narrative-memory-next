@@ -17,7 +17,7 @@ import {
   type SessionPagePayload,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket } from './theme.js'
+import { BotanicalFlourish, CollectorTicket, FrameCorners, PageBotanicalWatermark } from './theme.js'
 
 function extractSessionIdFromProps(props: Record<string, unknown>): string {
   const scope = props['scope'] as Record<string, unknown> | undefined
@@ -370,9 +370,13 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   return h(
     'div',
     { className: 'nm-tab' },
+    h(PageBotanicalWatermark, { species: 'olive', compact: true }),
     h(
-      'header',
-      { className: 'nm-masthead' },
+      'div',
+      { className: 'nm-tab-inner' },
+      h(
+        'header',
+        { className: 'nm-masthead' },
       h(
         'div',
         { className: 'nm-mast-meta' },
@@ -398,6 +402,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     h(
       'section',
       { id: 'nm-sec-notes', className: 'nm-frame' },
+      h(FrameCorners, null),
       h(
         'div',
         { className: 'nm-sec-head' },
@@ -493,6 +498,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     h(
       'section',
       { id: 'nm-sec-now', className: 'nm-frame' },
+      h(FrameCorners, null),
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻在场'), h('span', { className: 'nm-sec-sub' }, 'LIVE PRESENT')),
       h('p', { className: 'nm-ticket-body' }, d.page.now || '（本场此刻页尚未起笔）'),
       d.page.open
@@ -507,6 +513,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     h(
       'section',
       { id: 'nm-sec-decisions', className: 'nm-frame' },
+      h(FrameCorners, null),
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场决定账本'), h('span', { className: 'nm-sec-sub' }, `${String(d.decisions.length)} 条`)),
       d.decisions.length === 0
         ? h('div', { className: 'nm-muted' }, '本场尚未沉淀拍板决定。')
@@ -517,6 +524,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     h(
       'section',
       { id: 'nm-sec-scenes', className: 'nm-frame' },
+      h(FrameCorners, null),
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '第一现场'), h('span', { className: 'nm-sec-sub' }, `${String(d.scenes.length)} 处`)),
       d.scenes.length === 0
         ? h('div', { className: 'nm-muted' }, '本场尚未抓取第一现场。')
@@ -539,6 +547,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     h(
       'section',
       { id: 'nm-sec-memories', className: 'nm-frame' },
+      h(FrameCorners, null),
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)),
       d.memories.length === 0
         ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
@@ -590,6 +599,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
               ),
             ),
     ),
-    h('div', { className: 'nm-footer-mark' }, '— • —'),
+    h('div', { className: 'nm-footer-mark' }, '— ❖ —'),
+    ),
   )
 }

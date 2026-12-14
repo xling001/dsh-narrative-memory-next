@@ -16,6 +16,7 @@ const OUT_FILE = join(ROOT, 'client.js')
 
 const MODULE_ORDER = [
   'api.js',
+  'artwork.js',
   'theme.js',
   'session-folio.js',
   'garden-archive.js',
