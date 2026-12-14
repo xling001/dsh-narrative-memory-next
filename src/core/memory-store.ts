@@ -10,7 +10,7 @@
  *  - Revisit (`## 后来再看`) is a pure byte-level append to the file tail.
  */
 
-import { appendFile, readdir } from 'node:fs/promises'
+import { appendFile, readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readTextIfExists, redactSecrets, writeFileAtomic } from './fs-atomic.js'
 import {
@@ -358,6 +358,35 @@ export class MemoryStore {
     const { supersededReason: _dropReason, supersededBy: _dropBy, ...rest } = next
     await writeFileAtomic(mem.filePath, serializeMemoryDoc(rest))
     return rest
+  }
+
+  /**
+   * Permanently delete a memory file ONLY when it is already marked `superseded`.
+   * Also prunes dangling `supersedes` pointers in other memories so vault links stay consistent.
+   */
+  async deleteSupersededMemory(memoryId: string, now: Date = new Date()): Promise<MemoryRecord | null> {
+    const mem = await this.getMemory(memoryId)
+    if (mem === null) return null
+    if (mem.status !== 'superseded') {
+      throw new Error('仅允许彻底删除已作废（superseded）的记忆条目，请先标作废')
+    }
+    try {
+      await unlink(mem.filePath)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    const all = await this.listMemories()
+    for (const other of all) {
+      if (other.supersedes.includes(memoryId)) {
+        const cleaned: MemoryRecord = {
+          ...other,
+          supersedes: other.supersedes.filter((id) => id !== memoryId),
+          updatedAt: now.toISOString(),
+        }
+        await writeFileAtomic(other.filePath, serializeMemoryDoc(cleaned))
+      }
+    }
+    return mem
   }
 
   async markDigested(memoryId: string, motifId: string, now: Date = new Date()): Promise<MemoryRecord | null> {

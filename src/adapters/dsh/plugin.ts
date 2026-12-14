@@ -395,7 +395,18 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
                   })
                 }
                 if (spec.name === 'narrative_consolidate') {
-                  return toolHandlers.narrative_consolidate(toolCtx)
+                  return toolHandlers.narrative_consolidate(toolCtx, {
+                    ...(typeof args['force'] === 'boolean' ? { force: args['force'] } : {}),
+                  })
+                }
+                if (spec.name === 'memory_verdict') {
+                  const act = args['action'] === 'revisit' ? 'revisit' : 'supersede'
+                  return toolHandlers.memory_verdict(toolCtx, {
+                    memory_id: String(args['memory_id'] ?? ''),
+                    action: act,
+                    ...(typeof args['reason'] === 'string' ? { reason: args['reason'] } : {}),
+                    ...(typeof args['text'] === 'string' ? { text: args['text'] } : {}),
+                  })
                 }
                 const rn = args['reply_note'] as { index?: unknown; reply?: unknown } | undefined
                 return toolHandlers.memory_recall(toolCtx, {

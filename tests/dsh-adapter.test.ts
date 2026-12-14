@@ -73,8 +73,8 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     await rm(tmpDir, { recursive: true, force: true })
   })
 
-  it('keeps 4 tool descriptions <= 320 tokens and includes DSH output schema+render', () => {
-    expect(DSH_TOOL_SPECS).toHaveLength(4)
+  it('keeps 5 tool descriptions <= 320 tokens and includes DSH output schema+render', () => {
+    expect(DSH_TOOL_SPECS).toHaveLength(5)
     expect(measureToolDescriptionTokens()).toBeLessThanOrEqual(MAX_COMBINED_TOOL_DESCRIPTION_TOKENS)
     for (const spec of DSH_TOOL_SPECS) {
       expect(spec.output.schema).toBeTruthy()
@@ -116,6 +116,33 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
 
     const notesAfter = await engine.folioStore.readNotes(folio.meta.id)
     expect(notesAfter[0]?.replies).toEqual(['已复核，浅色下改用深鸢尾紫 #6E5D96。'])
+
+    // memory_verdict: verbal supersede & revisit with strict track isolation
+    const compMem = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '陪伴手记',
+      body: '一条陪伴轨手记。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+    })
+    const blocked = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'engineering' },
+      { memory_id: compMem.id, action: 'supersede', reason: '越轨尝试' },
+    )
+    expect(blocked.ok).toBe(false)
+
+    const revOk = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'companion' },
+      { memory_id: compMem.id, action: 'revisit', text: '后来再看，那天其实只是累了。' },
+    )
+    expect(revOk.ok).toBe(true)
+    const supOk = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'companion' },
+      { memory_id: compMem.id, action: 'supersede', reason: '用户口头确认这条记错了' },
+    )
+    expect(supOk.ok).toBe(true)
+    expect((await engine.memoryStore.getMemory(compMem.id))?.status).toBe('superseded')
   })
 
   it('serves all HTTP routes including workspace-sessions, neighborhood, style corruption 409 lock, and seal confirmation', async () => {
@@ -185,7 +212,14 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(hSnap.status).toBe(200)
     expect((hSnap.json()['value'] as { standing: string }).standing).toBe('第一版底盘')
 
-    // 5. Irreversible seal requires exact 6-char shortId
+    // 5. /memory-delete blocks active and permanently removes superseded
+    const delActive = await invokeRoute(handler, 'POST', '/memory-delete', { id: m2.id })
+    expect(delActive.status).toBe(400)
+    const delSup = await invokeRoute(handler, 'POST', '/memory-delete', { id: m1.id })
+    expect(delSup.status).toBe(200)
+    expect(await engine.memoryStore.getMemory(m1.id)).toBeNull()
+
+    // 6. Irreversible seal requires exact 6-char shortId
     const badSeal = await invokeRoute(handler, 'POST', '/seal', { hostId: 'host-1', confirmShortId: 'wrong' })
     expect(badSeal.status).toBe(400)
 
@@ -240,7 +274,7 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(nsA).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
     expect(nsB).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
     expect(registeredPrefix).toBe(NARRATIVE_API_PREFIX)
-    expect(registeredTools).toBe(4)
+    expect(registeredTools).toBe(5)
     expect(registeredSection).toBe(true)
 
     // P0-1: Simulate DSH restart & real host AssembleContext = { scope: { sessionId }, signal }

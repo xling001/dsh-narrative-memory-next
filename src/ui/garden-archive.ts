@@ -77,6 +77,10 @@ export function GardenArchivePage(): VNode {
     contrastExamples: ContrastExampleItem[]
   }>({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] })
 
+  // 02 Vault superseded visibility & two-step delete confirmation (appended at tail to keep hook indices stable)
+  const [showSuperseded, setShowSuperseded] = useState(false)
+  const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
+
   const loadWorkspaces = async (): Promise<void> => {
     const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
     if (res.ok && res.value) setWorkspaces(res.value.workspaces)
@@ -254,12 +258,72 @@ export function GardenArchivePage(): VNode {
     }
   }
 
+  const deleteSuperseded = async (m: PanelMemory): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    const res = await apiRequest('/memory-delete', {
+      method: 'POST',
+      body: { id: m.id, reason: '人工在记忆花园全库彻底删除已作废条目' },
+    })
+    setBusy(false)
+    setConfirmDeleteMem(null)
+    if (res.ok) {
+      setNotice({ area: 'vault', text: `已彻底移出已作废条目《${m.title}》。` })
+      await loadVault()
+    } else {
+      setNotice({ area: 'vault', text: res.message ?? '删除失败' })
+    }
+  }
+
+  const supersededCount = vaultMemories.filter((m) => m.status === 'superseded').length
+
   const filteredVault = vaultMemories.filter((m) => {
+    if (!showSuperseded && m.status === 'superseded') return false
     if (kindFilter !== 'all' && m.kind !== kindFilter) return false
     const q = query.trim().toLowerCase()
     if (!q) return true
     return `${m.title} ${m.body} ${m.quote ?? ''} ${m.workspace} ${m.id}`.toLowerCase().includes(q)
   })
+
+  const renderVaultActions = (m: PanelMemory): VNode =>
+    h(
+      'div',
+      { className: 'nm-row' },
+      h(
+        'button',
+        { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
+        hoodById[m.id] ? '收起关联' : '关联',
+      ),
+      m.status === 'active'
+        ? h(
+            'button',
+            { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
+            m.pinned ? '✦ 已置顶' : '置顶',
+          )
+        : null,
+      m.status === 'superseded'
+        ? confirmDeleteMem === m.id
+          ? h(
+              'span',
+              { className: 'nm-row' },
+              h(
+                'button',
+                { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) },
+                '确认删除？',
+              ),
+              h(
+                'button',
+                { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) },
+                '算了',
+              ),
+            )
+          : h(
+              'button',
+              { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) },
+              '彻底删除',
+            )
+        : null,
+    )
 
   const navItem = (id: PaneId, num: string, label: string): VNode =>
     h(
@@ -466,6 +530,21 @@ export function GardenArchivePage(): VNode {
                   k === 'all' ? '全部' : kindLabel(k),
                 ),
               ),
+              supersededCount > 0
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: `nm-btn nm-btn-sm ${showSuperseded ? '' : 'nm-btn-ghost'}`,
+                      style: { marginLeft: 'auto' },
+                      onClick: () => {
+                        setShowSuperseded(!showSuperseded)
+                        setConfirmDeleteMem(null)
+                      },
+                    },
+                    showSuperseded ? `隐藏已作废 (${String(supersededCount)})` : `显示已作废 (${String(supersededCount)})`,
+                  )
+                : null,
             ),
             filteredVault.length === 0
               ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
@@ -485,22 +564,7 @@ export function GardenArchivePage(): VNode {
                             setQuery(edge.label)
                           }
                         },
-                        actions: h(
-                          'div',
-                          { className: 'nm-row' },
-                          h(
-                            'button',
-                            { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
-                            hoodById[m.id] ? '收起关联' : '关联',
-                          ),
-                          m.status === 'active'
-                            ? h(
-                                'button',
-                                { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
-                                m.pinned ? '✦ 已置顶' : '置顶',
-                              )
-                            : null,
-                        ),
+                        actions: renderVaultActions(m),
                       }),
                     ),
                   )
@@ -548,22 +612,7 @@ export function GardenArchivePage(): VNode {
                                     setQuery(edge.label)
                                   }
                                 },
-                                actions: h(
-                                  'div',
-                                  { className: 'nm-row' },
-                                  h(
-                                    'button',
-                                    { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
-                                    hoodById[m.id] ? '收起关联' : '关联',
-                                  ),
-                                  m.status === 'active'
-                                    ? h(
-                                        'button',
-                                        { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
-                                        m.pinned ? '✦ 已置顶' : '置顶',
-                                      )
-                                    : null,
-                                ),
+                                actions: renderVaultActions(m),
                               }),
                             )
                           : null,

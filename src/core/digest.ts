@@ -217,6 +217,7 @@ export class DigestRunner {
   digestSession(input: {
     sessionId: string
     llm: LlmClient
+    force?: boolean
     signal?: AbortSignal
     sealedSnippets?: readonly string[]
     turnsRetentionDays?: number
@@ -234,6 +235,7 @@ export class DigestRunner {
   private async executeDigest(input: {
     sessionId: string
     llm: LlmClient
+    force?: boolean
     signal?: AbortSignal
     sealedSnippets?: readonly string[]
     turnsRetentionDays?: number
@@ -258,11 +260,27 @@ export class DigestRunner {
     }
 
     const allTurns = await this.folioStore.listTurns(folio.meta.id)
-    const newTurns = allTurns.filter((t) => !t.sealed && !t.synthetic && t.turn > folio.meta.promotedThroughTurn)
+    const usableTurns = allTurns.filter((t) => !t.sealed && !t.synthetic)
+    const deltaTurns = usableTurns.filter((t) => t.turn > folio.meta.promotedThroughTurn)
     const hasNewNotes = folio.notes.length > folio.meta.promotedNoteCount
     const hasNewScenes = folio.scenes.some((s) => s.turn > folio.meta.promotedThroughTurn)
 
-    if (newTurns.length === 0 && !hasNewNotes && !hasNewScenes) {
+    if (input.force === true) {
+      if (usableTurns.length === 0 && folio.scenes.length === 0 && folio.notes.length === 0) {
+        return {
+          sessionId: folio.meta.id,
+          skipped: true,
+          skipReason: '本场尚无任何对话轮次、第一现场或页边批注',
+          createdMemoryIds: [],
+          supersededMemoryIds: [],
+          revisitedMemoryIds: [],
+          portraitUpdated: false,
+          usUpdated: false,
+          promotedThroughTurn: folio.meta.promotedThroughTurn,
+          warnings: [],
+        }
+      }
+    } else if (deltaTurns.length === 0 && !hasNewNotes && !hasNewScenes) {
       return {
         sessionId: folio.meta.id,
         skipped: true,
@@ -276,6 +294,8 @@ export class DigestRunner {
         warnings: [],
       }
     }
+
+    const newTurns = deltaTurns.length > 0 || input.force !== true ? deltaTurns : usableTurns
 
     const styleRes = await readNarrativeStyle(this.paths)
     const isWork = folio.meta.track === 'work'

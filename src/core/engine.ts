@@ -227,7 +227,43 @@ export class NarrativeEngine {
       }
     }
 
-    // Mode 2: Cross-session read-only folio borrowing (`session:ns-...`)
+    // Mode 2a: Library catalogue listing (`session:list` or `session:list <workspace/filter>`)
+    if (q === 'session:list' || q.startsWith('session:list ')) {
+      const filterText = q.slice('session:list'.length).trim().toLowerCase()
+      const sessions = await this.folioStore.listSessions()
+      const visible = sessions.filter((m) => {
+        if (m.status === 'sealed') return false
+        if (input.callerPreset !== 'companion' && m.track === 'companion') return false
+        if (filterText.length > 0) {
+          const hay = `${m.workspace} ${m.title} ${m.id}`.toLowerCase()
+          if (!hay.includes(filterText)) return false
+        }
+        return true
+      })
+      const top = visible.slice(0, 10)
+      if (top.length === 0) {
+        return {
+          text: filterText.length > 0 ? `未找到匹配「${filterText}」的历史会话目录。` : '当前暂无可借阅的历史会话。',
+          includedCount: 0,
+          omittedCount: 0,
+        }
+      }
+      const lines = top.map((m) => {
+        const date = m.dateStamp.length === 8
+          ? `${m.dateStamp.slice(0, 4)}-${m.dateStamp.slice(4, 6)}-${m.dateStamp.slice(6, 8)}`
+          : m.updatedAt.slice(0, 10)
+        const trackTag = m.track === 'companion' ? '陪伴' : '工作'
+        const currentMark = m.id === input.sessionId ? '（本场）' : ''
+        return `- ${m.id}｜${m.title}${currentMark}｜${date}｜${m.workspace}｜${trackTag}｜${String(m.turnCount)}轮`
+      })
+      return {
+        text: `【历史会话目录（最近 ${String(top.length)} 场，用 session:<nsId> 可只读借阅）】\n${lines.join('\n')}`,
+        includedCount: top.length,
+        omittedCount: Math.max(0, visible.length - top.length),
+      }
+    }
+
+    // Mode 2b: Cross-session read-only folio borrowing (`session:ns-...`)
     if (q.startsWith('session:')) {
       const targetId = q.slice('session:'.length).trim()
       const targetFolio = await this.folioStore.readFolio(targetId)
@@ -287,6 +323,7 @@ export class NarrativeEngine {
   async digestSession(input: {
     sessionId: string
     llm: LlmClient
+    force?: boolean
     signal?: AbortSignal
     sealedSnippets?: readonly string[]
     now?: Date
@@ -301,6 +338,20 @@ export class NarrativeEngine {
       this.snapshotManager.invalidate(input.sessionId, 'post_consolidation')
     }
     return result
+  }
+
+  async deleteSupersededMemory(memoryId: string, reason = '人工彻底删除已作废条目', now: Date = new Date()): Promise<boolean> {
+    const removed = await this.memoryStore.deleteSupersededMemory(memoryId, now)
+    if (removed === null) return false
+    await this.livingDocs.appendJournal({
+      target: 'memory',
+      targetId: memoryId,
+      actor: 'human',
+      reason,
+      diffSummary: `人工彻底移出已作废条目《${removed.title}》`,
+      now,
+    })
+    return true
   }
 
   async sealSession(

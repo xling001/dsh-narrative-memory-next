@@ -519,4 +519,82 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(verifier.matchesToolRef(s.meta.id, 'read_file')).toBe(true)
     expect(verifier.matchesToolRef(s.meta.id, 'read')).toBe(true)
   })
+
+  it('session:list returns track-isolated, non-sealed catalogue; force digest re-runs; deleteSupersededMemory guards active', async () => {
+    const sw = await engine.folioStore.createSession({ title: '工作架构会', workspace: 'dshproject', preset: 'engineering' })
+    const sc = await engine.folioStore.createSession({ title: '深夜陪伴聊', workspace: 'dshcompanion', preset: 'companion' })
+    const ss = await engine.folioStore.createSession({ title: '已封存私密会', workspace: 'dshproject', preset: 'general' })
+    await engine.sealSession(ss.meta.id, '隐私封存')
+
+    // Work caller sees work sessions only (never companion, never sealed)
+    const workList = await engine.recall({ sessionId: sw.meta.id, query: 'session:list', callerPreset: 'engineering' })
+    expect(workList.text).toContain(sw.meta.id)
+    expect(workList.text).not.toContain(sc.meta.id)
+    expect(workList.text).not.toContain(ss.meta.id)
+
+    // Companion caller sees both work & companion (still never sealed)
+    const compList = await engine.recall({ sessionId: sc.meta.id, query: 'session:list', callerPreset: 'companion' })
+    expect(compList.text).toContain(sw.meta.id)
+    expect(compList.text).toContain(sc.meta.id)
+    expect(compList.text).not.toContain(ss.meta.id)
+
+    // Workspace filter works
+    const filteredList = await engine.recall({
+      sessionId: sc.meta.id,
+      query: 'session:list dshproject',
+      callerPreset: 'companion',
+    })
+    expect(filteredList.text).toContain(sw.meta.id)
+    expect(filteredList.text).not.toContain(sc.meta.id)
+
+    // Force digest re-runs even when no new turns arrived after prior digest
+    await engine.folioStore.appendTurn(sw.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '确定用单页 Markdown 存会话本。',
+      assistantText: '好的，按这个执行。',
+    })
+    let calls = 0
+    const mockLlm: LlmClient = {
+      async completeText() {
+        calls += 1
+        return { text: JSON.stringify({ memories: [], horizon: { decision: 'no_change', reason: '无变化' } }) }
+      },
+    }
+    const r1 = await engine.digestSession({ sessionId: sw.meta.id, llm: mockLlm })
+    expect(r1.skipped).toBe(false)
+    const r2 = await engine.digestSession({ sessionId: sw.meta.id, llm: mockLlm })
+    expect(r2.skipped).toBe(true)
+    const r3 = await engine.digestSession({ sessionId: sw.meta.id, llm: mockLlm, force: true })
+    expect(r3.skipped).toBe(false)
+    expect(calls).toBe(2)
+
+    // deleteSupersededMemory blocks active, deletes superseded, and prunes dangling supersedes links
+    const oldMem = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '错误总结',
+      body: '这是一条总结错的旧记录。',
+      provenance: 'derived',
+      workspace: 'dshproject',
+      originSessionId: sw.meta.id,
+    })
+    await expect(engine.deleteSupersededMemory(oldMem.id)).rejects.toThrow('仅允许彻底删除已作废')
+
+    const newMem = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '更正后的结论',
+      body: '原以为旧方案成立，后来核实改为新方案。',
+      provenance: 'derived',
+      workspace: 'dshproject',
+      originSessionId: sw.meta.id,
+      supersedes: [oldMem.id],
+    })
+    const deleted = await engine.deleteSupersededMemory(oldMem.id, '用户删除硬伤条目')
+    expect(deleted).toBe(true)
+    expect(await engine.memoryStore.getMemory(oldMem.id)).toBeNull()
+    const reloadedNew = await engine.memoryStore.getMemory(newMem.id)
+    expect(reloadedNew?.supersedes).toEqual([])
+  })
 })

@@ -321,6 +321,22 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         return fail(res, 400, 'invalid_action', `不支持的操作：${action}`)
       }
 
+      if (route === '/memory-delete' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const id = typeof body['id'] === 'string' ? body['id'].trim() : ''
+        if (id.length === 0) return fail(res, 400, 'invalid_input', '缺少记忆 id')
+        const reason = typeof body['reason'] === 'string' && body['reason'].trim().length > 0
+          ? body['reason'].trim()
+          : '人工在界面彻底删除已作废条目'
+        try {
+          const deleted = await engine.deleteSupersededMemory(id, reason)
+          if (!deleted) return fail(res, 404, 'not_found', `未找到条目：${id}`)
+          return ok(res, { deleted: true, id })
+        } catch (err) {
+          return fail(res, 400, 'not_superseded', err instanceof Error ? err.message : String(err))
+        }
+      }
+
       // ── 4. Horizon, Us, and Garden Style Settings (with corruption guard) ──
       if (route === '/horizon' && method === 'GET') {
         const [doc, snapshots] = await Promise.all([

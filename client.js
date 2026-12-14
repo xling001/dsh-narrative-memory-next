@@ -531,6 +531,7 @@ window.__ModuleLoader__.load({
         const [sealInput, setSealInput] = useState('');
         const [notice, setNotice] = useState(null);
         const [busy, setBusy] = useState(false);
+        const [confirmDeleteMem, setConfirmDeleteMem] = useState(null);
         const refresh = async () => {
             if (!hostId)
                 return;
@@ -544,6 +545,7 @@ window.__ModuleLoader__.load({
         };
         useEffect(() => {
             setConfirmDel(-1);
+            setConfirmDeleteMem(null);
             setVoidTarget(null);
             setNoteOpen(null);
             setNoteTarget('');
@@ -626,6 +628,24 @@ window.__ModuleLoader__.load({
                 setNotice({ area: id, text: res.message ?? '操作失败' });
             }
         };
+        const deleteSuperseded = async (m) => {
+            if (busy)
+                return;
+            setBusy(true);
+            const res = await apiRequest('/memory-delete', {
+                method: 'POST',
+                body: { id: m.id, reason: '人工在右侧会话面板彻底删除已作废条目' },
+            });
+            setBusy(false);
+            setConfirmDeleteMem(null);
+            if (res.ok) {
+                setNotice({ area: 'notes', text: `已彻底移出已作废条目《${m.title}》。` });
+                await refresh();
+            }
+            else {
+                setNotice({ area: m.id, text: res.message ?? '删除失败' });
+            }
+        };
         const loadHood = async (id) => {
             if (hoodById[id] !== undefined) {
                 const next = { ...hoodById };
@@ -700,7 +720,11 @@ window.__ModuleLoader__.load({
                         className: 'nm-btn nm-btn-ghost nm-btn-sm',
                         onClick: () => void submitVerdict(m.id, 'restore'),
                     }, '恢复')
-                    : null),
+                    : null, m.status === 'superseded'
+                ? confirmDeleteMem === m.id
+                    ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) }, '确认删除？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) }, '算了'))
+                    : h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) }, '彻底删除')
+                : null),
         }), noteOpen === m.id
             ? h('div', { className: 'nm-note-card' }, h('div', { className: 'nm-note-target' }, `正在给《${m.title}》留批注`), h('textarea', {
                 className: 'nm-textarea',
@@ -842,6 +866,9 @@ window.__ModuleLoader__.load({
         // 05 Pen & Memory Style Settings
         const [styleState, setStyleState] = useState(null);
         const [styleDraft, setStyleDraft] = useState({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] });
+        // 02 Vault superseded visibility & two-step delete confirmation (appended at tail to keep hook indices stable)
+        const [showSuperseded, setShowSuperseded] = useState(false);
+        const [confirmDeleteMem, setConfirmDeleteMem] = useState(null);
         const loadWorkspaces = async () => {
             const res = await apiRequest('/workspaces');
             if (res.ok && res.value)
@@ -1008,7 +1035,28 @@ window.__ModuleLoader__.load({
                 setNotice({ area: 'style', text: res.message ?? '保存配置失败' });
             }
         };
+        const deleteSuperseded = async (m) => {
+            if (busy)
+                return;
+            setBusy(true);
+            const res = await apiRequest('/memory-delete', {
+                method: 'POST',
+                body: { id: m.id, reason: '人工在记忆花园全库彻底删除已作废条目' },
+            });
+            setBusy(false);
+            setConfirmDeleteMem(null);
+            if (res.ok) {
+                setNotice({ area: 'vault', text: `已彻底移出已作废条目《${m.title}》。` });
+                await loadVault();
+            }
+            else {
+                setNotice({ area: 'vault', text: res.message ?? '删除失败' });
+            }
+        };
+        const supersededCount = vaultMemories.filter((m) => m.status === 'superseded').length;
         const filteredVault = vaultMemories.filter((m) => {
+            if (!showSuperseded && m.status === 'superseded')
+                return false;
             if (kindFilter !== 'all' && m.kind !== kindFilter)
                 return false;
             const q = query.trim().toLowerCase();
@@ -1016,6 +1064,13 @@ window.__ModuleLoader__.load({
                 return true;
             return `${m.title} ${m.body} ${m.quote ?? ''} ${m.workspace} ${m.id}`.toLowerCase().includes(q);
         });
+        const renderVaultActions = (m) => h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
+            : null, m.status === 'superseded'
+            ? confirmDeleteMem === m.id
+                ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) }, '确认删除？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) }, '算了'))
+                : h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) }, '彻底删除')
+            : null);
         const navItem = (id, num, label) => h('button', {
             type: 'button',
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
@@ -1083,7 +1138,17 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,
                 onClick: () => setKindFilter(k),
-            }, k === 'all' ? '全部' : kindLabel(k)))), filteredVault.length === 0
+            }, k === 'all' ? '全部' : kindLabel(k))), supersededCount > 0
+                ? h('button', {
+                    type: 'button',
+                    className: `nm-btn nm-btn-sm ${showSuperseded ? '' : 'nm-btn-ghost'}`,
+                    style: { marginLeft: 'auto' },
+                    onClick: () => {
+                        setShowSuperseded(!showSuperseded);
+                        setConfirmDeleteMem(null);
+                    },
+                }, showSuperseded ? `隐藏已作废 (${String(supersededCount)})` : `显示已作废 (${String(supersededCount)})`)
+                : null), filteredVault.length === 0
                 ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
                 : viewMode === 'tickets'
                     ? h('div', { className: 'nm-ticket-grid' }, ...filteredVault.map((m) => h(CollectorTicket, {
@@ -1098,9 +1163,7 @@ window.__ModuleLoader__.load({
                                 setQuery(edge.label);
                             }
                         },
-                        actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
-                            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
-                            : null),
+                        actions: renderVaultActions(m),
                     })))
                     : h('div', { className: 'nm-cat-list' }, ...filteredVault.map((m) => {
                         const open = Boolean(expandedIds[m.id]);
@@ -1124,9 +1187,7 @@ window.__ModuleLoader__.load({
                                         setQuery(edge.label);
                                     }
                                 },
-                                actions: h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
-                                    ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
-                                    : null),
+                                actions: renderVaultActions(m),
                             }))
                             : null);
                     })))

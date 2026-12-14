@@ -9,6 +9,8 @@
 import {
   estimateTokens,
   getOpenNotes,
+  lintCandidate,
+  visibleTracksForPreset,
   type LlmClient,
   type NarrativeEngine,
   type ScenePreset,
@@ -24,7 +26,12 @@ export interface ToolTextBlock {
 }
 
 export interface ToolSpec {
-  readonly name: 'narrative_capture' | 'narrative_page_update' | 'memory_recall' | 'narrative_consolidate'
+  readonly name:
+    | 'narrative_capture'
+    | 'narrative_page_update'
+    | 'memory_recall'
+    | 'memory_verdict'
+    | 'narrative_consolidate'
   readonly description: string
   readonly parameters: Record<string, unknown>
   readonly output: {
@@ -93,7 +100,7 @@ export const DSH_TOOL_SPECS: readonly ToolSpec[] = [
   },
   {
     name: 'memory_recall',
-    description: '按需借阅记忆（BM25+1跳翻案边；"session:facts"看更正与批注，"session:<nsId>"借历史，reply_note给她的批注写回执）。',
+    description: '按需借阅记忆（BM25+1跳翻案边；"session:facts"看更正与批注，"session:list"翻历史目录，"session:<nsId>"借阅历史，reply_note给批注写回执）。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -121,8 +128,31 @@ export const DSH_TOOL_SPECS: readonly ToolSpec[] = [
     },
   },
   {
+    name: 'memory_verdict',
+    description: '仅在用户明确要求纠偏时调用：将记忆标为作废（不动原文，必填reason）或追加「后来再看」（revisit）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        memory_id: { type: 'string' },
+        action: { type: 'string', enum: ['supersede', 'revisit'] },
+        reason: { type: 'string' },
+        text: { type: 'string' },
+      },
+      required: ['memory_id', 'action'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, message: { type: 'string' } },
+        required: ['ok', 'message'],
+      },
+      render: (_a, v) => renderResultText(v),
+    },
+  },
+  {
     name: 'narrative_consolidate',
-    description: '手动触发本场单步增量整理沉淀（同时吸收她的页边批注）。',
+    description: '手动触发本场单步增量整理沉淀（同时吸收页边批注；force=true可强制重整）。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -274,11 +304,80 @@ export function createDshToolHandlers(deps: {
       }
     },
 
-    async narrative_consolidate(ctx: ToolExecContext) {
+    async memory_verdict(
+      ctx: ToolExecContext,
+      args: { memory_id: string; action: 'supersede' | 'revisit'; reason?: string; text?: string },
+    ) {
+      const memoryId = args.memory_id.trim()
+      if (memoryId.length === 0) return { ok: false, message: '缺少 memory_id。' }
+      const target = await deps.engine.memoryStore.getMemory(memoryId)
+      if (target === null) return { ok: false, message: `未找到记忆条目：${memoryId}` }
+      const allowedTracks = new Set(visibleTracksForPreset(ctx.preset))
+      if (!allowedTracks.has(target.track)) {
+        return { ok: false, message: `当前轨道无权修改该记忆条目：${memoryId}` }
+      }
+
+      const tail = await buildOpenNotesTail(ctx.sessionId)
+      if (args.action === 'supersede') {
+        const reason = (args.reason ?? '').trim()
+        if (reason.length === 0) return { ok: false, message: '标作废必须写明纠偏理由（reason）。' }
+        await deps.engine.memoryStore.markSuperseded({ memoryId, reason })
+        await deps.engine.livingDocs.appendJournal({
+          target: 'memory',
+          targetId: memoryId,
+          actor: 'model',
+          reason,
+          diffSummary: `应用户口头纠偏将《${target.title}》标为已作废（原文保留）`,
+        })
+        if (target.pinned && deps.onAfterDigest !== undefined) {
+          deps.engine.snapshotManager.invalidate(ctx.sessionId, 'post_consolidation')
+          await deps.onAfterDigest(ctx.sessionId)
+        }
+        return {
+          ok: true,
+          message: `已将《${target.title}》标为已作废（退出日常召回，原文保留）。${tail}`,
+        }
+      }
+
+      if (args.action === 'revisit') {
+        const text = (args.text ?? args.reason ?? '').trim()
+        if (text.length === 0) return { ok: false, message: '追加「后来再看」必须提供 text。' }
+        const sealedSnippets = await deps.engine.getSealedSnippets()
+        const check = lintCandidate({
+          target: 'revisit',
+          body: text,
+          ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+        })
+        if (!check.passed) {
+          return { ok: false, message: `未写入「后来再看」：${check.errors.join('；')}` }
+        }
+        await deps.engine.memoryStore.appendRevisit({
+          memoryId,
+          fromSessionId: ctx.sessionId,
+          text,
+        })
+        await deps.engine.livingDocs.appendJournal({
+          target: 'memory',
+          targetId: memoryId,
+          actor: 'model',
+          reason: '用户口头要求追加后来再看',
+          diffSummary: `向《${target.title}》追加「后来再看」`,
+        })
+        return { ok: true, message: `已向《${target.title}》追加「后来再看」（原文一字未改）。${tail}` }
+      }
+
+      return { ok: false, message: `不支持的操作：${String(args.action)}` }
+    },
+
+    async narrative_consolidate(ctx: ToolExecContext, args?: { force?: boolean }) {
       if (deps.llm === undefined) {
         return { ok: false, skipped: true, message: '当前环境未挂载模型适配器，无法执行整理。' }
       }
-      const res = await deps.engine.digestSession({ sessionId: ctx.sessionId, llm: deps.llm })
+      const res = await deps.engine.digestSession({
+        sessionId: ctx.sessionId,
+        llm: deps.llm,
+        ...(args?.force === true ? { force: true } : {}),
+      })
       if (!res.skipped && deps.onAfterDigest !== undefined) {
         await deps.onAfterDigest(ctx.sessionId)
       }

@@ -312,4 +312,62 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).not.toContain('last_edited_by')
     expect(text).not.toContain('narrative:horizon-standing')
   })
+
+  it('hides superseded vault memories by default and shows permanent delete button when toggled on', async () => {
+    const mixedMemories = [
+      {
+        id: 'note-20261214-aa11-有效条目',
+        kind: 'note',
+        title: '仍在生效的手记',
+        track: 'work',
+        provenance: 'derived',
+        status: 'active',
+        workspace: 'dshproject',
+        originSessionId: 'ns-20261214-1cfe28',
+        dateStamp: '2026-12-14',
+        createdAt: '2026-12-14T00:00:00.000Z',
+        body: '有效正文。',
+        pinned: false,
+      },
+      {
+        id: 'decision-20261214-bb22-已作废错条',
+        kind: 'decision',
+        title: '被标作废的错误记录',
+        track: 'work',
+        provenance: 'derived',
+        status: 'superseded',
+        supersededReason: '总结错了',
+        workspace: 'dshproject',
+        originSessionId: 'ns-20261214-1cfe28',
+        dateStamp: '2026-12-14',
+        createdAt: '2026-12-14T00:00:00.000Z',
+        body: '错误正文。',
+        pinned: false,
+      },
+    ]
+    const hiddenSeed: unknown[] = [
+      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      mixedMemories, { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null,
+    ]
+    const { registrations, resetHooks } = await loadBuiltClient(hiddenSeed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const hiddenText = textOf({ type: main.component, props: {}, children: [] })
+    expect(hiddenText).toContain('仍在生效的手记')
+    expect(hiddenText).not.toContain('被标作废的错误记录')
+    expect(hiddenText).toContain('显示已作废 (1)')
+
+    const shownSeed = [...hiddenSeed]
+    shownSeed[22] = true
+    const { registrations: regs2, resetHooks: reset2 } = await loadBuiltClient(shownSeed)
+    const main2 = regs2.find((r) => r.slot === 'main')!
+    reset2()
+    const shownText = textOf({ type: main2.component, props: {}, children: [] })
+    expect(shownText).toContain('被标作废的错误记录')
+    expect(shownText).toContain('彻底删除')
+    expect(shownText).toContain('隐藏已作废 (1)')
+  })
 })

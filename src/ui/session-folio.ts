@@ -55,6 +55,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const [sealInput, setSealInput] = useState('')
   const [notice, setNotice] = useState<{ area: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
 
   const refresh = async (): Promise<void> => {
     if (!hostId) return
@@ -68,6 +69,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
 
   useEffect(() => {
     setConfirmDel(-1)
+    setConfirmDeleteMem(null)
     setVoidTarget(null)
     setNoteOpen(null)
     setNoteTarget('')
@@ -145,6 +147,23 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       await refresh()
     } else {
       setNotice({ area: id, text: res.message ?? '操作失败' })
+    }
+  }
+
+  const deleteSuperseded = async (m: PanelMemory): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    const res = await apiRequest('/memory-delete', {
+      method: 'POST',
+      body: { id: m.id, reason: '人工在右侧会话面板彻底删除已作废条目' },
+    })
+    setBusy(false)
+    setConfirmDeleteMem(null)
+    if (res.ok) {
+      setNotice({ area: 'notes', text: `已彻底移出已作废条目《${m.title}》。` })
+      await refresh()
+    } else {
+      setNotice({ area: m.id, text: res.message ?? '删除失败' })
     }
   }
 
@@ -262,6 +281,28 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
                   '恢复',
                 )
               : null,
+          m.status === 'superseded'
+            ? confirmDeleteMem === m.id
+              ? h(
+                  'span',
+                  { className: 'nm-row' },
+                  h(
+                    'button',
+                    { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) },
+                    '确认删除？',
+                  ),
+                  h(
+                    'button',
+                    { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) },
+                    '算了',
+                  ),
+                )
+              : h(
+                  'button',
+                  { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) },
+                  '彻底删除',
+                )
+            : null,
         ),
       }),
       noteOpen === m.id
