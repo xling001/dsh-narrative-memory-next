@@ -17,7 +17,7 @@ import {
   type SessionPagePayload,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket, FrameCorners, PageBotanicalWatermark } from './theme.js'
+import { BotanicalFlourish, CollectorTicket, FrameCorners } from './theme.js'
 
 function extractSessionIdFromProps(props: Record<string, unknown>): string {
   const scope = props['scope'] as Record<string, unknown> | undefined
@@ -370,13 +370,9 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   return h(
     'div',
     { className: 'nm-tab' },
-    h(PageBotanicalWatermark, { species: 'olive', compact: true }),
     h(
-      'div',
-      { className: 'nm-tab-inner' },
-      h(
-        'header',
-        { className: 'nm-masthead' },
+      'header',
+      { className: 'nm-masthead' },
       h(
         'div',
         { className: 'nm-mast-meta' },
@@ -600,6 +596,5 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
             ),
     ),
     h('div', { className: 'nm-footer-mark' }, '— ❖ —'),
-    ),
   )
 }

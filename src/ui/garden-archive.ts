@@ -32,11 +32,9 @@ import {
   CollectorTicket,
   FrameCorners,
   OpenBookFolio,
-  PageBotanicalWatermark,
   SessionBookCard,
   SpecimenCrest,
   type BookChapterKey,
-  type BotanicalSpecies,
 } from './theme.js'
 
 type PaneId = 'workspaces' | 'vault' | 'horizon' | 'us' | 'garden'
@@ -367,21 +365,9 @@ export function GardenArchivePage(): VNode {
       label,
     )
 
-  const pageSpecies: BotanicalSpecies =
-    pane === 'workspaces'
-      ? 'iris'
-      : pane === 'vault'
-        ? 'wisteria'
-        : pane === 'horizon'
-          ? 'fern'
-          : pane === 'us'
-            ? 'lily'
-            : 'poppy'
-
   return h(
     'div',
     { className: 'nm-page' },
-    h(PageBotanicalWatermark, { species: pageSpecies }),
     h(
       'div',
       { className: 'nm-shell' },

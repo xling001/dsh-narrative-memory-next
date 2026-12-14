@@ -26,14 +26,11 @@ import {
 import {
   BookCoverEngraving,
   FrameCorners,
-  PageBotanicalWatermark,
   pickBookEdition,
-  TicketLaceRule,
-  type BotanicalSpecies,
 } from './artwork.js'
 import type { Child, VNode } from './react-env.js'
 
-export { FrameCorners, PageBotanicalWatermark, type BotanicalSpecies }
+export { FrameCorners }
 
 /** Single-encoded `#` (%23g) fractal paper grain — NEVER double-encode (%2523). */
 export const PAPER_GRAIN_SVG =
@@ -237,7 +234,6 @@ export function CollectorTicket(props: {
     h(
       'div',
       { className: 'nm-ticket-inner' },
-      h(TicketLaceRule, null),
       h(
         'header',
         { className: 'nm-ticket-head' },
@@ -469,8 +465,6 @@ export const CLIENT_CSS = `
   --nm-rule: color-mix(in srgb, var(--nm-ink) 15%, transparent);
   --nm-rule-strong: color-mix(in srgb, var(--nm-gold) 36%, var(--nm-accent));
   --nm-flora: color-mix(in srgb, var(--nm-gold) 44%, var(--nm-accent));
-  --nm-wm-color: color-mix(in srgb, var(--nm-gold) 56%, var(--nm-accent));
-  --nm-wm-opacity: 0.20;
   --nm-shadow: 0 10px 28px rgba(8, 5, 14, 0.34);
   --nm-glow: 0 0 0 1px color-mix(in srgb, var(--nm-gold) 34%, transparent), 0 10px 24px rgba(10, 6, 18, 0.38);
   --nm-warn: #DFA46E;
@@ -508,8 +502,6 @@ export const CLIENT_CSS = `
     --nm-rule: rgba(58, 46, 74, 0.16);
     --nm-rule-strong: rgba(138, 104, 58, 0.36);
     --nm-flora: rgba(124, 92, 54, 0.44);
-    --nm-wm-color: #7D5E3B;
-    --nm-wm-opacity: 0.19;
     --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
     --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
     --nm-warn: #9E622B;
@@ -537,8 +529,6 @@ export const CLIENT_CSS = `
   --nm-rule: rgba(58, 46, 74, 0.16);
   --nm-rule-strong: rgba(138, 104, 58, 0.36);
   --nm-flora: rgba(124, 92, 54, 0.44);
-  --nm-wm-color: #7D5E3B;
-  --nm-wm-opacity: 0.19;
   --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
   --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
   --nm-warn: #9E622B;
@@ -553,23 +543,6 @@ export const CLIENT_CSS = `
 .nm-page { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 56px; }
 .nm-shell { position: relative; z-index: 1; max-width: 860px; margin: 0 auto; }
 .nm-tab { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 44px; }
-.nm-tab-inner { position: relative; z-index: 1; }
-
-/* Large Asymmetrical Background Botanical Watermark Layer */
-.nm-watermark {
-  position: fixed;
-  width: 520px;
-  height: 520px;
-  color: var(--nm-wm-color);
-  opacity: var(--nm-wm-opacity);
-  pointer-events: none;
-  z-index: 0;
-  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.nm-wm-bl { left: -24px; bottom: -20px; }
-.nm-wm-tr { right: -20px; top: 4px; }
-.nm-wm-br { right: -22px; bottom: -20px; }
-.nm-wm-compact { position: sticky; float: left; width: 320px; height: 320px; margin-bottom: -320px; left: -16px; top: calc(100% - 300px); opacity: calc(var(--nm-wm-opacity) * 0.95); }
 
 /* Editorial Masthead & Gilded Botanical Flourish */
 .nm-masthead {
@@ -910,9 +883,8 @@ export const CLIENT_CSS = `
 .nm-ticket-void { opacity: .74; }
 .nm-ticket-inner {
   border: 1px solid color-mix(in srgb, var(--tk-jewel) 28%, var(--nm-rule));
-  padding: 6px 13px 10px;
+  padding: 11px 13px 10px;
 }
-.nm-ticket-lace { display: block; width: 100%; height: 11px; margin-bottom: 6px; color: var(--tk-jewel); opacity: .7; }
 .nm-ticket-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .nm-crest-badge {
   flex: 0 0 auto;
@@ -1090,6 +1062,6 @@ export const CLIENT_CSS = `
 .nm-footer-mark { text-align: center; margin-top: 24px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .2em; color: var(--nm-gold); opacity: .75; }
 
 @media (prefers-reduced-motion: reduce) {
-  .nm-book-card, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-watermark { transition: none !important; transform: none !important; }
+  .nm-book-card, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
 }
 `
