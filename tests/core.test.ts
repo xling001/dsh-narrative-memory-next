@@ -1,0 +1,713 @@
+/**
+ * Comprehensive verification suite for the portable, zero-host `src/core/` kernel:
+ *  - Four Golden Accidents (echo & forged-quote rejection, calm no_change, track isolation +
+ *    2000-token at-limits snapshot, 0-byte physical seal).
+ *  - Interweaving full loop (user note -> model reply -> digest absorbs note as `original` & supersedes).
+ *  - Style corruption read-only guard (`ENOENT` vs malformed JSON).
+ *  - Zero-model BM25 + 1-hop hard-edge recall & neighborhood graph.
+ *  - Unified LivingDoc length gate, 20-gen backups, and human diff detection.
+ */
+
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  assembleStandingSnapshot,
+  CorruptedStyleFileError,
+  DEFAULT_NARRATIVE_STYLE,
+  LENGTH_LIMITS,
+  lintCandidate,
+  NarrativeEngine,
+  renderStyleGuidance,
+  SealedLeakError,
+  type LlmClient,
+} from '../src/core/index.js'
+
+async function collectForegroundFiles(rootDir: string): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (entry.name === '.narrative') continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) await walk(full)
+      else if (entry.isFile()) out.push(full)
+    }
+  }
+  await walk(rootDir)
+  return out
+}
+
+describe('Portable Core Engine (src/core/)', () => {
+  let tmpDir: string
+  let engine: NarrativeEngine
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), 'dsh-garden-core-'))
+    engine = new NarrativeEngine({ vaultPath: tmpDir })
+    await engine.ensureInitialized()
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('Golden Case 01: rejects echo and assistant self-quote, accepts verified user quote & user note', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '核验测试',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.folioStore.appendTurn(folio.meta.id, {
+      turn: 1,
+      userText: '我们决定把判断账本合并进可读的 Markdown 手记，不再用 claims.json 了。',
+      assistantText: '记忆里最危险的不是写错的，是没人跟它吵架的那条。',
+      actions: ['read_file', 'write_file'],
+    })
+
+    const verifier = await engine.folioStore.buildOriginVerifier([folio.meta.id])
+
+    // Echo is rejected
+    const echoRes = lintCandidate({
+      target: 'note',
+      provenance: 'echo',
+      body: '旧摘要说迁移卡住了。',
+      originSessionId: folio.meta.id,
+      originVerifier: verifier,
+    })
+    expect(echoRes.passed).toBe(false)
+
+    // Assistant's own sentence MUST NOT pass as `original` user quote!
+    const assistantSelfQuote = lintCandidate({
+      target: 'verbatim',
+      provenance: 'original',
+      quote: '记忆里最危险的不是写错的，是没人跟它吵架的那条',
+      body: '记录一条精彩发言。',
+      originSessionId: folio.meta.id,
+      originVerifier: verifier,
+    })
+    expect(assistantSelfQuote.passed).toBe(false)
+    expect(assistantSelfQuote.effectiveProvenance).toBe('derived')
+
+    // Real user quote passes as `original`
+    const realUserQuote = lintCandidate({
+      target: 'decision',
+      provenance: 'original',
+      quote: '把判断账本合并进可读的 Markdown 手记',
+      body: '原以为需要单独的 JSON 数据库，后来确认合并成 Markdown 决定手记更干净。',
+      originSessionId: folio.meta.id,
+      originVerifier: verifier,
+    })
+    expect(realUserQuote.passed).toBe(true)
+    expect(realUserQuote.effectiveProvenance).toBe('original')
+  })
+
+  it('Interweaving full loop: user note -> model reply -> single-step digest absorbs note as original & supersedes old decision', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '交织闭环',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    const oldDecision = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '前端去掉所有植物线条装饰',
+      body: '此前决定前端只留纸纹，不画任何花枝装饰。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+
+    // User writes an interweaving annotation in the side folio
+    const added = await engine.folioStore.appendNote(folio.meta.id, {
+      text: '全局设置我希望是一个小径分叉的花园，可以有古典细线花卉纹',
+      target: oldDecision.id,
+    })
+    expect(added.index).toBe(0)
+    expect(added.target).toBe(oldDecision.id)
+
+    // Model writes reply directly under the user's annotation
+    const replied = await engine.folioStore.replyToNote(
+      folio.meta.id,
+      0,
+      '读到了，改用极细单色铜版植物线稿。',
+    )
+    expect(replied.replies).toHaveLength(1)
+
+    // Single-step digest runs even with 0 raw turns because there is a new user note!
+    let seenPromptUser = ''
+    const mockLlm: LlmClient = {
+      async completeText(req) {
+        seenPromptUser = req.user
+        return {
+          provider: 'mock',
+          model: 'neon-test',
+          text: JSON.stringify({
+            memories: [
+              {
+                kind: 'decision',
+                title: '全局面板采用花园细线花卉纹与典藏票根',
+                body: '原以为要去掉所有花卉纹，后来她在页边批注里明确全局设置要做成小径分叉的花园并保留古典细线花卉纹。',
+                provenance: 'original',
+                quote: '全局设置我希望是一个小径分叉的花园，可以有古典细线花卉纹',
+                supersedes: [oldDecision.id],
+                supersedeReason: '用户页边批注明确希望保留古典细线花卉纹',
+              },
+            ],
+            horizon: { decision: 'no_change', reason: '单条视觉偏好更新，暂不重写主线' },
+            portrait: { changed: false },
+            revisit: null,
+          }),
+        }
+      },
+    }
+
+    const digest = await engine.digestSession({ sessionId: folio.meta.id, llm: mockLlm })
+    expect(digest.skipped).toBe(false)
+    expect(seenPromptUser).toContain('她的页边批注')
+    expect(digest.createdMemoryIds).toHaveLength(1)
+    expect(digest.supersededMemoryIds).toEqual([oldDecision.id])
+
+    const updatedOld = await engine.memoryStore.getMemory(oldDecision.id)
+    expect(updatedOld?.status).toBe('superseded')
+    expect(updatedOld?.supersededBy).toBe(digest.createdMemoryIds[0])
+
+    // Second digest with no new turns/scenes/notes exits with 0 LLM calls
+    let secondCalled = false
+    const second = await engine.digestSession({
+      sessionId: folio.meta.id,
+      llm: {
+        async completeText() {
+          secondCalled = true
+          return { text: '{}' }
+        },
+      },
+    })
+    expect(second.skipped).toBe(true)
+    expect(secondCalled).toBe(false)
+
+    // BM25 + 1-hop hard-edge recall surfaces anti-resurrection warning on cold recall
+    const recallCold = await engine.recall({
+      sessionId: folio.meta.id,
+      query: '植物线条 花卉纹 花园',
+      callerPreset: 'engineering',
+      includeCold: true,
+    })
+    expect(recallCold.text).toContain('翻案来路')
+    expect(recallCold.text).toContain('已被推翻取代')
+
+    const hood = await engine.getMemoryNeighborhood(digest.createdMemoryIds[0]!)
+    expect(hood?.edges.some((e) => e.relation === 'supersedes' && e.targetId === oldDecision.id)).toBe(true)
+  })
+
+  it('Golden Case 03: dual-track isolation & at-limits 2000-token snapshot omits zero blocks', async () => {
+    const workFolio = await engine.folioStore.createSession({
+      title: '工作场',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    const compFolio = await engine.folioStore.createSession({
+      title: '陪伴场',
+      workspace: 'companionroom',
+      preset: 'companion',
+    })
+
+    await engine.memoryStore.createMemory({
+      kind: 'verbatim',
+      track: 'companion',
+      title: '深夜散步私密心事',
+      body: '今晚聊了很多关于身体与情绪的私密感受。',
+      provenance: 'derived',
+      originSessionId: compFolio.meta.id,
+    })
+
+    // Work recall must NOT leak companion memories by default
+    const workRecall = await engine.recall({
+      sessionId: workFolio.meta.id,
+      query: '深夜散步 私密',
+      callerPreset: 'engineering',
+    })
+    expect(workRecall.includedCount).toBe(0)
+
+    // Work session cannot borrow companion session folio
+    const borrowRefused = await engine.recall({
+      sessionId: workFolio.meta.id,
+      query: `session:${compFolio.meta.id}`,
+      callerPreset: 'engineering',
+    })
+    expect(borrowRefused.text).toContain('未找到可借阅')
+
+    // At-limits 2000-token budget check: every block filled to constitution max must fit
+    const fill = (n: number): string => '字'.repeat(n)
+    const snap = assembleStandingSnapshot({
+      style: DEFAULT_NARRATIVE_STYLE,
+      track: 'work',
+      us: { standing: fill(80) },
+      horizon: fill(LENGTH_LIMITS.horizonMax),
+      portrait: fill(LENGTH_LIMITS.portraitMax),
+      climate: {
+        workspace: 'dshproject',
+        pitfalls: fill(80),
+        rhythm: fill(80),
+        tone: fill(80),
+        userReferenceLabel: '她',
+        updatedAt: new Date().toISOString(),
+        lastEditedBy: 'human',
+        version: 1,
+      },
+      sessionPage: {
+        now: fill(LENGTH_LIMITS.pageNowMax),
+        open: fill(LENGTH_LIMITS.pageOpenMax),
+        facts: '（第 2 轮）核对完成。',
+      },
+    })
+    expect(snap.omittedSections).toEqual([])
+    expect(snap.text).toContain('服从当前预设')
+    expect(snap.text).not.toContain('表达落回具体的动作')
+    expect(snap.text).not.toContain('核对完成')
+    expect(snap.text).toContain('session:facts')
+
+    // Optional personaSupplement enters snapshot ONLY when user fills it in
+    const withSupplement = assembleStandingSnapshot({
+      style: { ...DEFAULT_NARRATIVE_STYLE, personaSupplement: '称呼她宝宝，保持直率温和。' },
+      track: 'companion',
+    })
+    expect(withSupplement.text).toContain('称呼她宝宝，保持直率温和。')
+  })
+
+  it('Golden Case 04: irreversible seal leaves 0 bytes of sensitive text in foreground & throws on leak', async () => {
+    const secret = '极其私密的争吵原话片段9917'
+    const folio = await engine.folioStore.createSession({
+      title: `关于${secret}的对话`,
+      workspace: 'companionroom',
+      preset: 'companion',
+    })
+    await engine.folioStore.appendTurn(folio.meta.id, {
+      turn: 1,
+      userText: `今天发生了${secret}`,
+      assistantText: '我陪你坐一会儿。',
+    })
+    await engine.folioStore.appendNote(folio.meta.id, { text: `请忘掉${secret}` })
+
+    const sealed = await engine.sealSession(folio.meta.id, '用户主动封存')
+    expect(sealed.scrubbedSnippets.length).toBeGreaterThan(0)
+
+    // Scan every foreground file outside `.narrative/` -> 0 bytes of secret!
+    const fgFiles = await collectForegroundFiles(engine.paths.root)
+    for (const f of fgFiles) {
+      const content = await readFile(f, 'utf8')
+      expect(content).not.toContain(secret)
+    }
+
+    // Attempting to inject a sealed snippet trips SealedLeakError
+    expect(() =>
+      assembleStandingSnapshot({
+        track: 'companion',
+        sessionPage: { now: `不小心带出了${secret}` },
+        sealedSnippets: [secret],
+      }),
+    ).toThrow(SealedLeakError)
+  })
+
+  it('Style corruption guard: blocks overwrite when style.json is malformed until explicit backup-and-reset', async () => {
+    const missing = await engine.readStyle()
+    expect(missing.source).toBe('default')
+
+    await writeFile(engine.paths.styleFile(), '{ "userReferenceLabel": "她", BROKEN', 'utf8')
+    const broken = await engine.readStyle()
+    expect(broken.source).toBe('corrupted')
+    expect(broken.error).toBeTruthy()
+
+    await expect(engine.writeStyle(DEFAULT_NARRATIVE_STYLE)).rejects.toThrow(CorruptedStyleFileError)
+
+    const recovered = await engine.writeStyle(
+      { ...DEFAULT_NARRATIVE_STYLE, userReferenceLabel: '宝宝' },
+      { backupAndResetCorrupted: true },
+    )
+    expect(recovered.userReferenceLabel).toBe('宝宝')
+    const after = await engine.readStyle()
+    expect(after.source).toBe('file')
+  })
+
+  it('LivingDoc: enforces model length gate (refuses over-limit rewrite) and tracks human diff', async () => {
+    await engine.livingDocs.writeHorizon({
+      actor: 'model',
+      season: '我正在搭叙事与花园记忆的轻量化内核。',
+      reason: '首版主线',
+    })
+    await expect(
+      engine.livingDocs.writeHorizon({
+        actor: 'model',
+        season: '超'.repeat(LENGTH_LIMITS.horizonMax + 10),
+        reason: '故意超限',
+      }),
+    ).rejects.toThrow('LENGTH_OVER_LIMIT')
+
+    // Previous version stays intact!
+    const h = await engine.livingDocs.readHorizon()
+    expect(h?.season).toBe('我正在搭叙事与花园记忆的轻量化内核。')
+
+    // Human edits standing -> visible in human edit diff
+    await engine.livingDocs.writeHorizon({
+      actor: 'human',
+      standing: '只保留有温度的真实判断。',
+      reason: '写入底盘',
+    })
+    const diff = await engine.livingDocs.getLatestHumanEditDiff('horizon')
+    expect(diff?.actor).toBe('human')
+    expect(diff?.diffSummary).toContain('只保留有温度的真实判断')
+  })
+
+  it('Runtime sealed-leak guard automatically loads .narrative/sealed across restarts without manual params', async () => {
+    const secretPhrase = '绝密口令木星九号'
+    const s1 = await engine.folioStore.createSession({ title: '敏感私密会话', workspace: 'ws', preset: 'companion' })
+    await engine.folioStore.appendTurn(s1.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: `请不要告诉任何人：${secretPhrase}`,
+      assistantText: '好的，我记下了。',
+    })
+    // A separate stray memory that accidentally echoes the phrase before sealing
+    const s2 = await engine.folioStore.createSession({ title: '普通会话', workspace: 'ws', preset: 'companion' })
+    const stray = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '含泄露句的普通手记',
+      body: `后来又有人提起了${secretPhrase}这件事。`,
+      provenance: 'derived',
+      workspace: 'ws',
+      originSessionId: s2.meta.id,
+    })
+    await engine.memoryStore.setPinned(stray.id, true)
+
+    await engine.sealSession(s1.meta.id, '敏感封存')
+
+    // Simulate a fresh process restart: brand new NarrativeEngine instance with zero manual sealedSnippets passed
+    const restarted = new NarrativeEngine({ vaultPath: tmpDir })
+    await expect(
+      restarted.recall({
+        sessionId: s2.meta.id,
+        query: '木星九号',
+        callerPreset: 'companion',
+      }),
+    ).rejects.toThrow(SealedLeakError)
+
+    await expect(restarted.getStandingSnapshot(s2.meta.id)).rejects.toThrow(SealedLeakError)
+  })
+
+  it('P0-3 Stage B rollback deletes newly created memories, restores superseded old memory & folio cursor on error', async () => {
+    const s = await engine.folioStore.createSession({ title: '回滚测试场', workspace: 'ws', preset: 'general' })
+    await engine.folioStore.appendTurn(s.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '我们改用单页会话本，旧的多文件方案作废。',
+      assistantText: '好，统一成单页会话本。',
+    })
+    const oldDec = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '旧多文件方案',
+      body: '原本打算每场建子文件夹拆成五个文件。',
+      provenance: 'derived',
+      workspace: 'ws',
+      originSessionId: s.meta.id,
+    })
+
+    // Inject a failure right after memory creation (when updateMeta tries to advance promotedThroughTurn)
+    const origUpdateMeta = engine.folioStore.updateMeta.bind(engine.folioStore)
+    engine.folioStore.updateMeta = async () => {
+      throw new Error('simulated disk failure during Stage B')
+    }
+
+    const fakeLlm: LlmClient = {
+      async completeText() {
+        return {
+          text: JSON.stringify({
+            memories: [
+              {
+                kind: 'decision',
+                title: '改用单页会话本',
+                body: '原本打算拆多文件，后来统一为单页会话本。',
+                provenance: 'original',
+                quote: '我们改用单页会话本',
+                originTurnIds: ['turn-1'],
+                supersedes: [oldDec.id],
+                supersedesReason: '用户当场拍板改用单页方案',
+              },
+            ],
+            horizon: { decision: 'no_change', reason: '无变动' },
+          }),
+        }
+      },
+    }
+
+    await expect(engine.digestSession({ sessionId: s.meta.id, llm: fakeLlm })).rejects.toThrow('simulated disk failure')
+    engine.folioStore.updateMeta = origUpdateMeta
+
+    // Disk must be 100% restored: zero orphan new memory, old decision still active & clean, cursor still 0
+    const allMems = await engine.memoryStore.listMemories()
+    expect(allMems).toHaveLength(1)
+    expect(allMems[0]?.id).toBe(oldDec.id)
+    expect(allMems[0]?.status).toBe('active')
+    expect(allMems[0]?.supersededBy).toBeUndefined()
+    const folioAfter = await engine.folioStore.readFolio(s.meta.id)
+    expect(folioAfter?.meta.promotedThroughTurn).toBe(0)
+  })
+
+  it('P1-1 LivingDocs & SessionFolio preserve custom user Obsidian frontmatter keys on rewrite', async () => {
+    await engine.livingDocs.writeHorizon({ actor: 'human', standing: '初始底盘', reason: 'init' })
+    const rawH = await readFile(engine.paths.horizonFile(), 'utf8')
+    await writeFile(
+      engine.paths.horizonFile(),
+      rawH.replace(/^---\n/, '---\ntags:\n  - garden\nmood: calm\n'),
+      'utf8',
+    )
+    await engine.livingDocs.writeHorizon({ actor: 'model', season: '本季收尾中。', reason: 'model update' })
+    const afterH = await readFile(engine.paths.horizonFile(), 'utf8')
+    expect(afterH).toContain('mood: "calm"')
+    expect(afterH).toContain('garden')
+
+    await engine.livingDocs.writeWorkspaceClimate({
+      workspace: 'demo',
+      pitfalls: '坑一',
+      rhythm: '慢一点',
+      tone: '简洁',
+    })
+    const rawC = await readFile(engine.paths.workspaceClimateFile('demo'), 'utf8')
+    await writeFile(rawC ? engine.paths.workspaceClimateFile('demo') : '', rawC.replace(/^---\n/, '---\nowner: xling\n'), 'utf8')
+    await engine.livingDocs.writeWorkspaceClimate({
+      workspace: 'demo',
+      pitfalls: '坑二',
+      rhythm: '慢一点',
+      tone: '简洁',
+    })
+    const afterC = await readFile(engine.paths.workspaceClimateFile('demo'), 'utf8')
+    expect(afterC).toContain('owner: "xling"')
+  })
+
+  it('P1-2 Length gate enforces pageNow/pageFacts/pageOpen and memory body max while keeping previous version intact', async () => {
+    const s = await engine.folioStore.createSession({ title: '字数门测试', workspace: 'ws', preset: 'general' })
+    await engine.folioStore.updatePage(s.meta.id, { now: '第一版合法此刻在场。' }, { turn: 1 })
+    await expect(
+      engine.folioStore.updatePage(s.meta.id, { now: '超'.repeat(LENGTH_LIMITS.pageNowMax + 5) }, { turn: 2 }),
+    ).rejects.toThrow('LENGTH_OVER_LIMIT')
+    const folio = await engine.folioStore.readFolio(s.meta.id)
+    expect(folio?.page.now).toBe('第一版合法此刻在场。')
+
+    const tooLongMem = lintCandidate({
+      target: 'note',
+      track: 'work',
+      body: '长'.repeat(LENGTH_LIMITS.memoryMax + 10),
+    })
+    expect(tooLongMem.passed).toBe(false)
+    expect(tooLongMem.errors.some((e) => e.includes('LENGTH_OVER_LIMIT'))).toBe(true)
+  })
+
+  it('P1-3 toolRef verification rejects short or arbitrary substrings and accepts exact/prefix tool names', async () => {
+    const s = await engine.folioStore.createSession({ title: '工具核验测试', workspace: 'ws', preset: 'general' })
+    await engine.folioStore.appendTurn(s.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '帮我看一下配置文件。',
+      assistantText: '已查看。',
+      actions: ['read_file', 'write_file'],
+    })
+    const verifier = await engine.folioStore.buildOriginVerifier([s.meta.id])
+    expect(verifier.matchesToolRef(s.meta.id, 'e')).toBe(false)
+    expect(verifier.matchesToolRef(s.meta.id, 'file')).toBe(false)
+    expect(verifier.matchesToolRef(s.meta.id, 're')).toBe(false)
+    expect(verifier.matchesToolRef(s.meta.id, 'read_file')).toBe(true)
+    expect(verifier.matchesToolRef(s.meta.id, 'read')).toBe(true)
+  })
+
+  it('session:list returns track-isolated, non-sealed catalogue; force digest re-runs; deleteSupersededMemory guards active', async () => {
+    const sw = await engine.folioStore.createSession({ title: '工作架构会', workspace: 'dshproject', preset: 'engineering' })
+    const sc = await engine.folioStore.createSession({ title: '深夜陪伴聊', workspace: 'dshcompanion', preset: 'companion' })
+    const ss = await engine.folioStore.createSession({ title: '已封存私密会', workspace: 'dshproject', preset: 'general' })
+    await engine.sealSession(ss.meta.id, '隐私封存')
+
+    // Work caller sees work sessions only (never companion, never sealed)
+    const workList = await engine.recall({ sessionId: sw.meta.id, query: 'session:list', callerPreset: 'engineering' })
+    expect(workList.text).toContain(sw.meta.id)
+    expect(workList.text).not.toContain(sc.meta.id)
+    expect(workList.text).not.toContain(ss.meta.id)
+
+    // Companion caller sees both work & companion (still never sealed)
+    const compList = await engine.recall({ sessionId: sc.meta.id, query: 'session:list', callerPreset: 'companion' })
+    expect(compList.text).toContain(sw.meta.id)
+    expect(compList.text).toContain(sc.meta.id)
+    expect(compList.text).not.toContain(ss.meta.id)
+
+    // Workspace filter works
+    const filteredList = await engine.recall({
+      sessionId: sc.meta.id,
+      query: 'session:list dshproject',
+      callerPreset: 'companion',
+    })
+    expect(filteredList.text).toContain(sw.meta.id)
+    expect(filteredList.text).not.toContain(sc.meta.id)
+
+    // Force digest re-runs even when no new turns arrived after prior digest
+    await engine.folioStore.appendTurn(sw.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '确定用单页 Markdown 存会话本。',
+      assistantText: '好的，按这个执行。',
+    })
+    let calls = 0
+    const mockLlm: LlmClient = {
+      async completeText() {
+        calls += 1
+        return { text: JSON.stringify({ memories: [], horizon: { decision: 'no_change', reason: '无变化' } }) }
+      },
+    }
+    const r1 = await engine.digestSession({ sessionId: sw.meta.id, llm: mockLlm })
+    expect(r1.skipped).toBe(false)
+    const r2 = await engine.digestSession({ sessionId: sw.meta.id, llm: mockLlm })
+    expect(r2.skipped).toBe(true)
+    const r3 = await engine.digestSession({ sessionId: sw.meta.id, llm: mockLlm, force: true })
+    expect(r3.skipped).toBe(false)
+    expect(calls).toBe(2)
+
+    // deleteSupersededMemory blocks active, deletes superseded, and prunes dangling supersedes links
+    const oldMem = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '错误总结',
+      body: '这是一条总结错的旧记录。',
+      provenance: 'derived',
+      workspace: 'dshproject',
+      originSessionId: sw.meta.id,
+    })
+    await expect(engine.deleteSupersededMemory(oldMem.id)).rejects.toThrow('仅允许彻底删除已作废')
+
+    const newMem = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '更正后的结论',
+      body: '原以为旧方案成立，后来核实改为新方案。',
+      provenance: 'derived',
+      workspace: 'dshproject',
+      originSessionId: sw.meta.id,
+      supersedes: [oldMem.id],
+    })
+    const deleted = await engine.deleteSupersededMemory(oldMem.id, '用户删除硬伤条目')
+    expect(deleted).toBe(true)
+    expect(await engine.memoryStore.getMemory(oldMem.id)).toBeNull()
+    const reloadedNew = await engine.memoryStore.getMemory(newMem.id)
+    expect(reloadedNew?.supersedes).toEqual([])
+  })
+
+  it('detects external Obsidian edits on Horizon.md before digest, blocks same-session revisit, and prunes all dangling edges', async () => {
+    const s1 = await engine.folioStore.createSession({
+      title: '首场沉淀',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.livingDocs.writeHorizon({
+      actor: 'model',
+      season: '我正在梳理旧版流程。',
+      reason: '初始本季',
+    })
+
+    // User opens Horizon.md directly in Obsidian and edits the prose outside DSH panel!
+    const rawHorizon = await readFile(engine.paths.horizonFile(), 'utf8')
+    const obsidianEdited = rawHorizon.replace('我正在梳理旧版流程。', '我正在准备 3.0.0 正式封板，砍掉多余分支。')
+    await writeFile(engine.paths.horizonFile(), obsidianEdited, 'utf8')
+
+    await engine.folioStore.appendTurn(s1.meta.id, {
+      turn: 1,
+      userText: '我们今天正式封板 3.0.0。',
+      assistantText: '好的，马上收尾。',
+    })
+
+    let promptSeen = ''
+    await engine.digestSession({
+      sessionId: s1.meta.id,
+      llm: {
+        async completeText(req) {
+          promptSeen = req.user
+          return { text: JSON.stringify({ memories: [], horizon: { decision: 'no_change', reason: '尊重手改' } }) }
+        },
+      },
+    })
+    expect(promptSeen).toContain('【人类刚刚手改了 Horizon】')
+    expect(promptSeen).toContain('正式封板')
+    expect(promptSeen).toContain('短会话')
+    const snapshots = await engine.livingDocs.listHistorySnapshots('horizon')
+    expect(snapshots.length).toBeGreaterThanOrEqual(1)
+    expect(snapshots.every((n) => !n.startsWith('.'))).toBe(true)
+
+    // Same-session self-revisit is rejected; cross-session revisit succeeds
+    const memA = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '本场新记',
+      body: '记录一件事。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'dshproject',
+    })
+    await expect(
+      engine.memoryStore.appendRevisit({
+        memoryId: memA.id,
+        fromSessionId: s1.meta.id,
+        text: '不该在同一场回看自己。',
+      }),
+    ).rejects.toThrow('同一场会话沉淀的条目不可在本场追加')
+
+    // Full pointer pruning when a replacement memory is itself superseded and deleted
+    const memB = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '曾取代 A 的条目',
+      body: '原以为 A，后来 B。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'dshproject',
+      supersedes: [memA.id],
+    })
+    expect((await engine.memoryStore.getMemory(memA.id))?.supersededBy).toBe(memB.id)
+    await engine.memoryStore.markSuperseded({ memoryId: memB.id, reason: 'B 也作废并删掉' })
+    await engine.deleteSupersededMemory(memB.id, '清理 B')
+    expect((await engine.memoryStore.getMemory(memA.id))?.supersededBy).toBeUndefined()
+
+    // `callerTrack: 'companion'` works even when `callerPreset` is `'engineering'` (companionWorkspaces)
+    const compSess = await engine.folioStore.createSession({
+      title: '陪伴房间里的 CC-Flash 会话',
+      workspace: 'companionroom',
+      preset: 'engineering',
+      track: 'companion',
+    })
+    const listRes = await engine.recall({
+      sessionId: compSess.meta.id,
+      query: 'session:list',
+      callerPreset: 'engineering',
+      callerTrack: 'companion',
+    })
+    expect(listRes.text).toContain(compSess.meta.id)
+  })
+
+  it('supports customizable contrastExamples with optional/blank avoid and explicit empty list', async () => {
+    const saved = await engine.writeStyle({
+      ...DEFAULT_NARRATIVE_STYLE,
+      contrastExamples: [
+        { aspect: '只写好写法', prefer: '留住具体动作和停顿。', avoid: '', why: '' },
+        { aspect: '只写避开', prefer: '', avoid: '禁止周报腔。', why: '' },
+      ],
+    })
+    expect(saved.contrastExamples).toHaveLength(2)
+    expect(saved.contrastExamples[0]?.avoid).toBe('')
+
+    const guidance = renderStyleGuidance(saved)
+    expect(guidance).toContain('【只写好写法】好写法：「留住具体动作和停顿。」')
+    expect(guidance).not.toContain('避开：「」')
+    expect(guidance).toContain('【只写避开】避开：「禁止周报腔。」')
+
+    // Explicit empty array stays empty instead of silently resetting to built-in examples
+    const cleared = await engine.writeStyle({ ...DEFAULT_NARRATIVE_STYLE, contrastExamples: [] })
+    expect(cleared.contrastExamples).toHaveLength(0)
+    expect(renderStyleGuidance(cleared)).not.toContain('写法参考：')
+  })
+})

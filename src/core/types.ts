@@ -1,0 +1,263 @@
+/**
+ * Pure domain types for Narrative & Garden Memory (`src/core/`).
+ * Strictly zero host, Cordis, HTTP, or UI dependencies.
+ */
+
+export const MEMORY_TRACKS = ['work', 'companion'] as const
+export type MemoryTrack = (typeof MEMORY_TRACKS)[number]
+
+export const SCENE_PRESETS = ['engineering', 'legal', 'writing', 'companion', 'general', 'unknown'] as const
+export type ScenePreset = (typeof SCENE_PRESETS)[number]
+
+/**
+ * Unified 5 active memory kinds (work uses decision/verbatim/note/habit;
+ * companion uses verbatim/habit/motif/note).
+ */
+export const MEMORY_KINDS = ['decision', 'verbatim', 'note', 'habit', 'motif'] as const
+export type MemoryKind = (typeof MEMORY_KINDS)[number]
+
+export const MEMORY_STATUSES = ['active', 'superseded', 'digested', 'archived'] as const
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number]
+
+export const MEMORY_PROVENANCES = ['original', 'migrated', 'derived', 'echo'] as const
+export type MemoryProvenance = (typeof MEMORY_PROVENANCES)[number]
+
+export type MemoryBinding = 'session' | 'workspace' | 'detached'
+export type SessionStatus = 'active' | 'dirty' | 'promoted' | 'archived' | 'sealed'
+export type WriteActor = 'human' | 'model' | 'system'
+export type LivingDocTarget = 'us' | 'horizon' | 'portrait' | 'climate'
+
+export interface TrackRules {
+  /** Raw host preset names that always map to companion track (case-insensitive). */
+  readonly companionPresets?: readonly string[]
+  /** Workspace names or paths where every session belongs to companion track. */
+  readonly companionWorkspaces?: readonly string[]
+}
+
+export interface ContrastExample {
+  readonly aspect: string
+  readonly prefer: string
+  readonly avoid: string
+  readonly why: string
+}
+
+export interface NarrativeStyle {
+  readonly version: number
+  readonly userReferenceLabel: string
+  /** Optional light supplement to host chat presets (empty by default = zero interference). */
+  readonly personaSupplement?: string
+  /** Governs how the model writes memories during digestion, NOT chat roleplay. */
+  readonly writingFloor: readonly string[]
+  readonly contrastExamples: readonly ContrastExample[]
+}
+
+export interface StyleReadResult {
+  readonly style: NarrativeStyle
+  readonly source: 'file' | 'default' | 'corrupted'
+  readonly error?: string
+  readonly rawText?: string
+}
+
+export interface TrackQuota {
+  readonly track: MemoryTrack
+  readonly label: string
+  readonly maxPerDigest: Readonly<Record<MemoryKind, number>>
+  readonly voiceLine: string
+}
+
+export interface SessionPageSections {
+  readonly now: string
+  readonly facts: string
+  readonly open: string
+}
+
+export interface SessionScene {
+  readonly id: string
+  readonly turn: number
+  readonly turnId?: string
+  readonly title: string
+  readonly body: string
+  readonly provenance: Exclude<MemoryProvenance, 'echo'>
+  readonly quote?: string
+  readonly quoteVerified?: boolean
+  readonly toolRef?: string
+  readonly tinted?: boolean
+  readonly createdAt: string
+}
+
+export interface SessionNoteEntry {
+  readonly index: number
+  readonly text: string
+  readonly target?: string
+  readonly replies: readonly string[]
+}
+
+export interface SessionMeta {
+  readonly id: string
+  readonly shortId: string
+  readonly dateStamp: string
+  readonly monthBucket: string
+  readonly title: string
+  readonly workspace: string
+  readonly track: MemoryTrack
+  readonly preset: ScenePreset
+  readonly status: SessionStatus
+  readonly turnCount: number
+  readonly sceneCount: number
+  readonly promotedThroughTurn: number
+  readonly promotedNoteCount: number
+  readonly pageUpdatedAtTurn: number
+  readonly consecutiveFailures: number
+  readonly turnsRetentionDays: number
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+export interface SessionFolio {
+  readonly meta: SessionMeta
+  readonly page: SessionPageSections
+  readonly scenes: readonly SessionScene[]
+  readonly notes: readonly SessionNoteEntry[]
+  readonly filePath: string
+}
+
+export interface RawTurn {
+  readonly turnId: string
+  readonly turn: number
+  readonly timestamp: string
+  readonly userText: string
+  readonly assistantText: string
+  readonly actions?: readonly string[]
+  readonly sealed?: boolean
+  readonly synthetic?: boolean
+}
+
+export interface ArchivedEvidence {
+  readonly sessionId: string
+  readonly turnId: string
+  readonly turn: number
+  readonly timestamp: string
+  readonly userText: string
+  readonly actions?: readonly string[]
+}
+
+export interface UsDoc {
+  readonly standing: string
+  readonly season: string
+  readonly updatedAt: string
+  readonly lastEditedBy: WriteActor
+  readonly version: number
+}
+
+export interface HorizonDoc {
+  readonly standing: string
+  readonly season: string
+  readonly updatedAt: string
+  readonly lastEditedBy: WriteActor
+  readonly consecutiveNoChangeCount: number
+  readonly version: number
+}
+
+export interface PortraitDoc {
+  readonly body: string
+  readonly updatedAt: string
+  readonly lastEditedBy: WriteActor
+  readonly version: number
+}
+
+export interface WorkspaceClimateDoc {
+  readonly workspace: string
+  readonly pitfalls: string
+  readonly rhythm: string
+  readonly tone: string
+  readonly userReferenceLabel: string
+  readonly updatedAt: string
+  readonly lastEditedBy: WriteActor
+  readonly version: number
+}
+
+export interface MemoryRecord {
+  readonly id: string
+  readonly kind: MemoryKind
+  readonly track: MemoryTrack
+  readonly title: string
+  readonly body: string
+  readonly provenance: Exclude<MemoryProvenance, 'echo'>
+  readonly originSessionId: string
+  readonly originTurnIds: readonly string[]
+  readonly originSceneIds: readonly string[]
+  readonly workspace: string
+  readonly binding: MemoryBinding
+  readonly status: MemoryStatus
+  readonly quote?: string
+  readonly toolRef?: string
+  readonly tones: readonly string[]
+  readonly pinned: boolean
+  readonly pinnedAt?: string
+  readonly supersededBy?: string
+  readonly supersededReason?: string
+  readonly supersedes: readonly string[]
+  readonly digestedIds: readonly string[]
+  readonly digestedInto?: string
+  readonly model?: string
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly filePath: string
+  readonly extraFrontmatter?: Readonly<Record<string, string | number | boolean | readonly string[]>>
+}
+
+export interface JournalEntry {
+  readonly id: string
+  readonly target: LivingDocTarget | 'memory' | 'seal'
+  readonly targetId?: string
+  readonly actor: WriteActor
+  readonly timestamp: string
+  readonly reason: string
+  readonly diffSummary: string
+  readonly historyFile?: string
+}
+
+export interface LlmRequest {
+  readonly step: string
+  readonly system: string
+  readonly user: string
+  readonly maxOutputTokens: number
+  readonly thinkingBudget: number
+}
+
+export interface LlmResponse {
+  readonly text: string
+  readonly provider?: string
+  readonly model?: string
+}
+
+export interface LlmClient {
+  completeText(request: LlmRequest, signal: AbortSignal): Promise<LlmResponse>
+}
+
+export interface NeighborhoodEdge {
+  readonly relation: 'supersedes' | 'superseded_by' | 'digested_from' | 'digested_into' | 'origin_session' | 'user_note'
+  readonly targetId: string
+  readonly label: string
+  readonly excerpt: string
+  readonly status?: string
+}
+
+export interface MemoryNeighborhood {
+  readonly memoryId: string
+  readonly edges: readonly NeighborhoodEdge[]
+}
+
+export interface DigestResult {
+  readonly sessionId: string
+  readonly skipped: boolean
+  readonly skipReason?: string
+  readonly createdMemoryIds: readonly string[]
+  readonly supersededMemoryIds: readonly string[]
+  readonly revisitedMemoryIds: readonly string[]
+  readonly horizonOutcome?: 'rewrite' | 'no_change' | 'skipped'
+  readonly portraitUpdated: boolean
+  readonly usUpdated: boolean
+  readonly promotedThroughTurn: number
+  readonly warnings: readonly string[]
+}

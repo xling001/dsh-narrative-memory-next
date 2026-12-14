@@ -1,29 +1,39 @@
 {
   "name": "dsh-narrative-memory",
-  "version": "2.0.0-alpha.0",
+  "version": "3.0.0",
   "license": "AGPL-3.0-or-later",
   "description": "Cross-session narrative memory plugin for DeepSeek Harness (DSH)",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "meta": {
-    "title": "叙事记忆 v2",
-    "description": "跨会话叙事记忆插件（会话为骨 × 项目气候 × 全局视界，内置语言学宪法、原话硬校验与 KV 稳定快照）。"
+    "title": "记忆花园",
+    "description": "轻量可移植的跨会话叙事记忆插件：本场叙事 × 页边交织慢回信 × 零模型 BM25 与一跳翻案召回 × 档案谱系生长。"
   },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./client": "./client.js",
     "./package.json": "./package.json"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    },
     "manifestVersion": 1
   },
   "files": [
+    "client.js",
     "dist",
     "cordis.patch.yml",
     "AGENTS.md",
@@ -37,8 +47,9 @@
     "dsh": ">=0.2.1-rc.3 <0.3.0-0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build:client": "node scripts/build-client.mjs",
+    "build": "tsc -p tsconfig.build.json && npm run build:client",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "lint": "node scripts/lint-guard.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

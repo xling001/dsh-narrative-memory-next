@@ -1,0 +1,379 @@
+/**
+ * DSH Thin Adapter & HTTP API Test Suite (`tests/dsh-adapter.test.ts`):
+ *  - Verifies tool description budget <= 320 tokens & DSH `output: { schema, render }`.
+ *  - Verifies interweaving `reply_note` & open-note tool-tail reminders.
+ *  - Verifies HTTP endpoints: session-page, notes, workspace-sessions, memory-neighborhood,
+ *    style corruption 409 lock, and irreversible seal shortId confirmation.
+ */
+
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  apply,
+  createDshToolHandlers,
+  createNarrativeHttpHandler,
+  DEFAULT_NARRATIVE_STYLE,
+  DSH_TOOL_SPECS,
+  MAX_COMBINED_TOOL_DESCRIPTION_TOKENS,
+  measureToolDescriptionTokens,
+  NARRATIVE_API_PREFIX,
+  NarrativeEngine,
+  throttleReasoningControls,
+  type CordisLike,
+} from '../src/index.js'
+
+interface MockResponse {
+  status: number
+  body: string
+  json: () => Record<string, unknown>
+}
+
+async function invokeRoute(
+  handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
+  method: string,
+  path: string,
+  payload?: unknown,
+): Promise<MockResponse> {
+  const raw = payload === undefined ? '' : JSON.stringify(payload)
+  const req = Readable.from(raw.length > 0 ? [Buffer.from(raw, 'utf8')] : []) as unknown as IncomingMessage
+  req.method = method
+  req.url = `${NARRATIVE_API_PREFIX}${path}`
+
+  let status = 200
+  let body = ''
+  const res = {
+    writeHead(code: number) {
+      status = code
+      return this
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk !== undefined) body += String(chunk)
+    },
+  } as unknown as ServerResponse
+
+  await handler(req, res)
+  return { status, body, json: () => JSON.parse(body) as Record<string, unknown> }
+}
+
+describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
+  let tmpDir: string
+  let engine: NarrativeEngine
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), 'dsh-garden-adapter-'))
+    engine = new NarrativeEngine({ vaultPath: tmpDir })
+    await engine.ensureInitialized()
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('keeps 5 tool descriptions <= 320 tokens and includes DSH output schema+render', () => {
+    expect(DSH_TOOL_SPECS).toHaveLength(5)
+    expect(measureToolDescriptionTokens()).toBeLessThanOrEqual(MAX_COMBINED_TOOL_DESCRIPTION_TOKENS)
+    for (const spec of DSH_TOOL_SPECS) {
+      expect(spec.output.schema).toBeTruthy()
+      expect(typeof spec.output.render).toBe('function')
+      expect(spec.output.render({}, { message: 'ok' })[0]?.type).toBe('text')
+    }
+  })
+
+  it('throttles only existing reasoning fields without inventing unsupported keys', () => {
+    expect(throttleReasoningControls({ temperature: 0.7 })).toEqual({ temperature: 0.7 })
+    expect(throttleReasoningControls({ reasoningEffort: 'high', thinkingBudget: 8192 })).toEqual({
+      reasoningEffort: 'low',
+      thinkingBudget: 1024,
+    })
+  })
+
+  it('surfaces open user notes at tool tail and allows direct reply_note write-back', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '工具交织测试',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.folioStore.appendNote(folio.meta.id, { text: '记得检查浅色主题对比度', target: 'theme.ts' })
+
+    const tools = createDshToolHandlers({ engine })
+    const first = await tools.narrative_page_update(
+      { sessionId: folio.meta.id, turn: 1, preset: 'engineering' },
+      { now: '我正在检查主题配色。' },
+    )
+    expect(first.message).toContain('页边交织')
+    expect(first.message).toContain('记得检查浅色主题对比度')
+
+    const replied = await tools.memory_recall(
+      { sessionId: folio.meta.id, turn: 2, preset: 'engineering' },
+      { reply_note: { index: 0, reply: '已复核，浅色下改用深鸢尾紫 #6E5D96。' } },
+    )
+    expect(replied.text).toContain('已向批注 [0] 写入回执')
+    expect(replied.text).not.toContain('未回批注')
+
+    const notesAfter = await engine.folioStore.readNotes(folio.meta.id)
+    expect(notesAfter[0]?.replies).toEqual(['已复核，浅色下改用深鸢尾紫 #6E5D96。'])
+
+    // memory_verdict: verbal supersede & revisit with strict track isolation + cross-session guard
+    const sameSessionMem = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '本场刚记下的手记',
+      body: '本场刚记下的一句话。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+    })
+    const sameSessionRev = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'companion' },
+      { memory_id: sameSessionMem.id, action: 'revisit', text: '后来再看，本场不能自己回望自己。' },
+    )
+    expect(sameSessionRev.ok).toBe(false)
+
+    const compMem = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '陪伴手记',
+      body: '一条陪伴轨手记。',
+      provenance: 'derived',
+      originSessionId: 'ns-20261210-old123',
+    })
+    const blocked = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'engineering' },
+      { memory_id: compMem.id, action: 'supersede', reason: '越轨尝试' },
+    )
+    expect(blocked.ok).toBe(false)
+
+    const revOk = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'companion' },
+      { memory_id: compMem.id, action: 'revisit', text: '后来再看，那天其实只是累了。' },
+    )
+    expect(revOk.ok).toBe(true)
+    const supOk = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'companion' },
+      { memory_id: compMem.id, action: 'supersede', reason: '用户口头确认这条记错了' },
+    )
+    expect(supOk.ok).toBe(true)
+    expect((await engine.memoryStore.getMemory(compMem.id))?.status).toBe('superseded')
+  })
+
+  it('serves all HTTP routes including workspace-sessions, neighborhood, style corruption 409 lock, and seal confirmation', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '花园面板验证',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    const m1 = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '旧方案',
+      body: '旧方案正文',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+    const m2 = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '新方案',
+      body: '原以为旧方案可行，后来改为新方案。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+      supersedes: [m1.id],
+    })
+
+    const handler = createNarrativeHttpHandler({
+      engine,
+      resolveSessionId: (id) => (id === 'host-1' ? folio.meta.id : null),
+    })
+
+    // 1. Workspace sessions list
+    const wsSess = await invokeRoute(handler, 'GET', '/workspace-sessions?slug=dshproject')
+    expect(wsSess.status).toBe(200)
+    const wsVal = wsSess.json()['value'] as { sessions: { id: string }[] }
+    expect(wsVal.sessions.map((s) => s.id)).toContain(folio.meta.id)
+
+    // 2. 1-hop neighborhood graph
+    const hood = await invokeRoute(handler, 'GET', `/memory-neighborhood?id=${encodeURIComponent(m2.id)}`)
+    expect(hood.status).toBe(200)
+    const hoodVal = hood.json()['value'] as { edges: { relation: string; targetId: string }[] }
+    expect(hoodVal.edges.some((e) => e.relation === 'supersedes' && e.targetId === m1.id)).toBe(true)
+
+    // 3. Style corruption lock (409) & backup-and-reset recovery
+    await writeFile(engine.paths.styleFile(), '{ bad json', 'utf8')
+    const styleGet = await invokeRoute(handler, 'GET', '/style')
+    expect((styleGet.json()['value'] as { source: string }).source).toBe('corrupted')
+
+    const styleBlocked = await invokeRoute(handler, 'POST', '/style', { style: DEFAULT_NARRATIVE_STYLE })
+    expect(styleBlocked.status).toBe(409)
+
+    const styleReset = await invokeRoute(handler, 'POST', '/style', {
+      style: { ...DEFAULT_NARRATIVE_STYLE, userReferenceLabel: '溪泠' },
+      backupAndResetCorrupted: true,
+    })
+    expect(styleReset.status).toBe(200)
+
+    // 4. Horizon snapshot returns parsed standing & season prose (no YAML noise)
+    await engine.livingDocs.writeHorizon({ actor: 'human', standing: '第一版底盘', reason: 'v1' })
+    await engine.livingDocs.writeHorizon({ actor: 'human', standing: '第二版底盘', reason: 'v2' })
+    const hList = await invokeRoute(handler, 'GET', '/horizon')
+    const hListVal = hList.json()['value'] as { snapshots: string[] }
+    const snapName = hListVal.snapshots[0]!
+    const hSnap = await invokeRoute(handler, 'GET', `/horizon-snapshot?name=${encodeURIComponent(snapName)}`)
+    expect(hSnap.status).toBe(200)
+    expect((hSnap.json()['value'] as { standing: string }).standing).toBe('第一版底盘')
+
+    // 5. /memory-delete blocks active and permanently removes superseded
+    const delActive = await invokeRoute(handler, 'POST', '/memory-delete', { id: m2.id })
+    expect(delActive.status).toBe(400)
+    const delSup = await invokeRoute(handler, 'POST', '/memory-delete', { id: m1.id })
+    expect(delSup.status).toBe(200)
+    expect(await engine.memoryStore.getMemory(m1.id)).toBeNull()
+
+    // 6. Irreversible seal requires exact 6-char shortId
+    const badSeal = await invokeRoute(handler, 'POST', '/seal', { hostId: 'host-1', confirmShortId: 'wrong' })
+    expect(badSeal.status).toBe(400)
+
+    const goodSeal = await invokeRoute(handler, 'POST', '/seal', {
+      hostId: 'host-1',
+      confirmShortId: folio.meta.shortId,
+      reason: '测试封存',
+    })
+    expect(goodSeal.status).toBe(200)
+    expect((await engine.folioStore.readFolio(folio.meta.id))?.meta.status).toBe('sealed')
+  })
+
+  it('registers cleanly on Cordis via ctx.inject, reads AssembleContext.scope, and sealing A never wipes B', async () => {
+    let registeredPrefix = ''
+    let registeredTools = 0
+    let registeredSection = false
+    let capturedHttpHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null
+    const webServer = {
+      tag: 'ok',
+      register(
+        this: { tag: string },
+        spec: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> },
+      ) {
+        if (this.tag !== 'ok') throw new Error('lost this')
+        registeredPrefix = spec.path
+        capturedHttpHandler = spec.handler
+      },
+    }
+    const services: Record<string, unknown> = {
+      webServer,
+      systemPrompt: {
+        section() {
+          registeredSection = true
+        },
+      },
+      tools: {
+        register() {
+          registeredTools += 1
+        },
+      },
+    }
+    const ctx: CordisLike = {
+      get: (k) => services[k],
+      on: () => undefined,
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+
+    const rt = apply(ctx, { vaultPath: tmpDir })
+    const nsA = await rt.ensureMappedSession({ id: 'session-abc', title: 'Cordis 启动测试 A' })
+    const nsB = await rt.ensureMappedSession({ id: 'session-def', title: 'Cordis 启动测试 B' })
+    expect(nsA).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
+    expect(nsB).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
+    expect(registeredPrefix).toBe(NARRATIVE_API_PREFIX)
+    expect(registeredTools).toBe(5)
+    expect(registeredSection).toBe(true)
+
+    // P0-1: Simulate DSH restart & real host AssembleContext = { scope: { sessionId }, signal }
+    let sectionTextFn: ((context?: unknown) => string) | null = null
+    let httpHandler2: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null
+    const webServer2 = {
+      tag: 'ok',
+      register(
+        this: { tag: string },
+        spec: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> },
+      ) {
+        if (this.tag !== 'ok') throw new Error('lost this')
+        httpHandler2 = spec.handler
+      },
+    }
+    const services2: Record<string, unknown> = {
+      webServer: webServer2,
+      systemPrompt: {
+        section(spec: { text: (context?: unknown) => string }) {
+          sectionTextFn = spec.text
+        },
+      },
+      tools: { register() {} },
+    }
+    const ctx2: CordisLike = {
+      get: (k) => services2[k],
+      on: () => undefined,
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx2),
+    }
+    const rt2 = apply(ctx2, { vaultPath: tmpDir })
+    await rt2.ready
+    expect(sectionTextFn).not.toBeNull()
+    const firstTurnViaScope = sectionTextFn!({
+      scope: { sessionId: 'session-abc' },
+      signal: new AbortController().signal,
+    })
+    expect(firstTurnViaScope).toContain('【记忆使用说明（服从当前预设）】')
+
+    // P0-2: Sealing session A only evicts A's standing text; session B stays intact!
+    const folioA = (await rt2.engine.folioStore.readFolio(nsA))!
+    expect(httpHandler2 ?? capturedHttpHandler).not.toBeNull()
+    const sealRes = await invokeRoute(httpHandler2!, 'POST', '/seal', {
+      hostId: 'session-abc',
+      confirmShortId: folioA.meta.shortId,
+      reason: '只封存 A',
+    })
+    expect(sealRes.status).toBe(200)
+    expect(sectionTextFn!({ scope: { sessionId: 'session-abc' } })).toBe('')
+    expect(sectionTextFn!({ scope: { sessionId: 'session-def' } })).toContain('【记忆使用说明（服从当前预设）】')
+  })
+
+  it('does not misfire auto-consolidation on turn 1 when resuming an old DSH thread with high turn index (e.g. turn 73)', async () => {
+    const listeners: ((hostSession: unknown, event: unknown) => void)[] = []
+    let llmCalls = 0
+    const ctx: CordisLike = {
+      get: (k) =>
+        k === 'llm'
+          ? {
+              complete: async () => {
+                llmCalls += 1
+                return { text: '{}' }
+              },
+            }
+          : undefined,
+      on: (ev, fn) => {
+        if (ev === 'session/event') listeners.push(fn as (h: unknown, e: unknown) => void)
+      },
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+
+    const rt = apply(ctx, { vaultPath: tmpDir, turnRhythmInterval: 12, idleConsolidationMs: 0 })
+    await rt.ready
+    const emit = listeners[0]!
+    const hostSess = { id: 'session-resumed-73', title: '老会话续聊' }
+    emit(hostSess, { type: 'user/message', data: { text: '接着上次继续看一个细节' } })
+    emit(hostSess, { type: 'assistant/message', data: { text: '好的，我们接着看。' } })
+    emit(hostSess, { type: 'turn/end', data: { turn: 73 } })
+
+    await new Promise((r) => setTimeout(r, 80))
+    const nsId = await rt.ensureMappedSession(hostSess)
+    const turns = await rt.engine.folioStore.listTurns(nsId)
+    expect(turns).toHaveLength(1)
+    expect(turns[0]?.turn).toBe(73)
+    expect(llmCalls).toBe(0)
+  })
+})

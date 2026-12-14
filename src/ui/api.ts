@@ -1,0 +1,253 @@
+/**
+ * Shared client API helpers, Chinese editorial date/stamp formatters,
+ * and strict envelope handling (`src/ui/api.ts`).
+ */
+
+export const API_PREFIX = '/dsh-narrative-memory/api'
+
+export interface PanelNote {
+  readonly index: number
+  readonly text: string
+  readonly target?: string
+  readonly replies: readonly string[]
+}
+
+export interface PanelScene {
+  readonly id: string
+  readonly turn: number
+  readonly title: string
+  readonly body: string
+  readonly provenance: string
+  readonly quote?: string
+  readonly quoteVerified?: boolean
+}
+
+export interface PanelMemory {
+  readonly id: string
+  readonly kind: string
+  readonly title: string
+  readonly track: string
+  readonly provenance: string
+  readonly status: string
+  readonly workspace: string
+  readonly originSessionId: string
+  readonly dateStamp: string
+  readonly createdAt: string
+  readonly body: string
+  readonly quote?: string
+  readonly tones?: readonly string[]
+  readonly pinned: boolean
+  readonly supersedes?: readonly string[]
+  readonly supersededBy?: string
+  readonly supersededReason?: string
+  readonly digestedIds?: readonly string[]
+  readonly digestedInto?: string
+}
+
+export interface PanelClimate {
+  readonly workspace: string
+  readonly pitfalls: string
+  readonly rhythm: string
+  readonly tone: string
+  readonly userReferenceLabel: string
+  readonly updatedAt: string
+}
+
+export interface SessionPagePayload {
+  readonly id: string
+  readonly shortId: string
+  readonly title: string
+  readonly vaultTitle: string
+  readonly workspace: string
+  readonly track: string
+  readonly preset: string
+  readonly status: string
+  readonly turnCount: number
+  readonly updatedAt: string
+  readonly page: { readonly now: string; readonly facts: string; readonly open: string }
+  readonly scenes: readonly PanelScene[]
+  readonly notes: readonly PanelNote[]
+  readonly decisions: readonly PanelMemory[]
+  readonly memories: readonly PanelMemory[]
+  readonly climate: PanelClimate | null
+}
+
+export interface WorkspaceSummary {
+  readonly slug: string
+  readonly sessionCount: number
+  readonly lastActiveAt: string
+  readonly pitfalls: string
+  readonly rhythm: string
+  readonly tone: string
+  readonly userReferenceLabel: string
+  readonly climateUpdatedAt: string
+  readonly climatePath: string
+}
+
+export interface WorkspaceSessionItem {
+  readonly id: string
+  readonly shortId: string
+  readonly title: string
+  readonly track: string
+  readonly preset: string
+  readonly status: string
+  readonly turnCount: number
+  readonly sceneCount: number
+  readonly updatedAt: string
+}
+
+export interface NeighborhoodEdge {
+  readonly relation: string
+  readonly targetId: string
+  readonly label: string
+  readonly excerpt: string
+  readonly status?: string
+}
+
+export interface ContrastExampleItem {
+  readonly aspect: string
+  readonly prefer: string
+  readonly avoid: string
+  readonly why: string
+}
+
+export interface StylePayload {
+  readonly source: 'file' | 'default' | 'corrupted'
+  readonly error?: string
+  readonly rawText?: string
+  readonly style: {
+    readonly version: number
+    readonly userReferenceLabel: string
+    readonly personaSupplement?: string
+    readonly writingFloor: readonly string[]
+    readonly contrastExamples: readonly ContrastExampleItem[]
+  }
+  readonly defaults?: {
+    readonly writingFloor: readonly string[]
+    readonly contrastExamples: readonly ContrastExampleItem[]
+  }
+}
+
+export interface ApiResult<T> {
+  readonly ok: boolean
+  readonly value?: T
+  readonly error?: string
+  readonly message?: string
+  readonly status?: number
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options?: { method?: 'GET' | 'POST'; body?: unknown },
+): Promise<ApiResult<T>> {
+  const method = options?.method ?? 'GET'
+  try {
+    const resp = await fetch(`${API_PREFIX}${path}`, {
+      method,
+      headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
+      body: method === 'POST' ? JSON.stringify(options?.body ?? {}) : undefined,
+    })
+    const parsed = (await resp.json().catch(() => ({}))) as Record<string, unknown>
+    if (parsed['ok'] === true) {
+      return { ok: true, value: parsed['value'] as T, status: resp.status }
+    }
+    const errCode = typeof parsed['error'] === 'string' ? parsed['error'] : `http_${String(resp.status)}`
+    const msg =
+      errCode === 'route_not_found'
+        ? `宿主仍是旧进程（未注册路由 ${String(parsed['message'] ?? path)}），请重启 DSH 后再试。`
+        : typeof parsed['message'] === 'string'
+          ? parsed['message']
+          : `请求失败（HTTP ${String(resp.status)}）`
+    return { ok: false, error: errCode, message: msg, status: resp.status }
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'network_error',
+      message: err instanceof Error ? err.message : '无法连接宿主插件接口',
+    }
+  }
+}
+
+const CN_MONTHS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二']
+const CN_WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+
+function cnDay(n: number): string {
+  const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+  if (n <= 10) return n === 10 ? '十' : (digits[n] ?? String(n))
+  if (n < 20) return `十${digits[n - 10] ?? ''}`
+  const tens = Math.floor(n / 10)
+  const ones = n % 10
+  return `${digits[tens] ?? ''}十${ones === 0 ? '' : (digits[ones] ?? '')}`
+}
+
+export function formatCnDate(d?: Date): string {
+  const now = d instanceof Date ? d : new Date()
+  const month = CN_MONTHS[now.getMonth()] ?? String(now.getMonth() + 1)
+  return `${month}月${cnDay(now.getDate())}日 · ${CN_WEEKDAYS[now.getDay()] ?? ''}`
+}
+
+export function formatShortStubDate(isoOrStamp: string): string {
+  const clean = isoOrStamp.replace(/[^0-9]/g, '')
+  if (clean.length >= 8) return `${clean.slice(0, 4)}.${clean.slice(4, 6)}.${clean.slice(6, 8)}`
+  return isoOrStamp.slice(0, 10) || '—'
+}
+
+export function shortTicketCode(id: string): string {
+  const parts = id.split('-')
+  return (parts[2] ?? parts[parts.length - 1] ?? id.slice(0, 4)).toUpperCase().slice(0, 6)
+}
+
+export function kindLabel(kind: string): string {
+  if (kind === 'decision') return '决定'
+  if (kind === 'verbatim') return '现场'
+  if (kind === 'habit') return '习惯'
+  if (kind === 'motif') return '织线'
+  if (kind === 'note') return '手记'
+  return kind || '手记'
+}
+
+export function provLabel(prov: string): string {
+  if (prov === 'original') return '原话'
+  if (prov === 'migrated') return '迁入'
+  if (prov === 'derived') return '整理'
+  return prov || ''
+}
+
+export function trackLabel(track: string): string {
+  return track === 'companion' ? '陪伴' : '工作'
+}
+
+export function relationLabel(rel: string): string {
+  if (rel === 'supersedes') return '推翻旧认知'
+  if (rel === 'superseded_by') return '已被新决定取代'
+  if (rel === 'digested_from') return '织合自旧事'
+  if (rel === 'digested_into') return '已归入织线'
+  if (rel === 'origin_session') return '出自会话'
+  if (rel === 'user_note') return '她的页边批注'
+  return rel
+}
+
+export function isSubmitKey(e: KeyboardEvent): boolean {
+  return (e.ctrlKey || e.metaKey) && e.key === 'Enter'
+}
+
+export function computeParagraphDiff(prevText: string, nextText: string): { kind: 'del' | 'add'; text: string }[] {
+  const split = (s: string) =>
+    s
+      .replace(/\r\n/g, '\n')
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0)
+  const prev = split(prevText)
+  const next = split(nextText)
+  const prevSet = new Set(prev)
+  const nextSet = new Set(next)
+  const rows: { kind: 'del' | 'add'; text: string }[] = []
+  for (const p of prev) {
+    if (!nextSet.has(p)) rows.push({ kind: 'del', text: p })
+  }
+  for (const p of next) {
+    if (!prevSet.has(p)) rows.push({ kind: 'add', text: p })
+  }
+  return rows
+}

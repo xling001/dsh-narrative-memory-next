@@ -1,13 +1,8 @@
 /**
- * dsh-narrative-memory v2 — Public API surface (Phase 1 + Phase 2 Thin Vertical Slice).
+ * Narrative & Garden Memory (`dsh-narrative-memory`) — Main Package Entry.
+ * Exports the DSH Cordis plugin (`apply`, `name`, `inject`, `provide`)
+ * alongside the zero-host-dependency `src/core/` kernel.
  */
 
-export * from './paths.js'
-export * from './fs-atomic.js'
-export * from './vault-readme.js'
-export * from './linguistics/index.js'
-export * from './session-store/index.js'
-export * from './global-store/index.js'
-export * from './injector/index.js'
-export * from './consolidator/index.js'
-export * from './dsh-bridge/index.js'
+export * from './core/index.js'
+export * from './adapters/dsh/index.js'

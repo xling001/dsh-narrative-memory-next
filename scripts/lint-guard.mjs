@@ -12,15 +12,16 @@ import { extname, join, relative, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', 'coverage'])
-const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.js', '.mjs', '.json', '.md'])
-const CODE_EXTENSIONS = new Set(['.ts', '.mts', '.js', '.mjs'])
+const TEXT_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.md'])
+const CODE_EXTENSIONS = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'])
 
 // Match static ES imports/exports and CommonJS require of `@deepseek-ai/*`.
+// Whitespace between tokens is optional so spaceless spellings cannot slip past.
 // Dynamic `import(variable)` with a non-static specifier is intentionally NOT matched.
 const STATIC_DSH_IMPORT_PATTERNS = [
-  /^\s*import\s+(?:type\s+)?[\s\S]*?\s+from\s+['"]@deepseek-ai\/[^'"]+['"]/gm,
-  /^\s*import\s+['"]@deepseek-ai\/[^'"]+['"]/gm,
-  /^\s*export\s+(?:type\s+)?[\s\S]*?\s+from\s+['"]@deepseek-ai\/[^'"]+['"]/gm,
+  /^\s*import\s*(?:type\s*)?[\s\S]*?\s*from\s*['"]@deepseek-ai\/[^'"]+['"]/gm,
+  /^\s*import\s*['"]@deepseek-ai\/[^'"]+['"]/gm,
+  /^\s*export\s*(?:type\s*)?[\s\S]*?\s*from\s*['"]@deepseek-ai\/[^'"]+['"]/gm,
   /\brequire\s*\(\s*['"]@deepseek-ai\/[^'"]+['"]\s*\)/g,
 ]
 
@@ -75,6 +76,12 @@ async function main() {
         if (pattern.test(cleaned)) {
           errors.push(`${rel}: forbidden static import of @deepseek-ai/* (use ctx.get(...) or guarded dynamic probing)`)
           break
+        }
+      }
+      // 4. `src/core/` must remain strictly host-agnostic (zero imports from adapters/ui/dsh-bridge)
+      if (rel.startsWith('src/core/')) {
+        if (/from\s+['"]\.\.\/(?:adapters|ui|dsh-bridge)\b/.test(cleaned)) {
+          errors.push(`${rel}: src/core/ must not import host adapters or UI modules`)
         }
       }
     }

@@ -1,144 +1,223 @@
-# dsh-narrative-memory v2 · 阶段进度与审计交接账本
+# 进度
 
-> 架构唯一真源：[ARCHITECTURE.md](./ARCHITECTURE.md)（v2.2 与 Phase 2.10 代码 100% 对齐）｜手动迁移指南：[MIGRATION-GUIDE.md](./MIGRATION-GUIDE.md)
-> 包名：`dsh-narrative-memory` | 版本：`2.0.0-alpha.0` | 校验命令：`npm run check`
+> 本分支 `claude/refactor` 从 `main@957ba3a`（v2.0.0-alpha.0 后端封板）切出，是独立的重构方向。
+> 计划见库外的《叙事记忆-重构设想与计划单》；Phase 0–2.10 的逐条修补记录留在 git 历史里（`git show 957ba3a:docs/PROGRESS.md`）。
+> 校验：`npm run check && npm run build`。
 
----
-
-## 阶段总览
-
-| 阶段 | 目标范围 | 状态 | 验收命令 |
-|---|---|---|---|
-| **Phase 0 & 1** | 独立仓建制 + 灵魂地基与确定性防线（`paths` / `fs-atomic` / `M1` / `M2` / `injector` / 4 组事故 Fixture） | 已完成（审计放行） | `npm run check` |
-| **Phase 2 & 2.5** | 灵魂纵向薄切片（`M3` / `M5` / `M7` / 只读旧仓导入）+ 真机前收口 | 已完成（终审放行） | `npm run check` |
-| **Phase 2.6（首次真机验收修复）** | 4 个真机 P0 修复（工具 `output` + `exec.agent.session`、正式宿主服务取 `cwd/preset/title`、净化 `turns.jsonl`、`meta.turnCount` 并发锁）+ 5 项 P1 升级（会话优先 + 限量 `pinned`、跨会话借阅、`migrated` 档、slug/README/首写指引） | 已完成（二轮真机实跑主通道全通） | `npm run check` |
-| **Phase 2.7（写作与沉淀节律 + 真机细节收口）** | 4 项 P0 闭环（轮内实时候选校验、轮次/空闲/散场/压缩前自动沉淀 + `narrative_consolidate` + 真实 DSH 压缩事件与 `contextPressure` 对齐、工作页空页脚手架与离散滞后提醒、`lastFlushedTurn` 持久化）+ 4 项 P1 原料质量与自愈（旧会话伪默认自愈、合成摘要隔离 + 多段 assistant 拼接、Markdown 表格/代码围栏安全截断、旧仓记忆幂等 `migrated` 回填） | 已完成（三轮真机验收验证引文实时校验、`claims` 与游标持久化） | `npm run check && npm run build` |
-| **Phase 2.8（全局治理 + 分叉尺子统一 + 事务防半成品）** | 5 项 P0 硬伤闭环（分叉会话真实本场轮次尺子、Horizon 常驻底盘/本季主线双锚点 + 72h 多项目并行保护、`getLatestHumanEditDiff` 排除首导 + `UNBACKED_USER_EDIT_ATTRIBUTION` 硬闸门、`claims` 非字符串安全强转 + Stage B 原子回滚、`pageUpdatedAtTurn` 旧页自愈与分叉免疫滞后计算）+ 2 项 P1 补强（Portrait 禁写项目名告警、「全局叙事风格」对外命名统一）+ P2 只读体检脚本 `scripts/vault-doctor.mjs` | 已完成（第四轮真机验收放行） | `npm run check && npm run build` |
-| **Phase 2.9（Phase 3 前 3 颗防结构债收口螺丝）** | 拒收 `*_status`/`*_state` 瞬时状态栏 claims + `lastVerifiedAt` 预留、空 `evidenceRef` 的 `original` 自动降级 `derived`、`Global/_history/` 整代原子备份与 20 代轮转 | 已完成 | `npm run check && npm run build` |
-| **Phase 2.10（全景淬炼、瘦身与后端封板）** | 恢复 KV Cache 铁律、接通正面「一支笔」、修复 8 处缺陷与并发加固、剥离旧仓导入器；**封板收尾**：原话校验区分说话人（防助手自述洗白为 `original`）、提示词收口（全局禁收开发进度 + Portrait ≤5 段）、`appendTurn` 同轮手动沉淀不刷脏、旧 `*_status` 自动归档 | **已封板冻结（8 测试文件 / 58 用例全绿，准入 Phase 3 UI）** | `npm run check && npm run build` |
-| **Phase 3（朴素 UI + 全局叙事风格设置页 / v2.1）** | DSH 客户端朴素 UI → 2 周实跑盲测 → v2.1 M4 图 + 独立衍生索引层（Derived Navigation Layer）+ 记忆客厅 | 待开工（后端冻结） | — |
-
----
-
-## 后端封板声明（2026-12-08 · 进入 Phase 3 前最后收尾）
-
-- **封板收口**：
-  1. 原话校验区分 `user` / `assistant`（[src/session-store/session-store.ts](../src/session-store/session-store.ts)、[src/linguistics/lint.ts](../src/linguistics/lint.ts)、[src/consolidator/consolidator.ts](../src/consolidator/consolidator.ts)）：助手自述不再洗白为 `original`；
-  2. 提示词两句收口（[src/consolidator/prompts.ts](../src/consolidator/prompts.ts)）：Step 1/2/3 明确阶段进度/版本号/短期调试状态不进全局记忆，Portrait 限制 `≤5` 段合并同类项；
-  3. `appendTurn()` 仅在 `record.turn > meta.promotedThroughTurn` 时将 `'promoted'` 退回 `'dirty'`；存量遗留 `*_status` 判断在加载账本时自动归档。
-- **明确不做（防后续翻旧账）**：
-  - 不新增 `originSceneIds` 回源工具或“按条查出处”模型工具（Phase 3 UI 点击查看来源即可，严控工具面）；
-  - 不再扩展代码级属性黑名单，不合并不同工作目录产生的 `project:*` 实体；
-  - 进入 Phase 3 后后端内核正式冻结，仅修真故障（数据损坏/泄露/崩溃），不为模型偶发小瑕疵加新防御机制。
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| R0 | 克隆、分支、基线（58 条测试） | 完成 |
+| R1 | 瘦身：字数上限、注入预算、目录与命名、手记头部 | 完成，待真机验 |
+| R2 | 分轨：工作轨 / 陪伴轨的配额、提炼流程与可见范围 | 完成，待真机验 |
+| R3 | 「我们」页：底盘 + 近况 | 完成，真机验过（2026-12-09） |
+| R3.1 | 真机后修补：降量去重、original 收紧、陪伴不绑项目、近况与此刻页写法 | 完成，待真机验 |
+| R3.2 | 哪些会话算陪伴，由用户配置（预设 / 工作区） | 完成，待真机验 |
+| R3.3 | 工作区气候（改名 + 自动放空文件）；空 Horizon 的首版提示 | 完成，真机验过 |
+| R3.4 | 陪伴工作区里一律算陪伴，不看预设（可选配置，不写就按预设走） | 完成，待真机验 |
+| R4 | 后来再看：旧手记末尾追加带日期的再读 | 完成，待真机验 |
+| R5 | 后端收尾：原始对话保留期真正生效（可配置）；可调配置说明 `docs/CONFIG.md` | 完成，待真机验 |
+| D1 | 文档重写：ARCHITECTURE、README（中 / 英）、MIGRATION-GUIDE；新增 ROADMAP（决策台账与版本安排） | 完成 |
+| M1 | 维护轮：备份 Claude 版、切维护分支，只修确认过的问题（分轨借阅 / 后来再看字节级 / B5 回滚 / 预算 / 限速暂存等），过重承诺改回文档措辞 | 完成，待真机验 |
+| M2 | 后端收尾：搜索范围开关 `workRecallIncludeCompanion`（默认关，只放开工具普通搜索）；计划文档整理（成分索引入册、前端顺序定版） | 完成，待真机验 |
+| M3 | 工作记录与人动手的「标作废」：手记加 `superseded` 状态与写手；中介从信箱事件流改成一份长期维护的 md | 完成，待真机验 |
 
 ---
 
-## Phase 2.10 里程碑记录（2026-12-08 · 全景复盘后的淬炼与瘦身）
+## M2 · 后端收尾（2026-12-10 下午）
 
-1. **恢复 KV Cache 铁律与预算独立分配**：
-   - [src/injector/index.ts](../src/injector/index.ts) 与 [src/dsh-bridge/index.ts](../src/dsh-bridge/index.ts) 移除 `post_page_update` 与 `page_stale_reminder` 对 `systemPrompt.section` 的热刷新（滞后提醒只走零 KV 成本的工具尾）；去掉预算分配器 `higherPriorityOmitted` 连坐封杀；`renderPinnedBlock()` 按 `preset` 过滤禁止形态且遇超长条改用 `continue`。
-2. **接通正面「一支笔」与肯定性引导**：
-   - [src/linguistics/persona.ts](../src/linguistics/persona.ts) 以 `GlobalNarrativeStyle`（肯定性底线契约 + 3 组精准对照例 + `userReferenceLabel`）取代未消费的 5 维数值滑块；[src/global-store/global-store.ts](../src/global-store/global-store.ts) 新增 `readNarrativeStyle()` / `writeNarrativeStyle()` 并真正接入前后台；[src/consolidator/prompts.ts](../src/consolidator/prompts.ts)（`PROMPT_VERSION = 'v2.1.0'`）去掉官僚审查头衔并注入正面笔感对照；收窄 `UNBACKED_USER_EDIT_ATTRIBUTION_RE` 避免误伤业务讨论。
-3. **8 处实锤缺陷清零与规模化/并发加固**：
-   - 修复 Step 3 `motifSources`/`sources` 字段错配、动态挑选 ≤12 条带摘要与 `tones` 存量记忆（治愈 `.slice(0, 20)` 失明）、Step 3 前先过滤过期 14 天 Portrait 行、0 增量跳过 LLM 早退、同值 `claim` 去重刷新 `lastVerifiedAt`、`narrative_consolidate` 将合法 `no_change` 视为 `ok: true`；
-   - 堵死 `createMemory` 缺 `originTurnIds` 绕过 `verifyQuote` 漏洞与 `appendScene` 无依据保留 `original` 漏洞；`habit` 校验 `evidenceSessionIds` 真实性；
-   - `buildOriginVerifier(onlySessionIds)` 改为 $O(1)$ 按需作用域加载；Stage B 回滚扩展至 `claims + Horizon/Portrait/journal + digested 源记忆 + B5` 全要素；`HostSessionMap.setMapping()` 改为 read-merge-write；`fs-atomic.ts` 增加 Windows `EPERM`/`EBUSY` 微退避重试；JSONL 读盘增加单行损坏容错；`recallMemories` 升级中文 2-gram + `quote`，`memory_recall` 同步借阅 `claims`；`session/archived` 接线 `archiveAndCascade()` 并记录整理报告日志。
-4. **稳健瘦身与真源对齐**：
-   - 从插件核心运行时剥离一次性旧仓迁移代码（`src/importer/` 与启动全盘 `backfillLegacySessions`），沉淀为纯人工/通用引导档案 [docs/MIGRATION-GUIDE.md](./MIGRATION-GUIDE.md)；同步对齐 [docs/ARCHITECTURE.md](./ARCHITECTURE.md) 与 [AGENTS.md](../AGENTS.md)。
+- 搜索范围开关 `workRecallIncludeCompanion`（默认关）：打开后工作会话用 `memory_recall` 普通搜索可以命中已沉淀进全局库的陪伴轨手记；只放开这条主动搜索，开场注入、置顶、整理提示词、源会话借阅仍按轨过滤。有测试守住开/关两种行为。
+- 计划文档整理：ROADMAP 记录成分感知检索（派生索引里按句子角色切分）的想法与时机；v2.2 前端定下顺序——只读浏览 → 追加批注 → 人所有文档直接编辑，模型文档只给批注与标作废；此刻页中途修改不新增刷新时刻，改走工具尾巴提示。
+- 后端到此收尾。还差一轮真机验证（陪伴轨整理、Us 近况、Horizon 首版、capture 落盘、开关开/关各一次），在当前构建上跑，不再改后端行为来凑测试；版本号与发布方式等作者定。
 
 ---
 
-## Phase 2.9 里程碑记录（2026-12-08 · Phase 3 前防结构债收口）
+## M3 · 工作记录与人动手的「标作废」（2026-12-10 晚）
 
-1. **判断库拒收瞬时 `*_status` / `*_state` 状态栏属性 + 预留 `lastVerifiedAt`**：
-   - [src/global-store/claims-store.ts](../src/global-store/claims-store.ts) 新增 `isTransientStatusAttribute()`、`TransientStatusClaimError` 与 `confirmClaim()`；[src/consolidator/consolidator.ts](../src/consolidator/consolidator.ts) Stage B1 确定性拒收并记入 `hardGateRejections`；[src/consolidator/prompts.ts](../src/consolidator/prompts.ts)（`PROMPT_VERSION = 'v2.0.3'`）Step 1 明令瞬时状态不得进 claims；`ClaimRecord` 新增可选 `lastVerifiedAt` 供 Phase 3 标出陈旧判断。
-2. **守住 `original` 含金量（空 `evidenceRef` 禁止拿 `original`）**：
-   - `claims-store.ts` 与 `consolidator.ts` Stage B1 对 `provenance === 'original'` 且 `evidenceRef` 为空的条目自动降级为 `derived` 并记 Soft Warning。
-3. **`Global/_history/` 覆写前整代完整备份（借鉴 `drc`）**：
-   - [src/paths.ts](../src/paths.ts) 新增 `globalHistoryRoot()` 与 `globalHistorySnapshotFile()`（如 `horizon-rewritebak-20261208-130500.md`、`portrait-humanbak-20261208-130500.md`）；
-   - [src/global-store/global-store.ts](../src/global-store/global-store.ts) 在 `writeHorizon()` 与 `writePortrait()` 覆写既有非空内容前原子写入完整旧版快照，默认保留最近 20 代并按时间自动清理最老快照。
+前端做「交流中介」那一屏时带出来的两件后端事。依据是 `ROADMAP.md:21`（只改状态字段，不改正文）和 `ROADMAP.md:103`（curator 只做三件事），没有新增模块。
 
----
+**手记多一个状态：`superseded`**
 
-## Phase 2.8 里程碑记录（2026-12-08）
+- 三个状态原本是 `active / cold / digested`，都在说"放在哪儿"；`superseded` 不一样，它是判断——这条记错了或被替换了。三者不合并，是因为召回要能分别信任它们：`cold` 是会话/项目归档后级联降温，`digested` 是被更宽的一条吸收。
+- 写手是 `GlobalStore.markSuperseded({ ids, by })`：只改 `status` 和 `supersededBy`，正文一字不动，返回每个文件的旧文本供事务回滚。重复标同一条不再产生写入。
+- `listMemories` 默认把作废的滤掉（和冷存、已消化一致），要看得传 `includeSuperseded`。所以召回、Step 3 的存量手记、motif 消化源都不会再碰到它；面板的 `/memories` 显式带上，靠 `已作废` 标出来。
+- 整理侧：Step 3 允许模型写 `supersedes: [旧 id]`。硬门与「后来再看」同一条——**只能标这次 prompt 里给它看过的条目**，否则记一条 `supersede(x): not among the memories shown`。`PROMPT_VERSION` → `v2.4.0`。
+- 提示词里把两条路分开写：视角变了、该合并 → `motifSources`；写错了、过时了 → `supersedes`。
 
-### 一、5 项 P0 硬伤闭环
-1. **[P0-1] 分叉会话轮次尺子统一**：
-   - [src/session-store/session-store.ts](../src/session-store/session-store.ts) 新增 `countTurnsAfter()` / `countUnpromotedTurns()`，按本场真实 `turns.jsonl` 中尚未提炼的记录条数计数；
-   - [src/dsh-bridge/pressure-flush.ts](../src/dsh-bridge/pressure-flush.ts) 与 [src/dsh-bridge/index.ts](../src/dsh-bridge/index.ts) 全面改传 `unpromotedTurnCount` / `turnsSinceLastFlushCount`，根治分叉会话继承父轮号（如首条即 `turn-12`）导致的 74 秒抢跑与负游标。
-2. **[P0-2] Horizon 双锚点 + 72 小时多项目并行保护**：
-   - [src/session-store/anchors.ts](../src/session-store/anchors.ts) 与 [src/global-store/global-store.ts](../src/global-store/global-store.ts) 将 `Global/narrative-horizon.md` 升级为 `<!-- narrative:horizon-standing -->`（代码层强制仅 `actor: 'human'` 可改）与 `<!-- narrative:horizon-season -->`（模型仅可更新此段，旧单段自动平滑迁入 `season`）；[src/injector/index.ts](../src/injector/index.ts) 注入前剥离锚点注释；
-   - [src/consolidator/consolidator.ts](../src/consolidator/consolidator.ts) 与 [src/consolidator/prompts.ts](../src/consolidator/prompts.ts)（`PROMPT_VERSION = 'v2.0.2'`）在 Step 2 注入近 72 小时其他项目活跃会话列表与 `< 6` 轮短会话默认 `no_change` 提示。
-3. **[P0-3] 封死替用户编造删改动作**：
-   - `GlobalStore.getLatestHumanEditDiff()` 排除 `previousText.trim().length === 0` 的首次导入/建档记录；
-   - [src/linguistics/lint.ts](../src/linguistics/lint.ts) 新增 Hard Gate `UNBACKED_USER_EDIT_ATTRIBUTION`，当 `hasHumanEditDiff === false` 时直接拒写含「你把这页/你改了/你删了/你剪短/你收走」的 Horizon 正文。
-4. **[P0-4] `claims` 非字符串安全强转 + Stage B 事务原子回滚**：
-   - [src/global-store/claims-store.ts](../src/global-store/claims-store.ts) 新增 `coerceClaimText()` 与 `snapshotRaw()` / `restoreRaw()`，非字符串入参安全强转并记 Soft Warning；
-   - `Consolidator` Stage B 提前内存校验并保留 `claims.json` 快照，中途任何提交异常立即原子回滚 `claims.json` 并清理新写手记，严格守住三不原则。
-5. **[P0-5] `pageUpdatedAtTurn` 旧页自愈与工作页分叉免疫滞后计算**：
-   - `backfillSessionMetadata()` / `backfillLegacySessions()` 自动为非空旧工作页补齐 `pageUpdatedAtTurn`；工作页滞后改按本场 `turns.jsonl` 中位于 `pageUpdatedAtTurn` 之后的真实轮次数计算，尾行精确露出 `（本页写于第 N 轮，已推进 M 轮，若主线有变请顺手更新）`。
+**中介换了形态：从「信箱」改成「工作记录」**
 
-### 二、P1 规则补强与 P2 体检脚本
-6. **[P1-1] Portrait 禁写具体项目名**：Step 3 提示词明令禁止项目名/履历句；`lint.ts` 新增 Soft Warning `PORTRAIT_CONTAINS_PROJECT_NAME`。
-7. **[P1-2] 对外命名统一**：保持 `narrative-persona.json` 文件名兼容，[src/vault-readme.ts](../src/vault-readme.ts) 与 [docs/ARCHITECTURE.md](./ARCHITECTURE.md) 统一称谓为「全局叙事风格（全局叙事设置）」。
-8. **[P2] 只读体检脚本**：新增 [scripts/vault-doctor.mjs](../scripts/vault-doctor.mjs)，一键只读巡检崩溃半成品、`turnCount` 漂移、伪默认/未知项目、空壳工作页与 Horizon 双锚点状态。
+- 原方案是 `mailbox.jsonl` 事件流 + `planReceipts()` 按"那条记忆变没变"由代码自动回执。走通了、真机也验过，但它答的是错的问题：那不是一个模型在回执，是账在旁边记。
+- 作者定的真相：这个插件的记忆不只给模型读，也**给人读**——长会话里人会注意力漂移。人读完模型写的报告，需要一个中介留意见；模型读这份意见，处理完之后**亲手在文件里写回执**。这份文件长期维护，人也可以自己删。
+- 所以现在是 `Sessions/<月>/<ns>/ns-<日期>-<短id>-notes.md`，一份 markdown：她的批注是一行 `- `，模型的回执是紧贴下面的 `  → ` 行。`SessionNotes` 读写它，路由 `POST /notes`、`POST /notes/remove`；模型写回执**不需要工具**，像改一份笔记那样改。
+- 拆掉的：append-only 事件流、`ack`/`withdraw` 事件、未收/已收两区、`planReceipts()`、`EntryOutcome`。人删一条就是删掉那两行。
 
----
+**已知未做**
 
-## Phase 2.7 里程碑记录（2026-12-08）
+- 整理（后台）看不到这份工作记录，也不该看到。别把回执接到整理上。
 
-### 一、P0 节律、真机宿主对齐与闭环修复（4 项 + 2 处真机宿主事件/压力对齐）
-1. **[P0-1] 轮内 `narrative_capture` 实时缓冲引文校验（不削弱 Case 01 硬闸门）**：
-   - [src/session-store/session-store.ts](../src/session-store/session-store.ts) 的 `appendScene()` 新增 `options.liveTurn` 实时候选；[src/dsh-bridge/index.ts](../src/dsh-bridge/index.ts) 在工具执行时计算真实进行中轮次 `inFlightTurn = max(acc.turn, meta.turnCount) + 1` 并传入本轮已净化 `acc.userParts`/`assistantParts`/`actions`。
-   - 命中本轮实时缓冲或历史 `turns.jsonl` 即标 `quoteVerified: true, provenance: 'original'`；伪造引文继续硬降级为 `derived`。
-2. **[P0-2] 全局沉淀多路自动节律 + 手动工具 `narrative_consolidate` + 真实 DSH 压缩/压力对齐**：
-   - [src/dsh-bridge/pressure-flush.ts](../src/dsh-bridge/pressure-flush.ts) 的 `parsePressureValue()` 兼容 DSH 真机 `{ pressureTokens, projectedTokens, contextWindow }` 返回形，并新增**轮次节律**（未提炼 `>= 12` 轮自动沉淀）；
-   - [src/dsh-bridge/index.ts](../src/dsh-bridge/index.ts) 新增 **15 分钟空闲自动沉淀**（未提炼 `>= 4` 轮或 `>= 1` 条 `scene`）、**会话散场钩子**（`session/disposed` / `session/archived` 优雅探测）、**压缩前抢救**（`compaction/start`）及真实压缩后刷新（`thread/compacted` / `compaction/end` / `session/compacted`）；
-   - [src/dsh-bridge/tools.ts](../src/dsh-bridge/tools.ts) 新增第 4 个极简工具 `narrative_consolidate`（带 DSH 必填 `output: { schema, render }`，4 工具合并描述严格 `<= 320 tokens`）。
-3. **[P0-3] 【本场工作页】空页脚手架与离散滞后提醒（守住 KV Cache）**：
-   - [src/injector/index.ts](../src/injector/index.ts) 当 `sessionPage` 三区皆空时输出 2 行极简脚手架，不再整块消失；
-   - `SessionMeta` 新增持久化 `pageUpdatedAtTurn`；仅在 `post_page_update` 及每周期首次跨越 `>= 6` 轮滞后门槛时离散刷新一次快照（其余轮次字节级不变），并在 `narrative_capture` / `memory_recall` 返回尾附零 KV Cache 成本轻提醒。
-4. **[P2 闭环] `lastFlushedTurn` 持久化写回 `meta.json`**：
-   - 新增 `SessionStore.advanceLastFlushedTurn()` 与 `ContextPressureGuard.hydrateLastFlushedTurn()`，重启 DSH 后自动恢复已刷轮次。
+**人动手的那一条路**
 
-### 二、P1 原料质量与旧档自愈（4 项）
-5. **[P1-1] 启动/加载旧会话自动 `backfill` 伪默认值**：新增 `SessionStore.backfillSessionMetadata()` 与 `backfillLegacySessions()`，自动将旧会话残留的 `default-project` / `DSH 会话 session-` 修复为宿主服务真实值或诚实 `'unknown'` + 首条真话标题。
-6. **[P1-2] 合成摘要隔离 + 多段 `assistant/message` 拼接**：新增 `isSyntheticHarnessMessage()` 识别 DSH checkpoint / 压缩摘要并标 `synthetic: true`（排除出 `listTurns`、引文校验与提炼）；`assistant/message` 改为按轮去重拼接，不再覆盖丢弃工具调用前文本。
-7. **[P1-3] `clipRawText()` Markdown 结构感知截断**：截断点落入 Markdown 表格或围栏代码块（```` ``` ```` / `~~~`）内部时整块回退，杜绝残表残代码块入库。
-8. **[P1-4] 旧仓记忆幂等 `provenance` 回填（`derived` → `migrated`）**：[src/importer/legacy-importer.ts](../src/importer/legacy-importer.ts) 新增 `backfillLegacyMigratedProvenance()` 及 CLI [scripts/backfill-legacy-provenance.mjs](../scripts/backfill-legacy-provenance.mjs)，原地升级不重复建文件。
+- 本场手记每行有「标作废 / 恢复」。标作废要写一句理由（`supersededReason`，`ROADMAP.md:21` 的要求），只改状态不动正文；恢复把状态、理由、指针一起清掉。路由 `POST /memory-verdict`，不传理由 400、未知 id 404。
+- 人标的不写 `journal`（`journal` 只记 Horizon/Portrait/气候/us 这几份文档的改写），这一点和 `ROADMAP.md:86` 的设想不同，先按现状记着。
+
+
+## M1 · 维护轮（2026-12-10）
+
+- Claude 版备份：分支 `backup/claude-refactor-20261210` 与标签 `claude-backup-20261210` 指向 `1eff2f8`；工作切到 `maintenance/backend-20261210`，`main` 不动。
+- 分轨借阅补轨过滤：工作会话借陪伴场一律拒绝（与未找到同文案）；陪伴会话自借照常。
+- 「后来再看」成功路径改为字节级追加（不再整文件重序列化，CRLF 与手改 frontmatter 保留）。
+- Stage B 回滚面补齐：会话 meta 快照恢复 + 失败事务新生的 `_history` 备份清除；提交后读 meta 移回事务内，不再假失败真落盘。
+- 开场预算 1,500 → 2,000（各块按宪法真上限填满实测约 1,954，测试改为填真上限）；真超限整块省略时桥接记日志。
+- `narrative_page_update` 限速期改为真实暂存：窗口过后与下一调用合并写入，不再静默丢弃还谎报已记。
+- LLM 适配器初始化失败不再一试定终身，下次调用重试探测。
+- 保留期：`turnsRetentionDays: 0` 在存储层真正表示永不清理；`promoted` 但游标未覆盖全部轮次的场次永不删轮次；清理走会话锁。
+- 封存清洗候选扩到句子级片段、助手文本、scene 标题/toolRef 与 meta 标题；全局衍生物的诚实边界写进 ARCHITECTURE。
+- frontmatter 容忍 BOM；toolRef 归一化短于 8 字符不得冒充回执；lint-guard 补无空格 import 写法与 `.cjs`/`.tsx` 等后缀。
+- 文档对齐：README 血统纠正（中文版先行、英文仓是后来的派生分支）、预算数字、脱敏与封存的承诺措辞回到代码实际做到的范围。
+- 明确不改（作者允许的宽松，按 ROADMAP 既有决定留待以后）：fork 继承、habit 证据逐条验真、claims 实体归一与 evidenceRef 验真、Portrait 回忆腔黑名单扩围、情绪词口径。
+
+## R5 · 后端收尾（2026-12-09）
+
+- **原始对话保留期真正生效。** `pruneExpiredTurns` 早就写好、有测试，但运行时从没被调用过，`turns.jsonl` 会永远留着。现在：
+  - 新配置 `turnsRetentionDays`（默认 30，`0` = 永不清理；本地模式固定 7）。
+  - 「结束」的判定放宽：归档了，**或者**已全部整理（`promoted`）且之后没再动——很多人从不在 DSH 里归档。还有未整理的轮次时永远不清。
+  - 删除前，被 `original` 记忆或判断引用的轮次先存进 `Global/Evidence/`。
+  - 每天最多清扫一次，跟在后台整理之后；不在启动时扫全库。有清理时日志记一行 `retention sweep`。
+- **`docs/CONFIG.md`**：所有可调项（插件配置 + 库里可手改的文件 + 暂时写死的数字）列在一页。
+- 情绪词（`tones`）决定暂不改：现在是模型写手记时顺手给的，可选；以后做「联想 / 梦」模块时再按那个模块的需要定（可能是固定词表 × 强度的坐标）。
+- 蒸馏不另设类型：habit（≥ 2 场证据）与 motif（织线 + 消化）已经在做自下而上的跨会话提炼。自上而下的整理工具等库变大再做，规则先定：上层只引用、不改写下层。
+
+**至此后端逻辑闭合。**
 
 ---
 
-## Phase 2.6 里程碑记录（2026-12-08）
+## R4 · 后来再看（2026-12-09）
 
-### 一、4 个真机 P0 闭环
-1. **[P0-1] DSH 工具 `output: { schema, render }` + `exec.agent.session` 解包**：
-   - [src/dsh-bridge/tools.ts](../src/dsh-bridge/tools.ts) 为 `narrative_capture` / `narrative_page_update` / `memory_recall` 补齐 `output: { schema, render }`（3 工具合并描述仍 ≤ 300 tokens）；
-   - [src/dsh-bridge/host-session-map.ts](../src/dsh-bridge/host-session-map.ts) 的 `unwrapHostSessionObject()` / `extractHostSessionFacts()` 支持解包 `exec.agent.session` 与 `context.agent.session`；
-   - [src/dsh-bridge/index.ts](../src/dsh-bridge/index.ts) 新增 `formatErrorDetail()`，彻底消除日志打印空 `{}`。
-2. **[P0-2] 正式宿主服务探测 `cwd` / `preset` / `title` + 诚实 `'unknown'` 降级**：
-   - 新增 `queryHostServicesMetadata()` 安全探测 `workingDirectory.get()`、`agentPresets.presetForSession()`、`sessionTitle`；
-   - `normalizeHostPreset()` 已把 `companion`/`writing`/`legal` 置于 `engineering`（含 `cc`/`lean`/`ptc`）之前；
-   - 标题退回「首条净化后用户消息前 14 字 → `第 N 场 · MM-DD`」，彻底消除 `DSH 会话 session-`；取不到 `cwd`/`preset` 显式落 `'unknown'` 并记告警。
-3. **[P0-3] 净化 `turns.jsonl` 原料层**：
-   - 新增 `stripHarnessRuntimeBlocks()` 彻底剥离 `<system-reminder>`、`Time sampled...`、`Browser time zone...`、`Elapsed since...`、`The user changed...` 与 `…（中略）…`；
-   - `clipRawText()` 改为按句末/换行自然截断，`…（中略）…` 仅移至 `src/consolidator/prompts.ts`（`clipExcerptForPrompt`）用于整理模型摘录展示。
-4. **[P0-4] `SessionStore` per-session 串行锁 + `meta.turnCount` 精确对齐**：
-   - 所有会话写盘经 `withSessionLock()` 串行化，`appendTurn` 将 `meta.turnCount` 直接对齐到 `turns.jsonl` 实际写入行数，补并发单测验证零漂移。
+解释学循环的最小落点：旧条目不改，只在末尾追加一节带日期、带出处的再读。
 
-### 二、5 项 P1 规格升级与细节修净
-5. **[P1-1] 「会话优先，一支笔」裁切顺序 + 限量 `pinned` 氛围锚点**：
-   - [src/injector/index.ts](../src/injector/index.ts) 裁切优先级调整为 `writingFloor（永不裁）→ sessionPage → climate → pinned（≤3 条且 ≤300 tokens）→ horizon（可裁）→ portrait`；物理拼接严守静→动保 KV Cache；
-   - `GlobalMemoryRecord` 新增 `pinned?: boolean` 与 `setMemoryPinned()` / `listPinnedMemories()`；[docs/ARCHITECTURE.md](./ARCHITECTURE.md) 新增 §9.3 定稿。
-6. **[P1-2] 跨会话「借阅」**：`recallMemories` / `assembleRecallPayload` 附带 `originSessionId` / `originTurnIds` 来源指针与 `quote`；`memory_recall` 支持 `query: "session:<nsId>"` 只读借阅指定历史会话的此刻页与第一现场。
-7. **[P1-3] `'migrated'` 来源分档**：`MemoryProvenance` 扩展为 `'original' | 'migrated' | 'derived' | 'echo'`；[src/importer/legacy-importer.ts](../src/importer/legacy-importer.ts) 解析 `source_episodes`/`evidence`，带 `quote` 与回源线索者标 `'migrated'` 并汇报 `migratedAsEvidenceCount` / `derivedOnlyCount`。
-8. **[P1-4] 细节修净**：`toSafeSlug()` 将 `,` / `，` 统一替换为 `-`；[src/vault-readme.ts](../src/vault-readme.ts) 诚实标明按需懒创建文件；`narrative_page_update` 明确首写时机指引。
+- 第三步（手记）可以顺带输出 `revisits`：**每次整理最多 1 条**，只能针对这一步提示词里列出的存量手记，不能是本场自己写的；≤ 200 字（超出作废）。
+- 代码在那条手记正文末尾追加：
+
+  ```markdown
+  ## 后来再看 · 2026-12-09 · 来自 [[ns-20261209-xxxxxx-page]]
+
+  现在回头看，……
+  ```
+
+  原文逐字节不变（有测试）；点出处链接能跳回读出这层意思的那场会话。
+- 提示词：只有本场让你对某条旧手记有了**不同的理解**才写；写清它从这里看像什么、哪里已经对不上；不让过去显得早有预见；拿不准就说是推测；大多数时候留空。
+- Stage B 失败时，被追加的手记恢复成原样。
+- 顺带修了一个隐私缝：第三步提示词里给模型看的「存量手记」列表此前不分轨，工作会话的提示词里会出现陪伴手记（只在提示词里，不落盘）。现在按 `visibleTracksForPreset` 过滤。
+- `PROMPT_VERSION = v2.3.0`（R3.1–R4 的提示词改动）。
 
 ---
 
-## 真机复验入口
+## R3.4 · 陪伴工作区优先（2026-12-09）
 
-1. 重启 DSH 桌面端，新开会话问 **“列出你现在所有可调用的工具”**，确认 4 个工具（`narrative_capture` / `narrative_page_update` / `memory_recall` / `narrative_consolidate`）均就位。
-2. 当轮让模型用 `narrative_capture` 抓一句刚说出口的原话，核对落盘为当前轮 `turn` 且 `quoteVerified: true, provenance: "original"`。
-3. 直接让模型调一次 `narrative_consolidate`（或输入 `/compact`）端到端实测后台 3 步 LLM 提炼闭环，并核对 `meta.promotedThroughTurn`、`meta.lastFlushedTurn` 与 `Global/` 产物。
-4. 可按需运行 `node scripts/vault-doctor.mjs "<your-vault-path>"` 做全库只读体检。
+第二次真机复测：在 dshCompanion 用日常预设（CC-Flash，被识别为工程）聊《密阳》，R3.2 的规则「工作区里的工程 / 法务预设仍走工作轨」把它判成了工作会话——电影偏好进了判断账本 `user:global::film_taste`，也写进了工作 Portrait，「我们」近况没动。
+
+改为：`companionWorkspaces` 里的会话**不论用什么预设都算陪伴**。要在那里干活，换一个工作区开会话。
+
+---
+
+## R3.3 · 工作区气候与 Horizon 首版（2026-12-09）
+
+- 「项目气候」改叫**工作区气候**：写的是「在这个工作区里，事情一向如何、相处一向如何」（这里的坑 / 她的节奏 / 我的语气）。一个工作区放一类相似的项目，正好共用一份。文件位置不变：`Projects/<工作区>/climate-<工作区>.md`。
+- 第一次在某个工作区开会话时，自动生成一份三栏都空着的气候文件（`wx`，已存在不动；`unknown` 不生成），在 Obsidian 里能直接看到、由人来写。模型仍不自动写气候。
+- 真机日志：那次工作会话第 1 轮整理 `horizon=no_change`。空库里 `no_change` 等于 Horizon 永远空着，所以 Horizon 为空时 Step 2 提示词多一句【首版提示】：已有明确主线就写首版，只是寒暄才选 no_change。
+
+---
+
+## R3.2 · 陪伴由用户声明（2026-12-09）
+
+用哪个预设聊天、在哪个文件夹里聊，是每个人自己的习惯，插件不该靠猜。新增两个可选配置（默认都为空，行为与 R2 相同）：
+
+- `companionPresets`：这些预设 id 一律算陪伴（不区分大小写，整名匹配）。
+- `companionWorkspaces`：在这些工作区（填文件夹名或完整路径都行）里开的会话，只要预设不是工程或法务，就算陪伴——包括默认预设和没识别出来的预设。在这里用工程 / 法务预设做的事仍走工作轨。
+
+只影响新建的会话（以及预设原本未识别的旧会话）；已经定了轨的旧会话不改。Windows 路径在配置里可以直接写。
+
+---
+
+## R3.1 · 真机后修补（2026-12-09）
+
+第一次真机测试（R1–R3 五节全过）后，看产出质量发现的问题：
+
+- **工作轨记得太细、记两遍**：一场 9 轮产出 7 条手记 + 9 条判断，含像素、色号；账本和手记重复。→ 工作轨 note 上限 6 → 3；Step 1 / Step 3 提示词加一句「能从产物文件里直接读到的参数、取值、文件名不进全局记忆」；Step 3 拿到 Step 1 已记的判断列表，不再重写成手记。
+- **original 放水**：判断账本的依据只要不是「逐字等于助手原话」就保留 original（拼接、改写、带省略号的都漏过去了）；没有原话的 note 也拿 original。→ 判断：依据必须逐字命中该轮**用户**原话或工具回执才是 original；手记：没有 quote / toolRef 一律 derived。
+- **陪伴手记绑在项目上**：陪伴会话开在某个工作目录下，手记就带上了 `project` 与 `binding: project`，项目归档时会变冷。→ 陪伴轨手记一律 `detached`、不带 project。
+- **近况写成事件复述**、**陪伴此刻页写成总结和工具流水**：→ 近况提示词改为写「她这个人最近的样子、在意什么、需要我怎样陪」，不复述、不评判；`narrative_page_update` 描述改为「now 写此刻正在做的一件事，不写回顾或工具记录」（4 个工具描述合计 173 / 320 token）。
+- **待查**：那次工作会话没有生成 `horizon.md`，原因（不必改，还是首次就超 300 字被拒）需要 DSH 日志确认。
+
+---
+
+## R3 · 「我们」（2026-12-09）
+
+- 库的最顶层新增 `Us.md`，两段锚点：`<!-- narrative:us-standing -->`（底盘，只有人改）和 `<!-- narrative:us-season -->`（近况，模型改）。
+- 第一次开场时自动生成，内容是默认底盘（只写关系和分寸，不含个人信息），称谓取全局叙事风格里的 `userReferenceLabel`；已存在就不动（`wx`）。
+- 开场注入：底盘每场都带，紧跟写作底线、排在此刻页之前；近况只在陪伴会话里带。
+- 近况只在陪伴会话的整理里更新：模型在 Step 3 顺带输出 `usUpdate`，用「她……，」起句，≤ 120 字，超出即作废；写之前从磁盘读回底盘原样写回，所以 Obsidian 里改过的底盘不会被覆盖；覆写前备份到 `_history/us-…`，日志记一条 `target: "us"`；Stage B 失败时和 Horizon / Portrait 一起回滚。
+- 底盘由人写，代码不拒绝长的底盘，只在体检脚本里提示超过 200 字。
+- 预算核算：工作会话各块写满约 1,460 / 1,500 token；陪伴会话约 1,300（不带 Portrait）。
+
+---
+
+## R2 · 分轨（2026-12-09）
+
+按会话预设分两条轨（`trackForPreset`）：`companion` 预设是陪伴轨，其余（工程、法务、写作、通用、未识别）都是工作轨。
+
+| | 工作轨 | 陪伴轨 |
+|---|---|---|
+| 提炼步骤 | Step 1 判断账本 → Step 2 Horizon → Step 3 手记与 Portrait | **只有 Step 3**（1 次模型调用） |
+| 可写类型（每次上限） | note 6 · verbatim 1 · habit 1 · repressed 1 | verbatim 3 · habit 2 · motif 2 · note 2 · repressed 1 · dream 1 |
+| 不写 | motif、dream、比喻 | claims、Horizon、Portrait |
+| 写到 | `Global/Work/` | `Global/Companion/` |
+| 召回与置顶能看到 | 只有工作轨 | 两条轨都能看到 |
+| 开场注入 Portrait | 是 | 否 |
+
+- 配额表从「每种预设一套」改成「每条轨一套」（`TRACK_QUOTAS`），`SceneQuota` 只剩 `track / label / maxPerConsolidation / voiceLine` 四项。
+- Step 3 提示词带上本轨的一句语气说明；工作轨的提示词里不再出现 motif 的格式说明，输出格式里的类型列表按本轨配额生成。
+- 报告状态：Horizon 没有改写且没有新产出时记为 `no_change`（陪伴轨的 Horizon 记为 `unchanged`，表示这一轨不碰它）。
+- `src/` 本阶段净减约 50 行。
+- 项目气候：保持只读（人可以在 Obsidian 里手写），暂不加自动写入，避免为一个空位新增机制。
+
+---
+
+## R1 · 瘦身（2026-12-09）
+
+**字数与预算**
+
+- Horizon 本季主线 ≤ 300 字（取消下限），Portrait ≤ 300 字，项目气候 ≤ 250 字。数字只写在 `src/linguistics/constitution.ts` 一处，提示词从这里读。
+- 这三份常驻文档超出上限时，这次改写作废、保留上一版（Hard Gate `LENGTH_OVER_LIMIT`），不截断、不重写第二遍。
+- 隐藏注释（`<!-- seen:... -->`）不计入字数。
+- 常驻快照预算 1,200 → 1,500 token。各块都写满时约 1,290 token，不会有整块被挤掉（有测试）。
+- Step 1：只有已定的决定进 claims；提议留在会话此刻页。`PROMPT_VERSION = v2.2.0`。
+
+**目录与命名**
+
+- `Global/Work/`、`Global/Companion/` 取代 `Global/Memories/<类型>/`；类型仍是文件名前缀。陪伴预设的会话写进 Companion，其余写进 Work（`trackForPreset`）。
+- 全局文件：`horizon.md`、`portrait.md`、`style.json`、`claims.json`、`journal.jsonl`。
+- 会话目录：此刻页保留全库唯一的 `ns-…-page.md`；给程序读的改为 `meta.json`、`turns.jsonl`、`chapters.jsonl`。
+- 项目气候：`Projects/<项目>/climate-<项目>.md`。
+- 删除没有调用方的路径：项目 notes、`Global/Graph/`、`Imports/`。
+
+**手记头部**
+
+- 空值不写；`slug / dateStamp / shortId` 从 `id` 推出，不再重复存；去掉 `detachedAt`（`binding` 省略即为 detached）。
+- 来源写成 Obsidian 链接 `origin: "[[ns-…-page]]"`，点一下跳回那场会话。
+- 新增 `track`（work / companion）和 `model`（哪个模型写的）。
+- Obsidian 里手动加的属性，程序改状态（置顶、消化、冷存）时会原样保留。
+- 头部解析兼容 Obsidian 属性面板写回的块状列表和无引号列表。
+
+**体检脚本**
+
+- `scripts/vault-doctor.mjs` 新增两项：常驻文档超限、旧版目录残留。
+
+**不兼容说明**
+
+旧库（`Global/Memories/`、`narrative-*.md`、`ns-…-meta.json`）这一版不再读取。测试库已整库备份后清空；如需迁移旧数据，另写一次性脚本，不进插件运行时。
+
+**已知未做**
+
+- 项目气候只有读取，没有自动写入（R2 决定暂不加）。
+- `style.json` 不会自动生成，缺省时用内置默认；等前端设置页。
+- 分叉会话的轮号仍是父会话的绝对轮号，计数已按本场行数算（2.8 起），游标统一留待以后。

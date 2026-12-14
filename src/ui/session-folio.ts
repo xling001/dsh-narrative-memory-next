@@ -1,0 +1,595 @@
+/**
+ * Right Sidebar Session Folio & Interweaving Marginalia (`src/ui/session-folio.ts`):
+ *  - Sticky editorial TOC (`交织 · 在场 · 决定 · 现场 · 手记 · 气候 · 封存`)
+ *  - `drc`-style interweaving notes with `〔指向 ...〕` target tags, model `→` replies,
+ *    and two-step delete confirmation (auto-resets on session switch).
+ *  - Collector's Ticket cards with 1-hop Forking Path drawer, manual supersede/restore, pin.
+ *  - Irreversible Seal drawer gated by typing the exact 6-char session shortId.
+ */
+
+import './react-env.js'
+import {
+  apiRequest,
+  formatCnDate,
+  isSubmitKey,
+  type NeighborhoodEdge,
+  type PanelMemory,
+  type SessionPagePayload,
+} from './api.js'
+import type { VNode } from './react-env.js'
+import { BotanicalFlourish, CollectorTicket } from './theme.js'
+
+function extractSessionIdFromProps(props: Record<string, unknown>): string {
+  const scope = props['scope'] as Record<string, unknown> | undefined
+  const params = props['params'] as Record<string, unknown> | undefined
+  const tab = props['tab'] as Record<string, unknown> | undefined
+  const tabParams = tab?.['params'] as Record<string, unknown> | undefined
+  const tabMeta = tab?.['meta'] as Record<string, unknown> | undefined
+  const candidates = [
+    scope?.['sessionId'],
+    params?.['sessionId'],
+    tabParams?.['sessionId'],
+    tabMeta?.['sessionId'],
+    props['sessionId'],
+    props['id'],
+  ]
+  const found = candidates.find((v): v is string => typeof v === 'string' && v.trim().length > 0)
+  return found !== undefined ? found.trim() : ''
+}
+
+export function SessionFolioTab(props: Record<string, unknown>): VNode {
+  const hostId = extractSessionIdFromProps(props)
+  const [state, setState] = useState<{ phase: 'loading' | 'ok' | 'err'; data: SessionPagePayload | null; msg: string }>({
+    phase: hostId ? 'loading' : 'err',
+    data: null,
+    msg: hostId ? '' : '当前窗口未绑定会话。',
+  })
+  const [noteOpen, setNoteOpen] = useState<string | null>(null)
+  const [noteTarget, setNoteTarget] = useState('')
+  const [noteDraft, setNoteDraft] = useState('')
+  const [confirmDel, setConfirmDel] = useState(-1)
+  const [voidTarget, setVoidTarget] = useState<string | null>(null)
+  const [voidReason, setVoidReason] = useState('')
+  const [hoodById, setHoodById] = useState<Record<string, readonly NeighborhoodEdge[]>>({})
+  const [sealOpen, setSealOpen] = useState(false)
+  const [sealInput, setSealInput] = useState('')
+  const [notice, setNotice] = useState<{ area: string; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
+
+  const refresh = async (): Promise<void> => {
+    if (!hostId) return
+    const res = await apiRequest<SessionPagePayload>(`/session-page?hostId=${encodeURIComponent(hostId)}`)
+    if (res.ok && res.value) {
+      setState({ phase: 'ok', data: res.value, msg: '' })
+    } else {
+      setState({ phase: 'err', data: null, msg: res.message ?? '未能读取本场会话本' })
+    }
+  }
+
+  useEffect(() => {
+    setConfirmDel(-1)
+    setConfirmDeleteMem(null)
+    setVoidTarget(null)
+    setNoteOpen(null)
+    setNoteTarget('')
+    setSealOpen(false)
+    setSealInput('')
+    setNotice(null)
+    void refresh()
+  }, [hostId])
+
+  const submitNote = async (area = 'notes'): Promise<void> => {
+    const text = noteDraft.trim()
+    if (!text || !hostId || busy) return
+    setBusy(true)
+    const res = await apiRequest('/notes', {
+      method: 'POST',
+      body: { hostId, text, target: noteTarget || undefined },
+    })
+    setBusy(false)
+    if (res.ok) {
+      setNoteDraft('')
+      setNoteTarget('')
+      setNoteOpen(null)
+      setNotice({ area, text: '已落入页边交织记录，模型下次调记忆工具或整理时会读到。' })
+      await refresh()
+    } else {
+      setNotice({ area, text: res.message ?? '留批注失败' })
+    }
+  }
+
+  const deleteNote = async (index: number): Promise<void> => {
+    if (!hostId || busy) return
+    setBusy(true)
+    const res = await apiRequest('/notes/remove', { method: 'POST', body: { hostId, index } })
+    setBusy(false)
+    setConfirmDel(-1)
+    if (res.ok) await refresh()
+    else setNotice({ area: 'notes', text: res.message ?? '删除失败' })
+  }
+
+  const togglePin = async (m: PanelMemory): Promise<void> => {
+    setBusy(true)
+    const res = await apiRequest<{ maxPinnedItems: number; activePinnedCount: number }>('/memory-pin', {
+      method: 'POST',
+      body: { id: m.id, pinned: !m.pinned },
+    })
+    setBusy(false)
+    if (res.ok && res.value) {
+      setNotice({
+        area: m.id,
+        text: !m.pinned
+          ? `已置顶（开场最多带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
+          : '已取消置顶。',
+      })
+      await refresh()
+    } else {
+      setNotice({ area: m.id, text: res.message ?? '置顶操作失败' })
+    }
+  }
+
+  const submitVerdict = async (id: string, action: 'supersede' | 'restore'): Promise<void> => {
+    if (action === 'supersede' && !voidReason.trim()) {
+      setNotice({ area: id, text: '请写一句作废理由（只改状态，不动原文）。' })
+      return
+    }
+    setBusy(true)
+    const res = await apiRequest('/memory-verdict', {
+      method: 'POST',
+      body: { id, action, reason: voidReason.trim() },
+    })
+    setBusy(false)
+    if (res.ok) {
+      setVoidTarget(null)
+      setVoidReason('')
+      setNotice({ area: id, text: action === 'supersede' ? '已标为作废，原文完整保留。' : '已恢复有效状态。' })
+      await refresh()
+    } else {
+      setNotice({ area: id, text: res.message ?? '操作失败' })
+    }
+  }
+
+  const deleteSuperseded = async (m: PanelMemory): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    const res = await apiRequest('/memory-delete', {
+      method: 'POST',
+      body: { id: m.id, reason: '人工在右侧会话面板彻底删除已作废条目' },
+    })
+    setBusy(false)
+    setConfirmDeleteMem(null)
+    if (res.ok) {
+      setNotice({ area: 'notes', text: `已彻底移出已作废条目《${m.title}》。` })
+      await refresh()
+    } else {
+      setNotice({ area: m.id, text: res.message ?? '删除失败' })
+    }
+  }
+
+  const loadHood = async (id: string): Promise<void> => {
+    if (hoodById[id] !== undefined) {
+      const next = { ...hoodById }
+      delete next[id]
+      setHoodById(next)
+      return
+    }
+    const res = await apiRequest<{ edges: readonly NeighborhoodEdge[] }>(
+      `/memory-neighborhood?id=${encodeURIComponent(id)}`,
+    )
+    if (res.ok && res.value) {
+      setHoodById((prev) => ({ ...prev, [id]: res.value!.edges }))
+    }
+  }
+
+  const submitSeal = async (): Promise<void> => {
+    if (!hostId || !state.data || busy) return
+    setBusy(true)
+    const res = await apiRequest('/seal', {
+      method: 'POST',
+      body: { hostId, confirmShortId: sealInput.trim(), reason: '前端面板手动确认封存' },
+    })
+    setBusy(false)
+    if (res.ok) {
+      setSealOpen(false)
+      setSealInput('')
+      setNotice({ area: 'seal', text: '本场原文已物理移入封存区，前台已擦洗为 0 字节。' })
+      await refresh()
+    } else {
+      setNotice({ area: 'seal', text: res.message ?? '封存未执行' })
+    }
+  }
+
+  if (state.phase === 'loading') {
+    return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-muted' }, '正在展开本场会话本…'))
+  }
+  if (state.phase === 'err' || state.data === null) {
+    return h(
+      'div',
+      { className: 'nm-tab' },
+      h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')),
+      h('div', { className: 'nm-notice' }, state.msg || '这场对话尚无会话本记录。'),
+      h('button', { type: 'button', className: 'nm-btn nm-btn-ghost', onClick: () => void refresh() }, '重新读取'),
+    )
+  }
+
+  const d = state.data
+  const openCount = d.notes.filter((n) => n.replies.length === 0).length
+  const scrollToSec = (id: string): void => {
+    if (typeof document !== 'undefined') {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
+  const renderMemoryTicket = (m: PanelMemory): VNode =>
+    h(
+      'div',
+      { key: m.id },
+      h(CollectorTicket, {
+        memory: m,
+        neighborhood: hoodById[m.id] ?? null,
+        actions: h(
+          'div',
+          { className: 'nm-row' },
+          h(
+            'button',
+            { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void loadHood(m.id) },
+            hoodById[m.id] ? '收起关联' : '关联',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'nm-btn nm-btn-ghost nm-btn-sm',
+              onClick: () => {
+                if (noteOpen === m.id) {
+                  setNoteOpen(null)
+                  setNoteTarget('')
+                } else {
+                  setNoteTarget(m.title)
+                  setNoteOpen(m.id)
+                }
+              },
+            },
+            noteOpen === m.id ? '收起批注' : '留批注',
+          ),
+          m.status === 'active'
+            ? h(
+                'button',
+                { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
+                m.pinned ? '✦ 已置顶' : '置顶',
+              )
+            : null,
+          m.status === 'active'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                  onClick: () => setVoidTarget(voidTarget === m.id ? null : m.id),
+                },
+                '标作废',
+              )
+            : m.status === 'superseded' && !m.supersededBy
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                    onClick: () => void submitVerdict(m.id, 'restore'),
+                  },
+                  '恢复',
+                )
+              : null,
+          m.status === 'superseded'
+            ? confirmDeleteMem === m.id
+              ? h(
+                  'span',
+                  { className: 'nm-row' },
+                  h(
+                    'button',
+                    { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) },
+                    '确认删除？',
+                  ),
+                  h(
+                    'button',
+                    { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) },
+                    '算了',
+                  ),
+                )
+              : h(
+                  'button',
+                  { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) },
+                  '彻底删除',
+                )
+            : null,
+        ),
+      }),
+      noteOpen === m.id
+        ? h(
+            'div',
+            { className: 'nm-note-card' },
+            h('div', { className: 'nm-note-target' }, `正在给《${m.title}》留批注`),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 3,
+              placeholder: '写一句眉批或纠偏（整理时将作为本人原话吸收）…',
+              value: noteDraft,
+              onInput: (e: Event) => setNoteDraft((e.target as HTMLTextAreaElement).value),
+              onKeyDown: (e: KeyboardEvent) => {
+                if (isSubmitKey(e)) void submitNote(m.id)
+              },
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '6px' } },
+              h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote(m.id) }, '放下眉批'),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                  onClick: () => {
+                    setNoteOpen(null)
+                    setNoteTarget('')
+                  },
+                },
+                '收起',
+              ),
+              h('span', { className: 'nm-spacer' }),
+              h('span', { className: 'nm-sec-sub' }, 'Ctrl+Enter'),
+            ),
+          )
+        : null,
+      notice?.area === m.id ? h('div', { className: 'nm-notice' }, notice.text) : null,
+      voidTarget === m.id
+        ? h(
+            'div',
+            { className: 'nm-note-card' },
+            h('div', { className: 'nm-muted' }, '只改状态与理由，原文一字不动：'),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 2,
+              placeholder: '写一句作废理由…',
+              value: voidReason,
+              onInput: (e: Event) => setVoidReason((e.target as HTMLTextAreaElement).value),
+              onKeyDown: (e: KeyboardEvent) => {
+                if (isSubmitKey(e)) void submitVerdict(m.id, 'supersede')
+              },
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '6px' } },
+              h('button', { type: 'button', className: 'nm-btn nm-btn-sm', onClick: () => void submitVerdict(m.id, 'supersede') }, '确认标作废'),
+              h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setVoidTarget(null) }, '取消'),
+            ),
+          )
+        : null,
+    )
+
+  return h(
+    'div',
+    { className: 'nm-tab' },
+    h(
+      'header',
+      { className: 'nm-masthead' },
+      h(
+        'div',
+        { className: 'nm-mast-meta' },
+        h('span', null, 'SESSION FOLIO'),
+        h('span', null, `${d.workspace} · ${formatCnDate()}`),
+      ),
+      h('div', { className: 'nm-mast-title', style: { fontSize: '17px' } }, d.title),
+      h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` }),
+    ),
+    h(
+      'nav',
+      { className: 'nm-toc', 'aria-label': '本场目录' },
+      h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`),
+      h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'),
+      h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'),
+      h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'),
+      h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'),
+      h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存'),
+    ),
+    notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null,
+
+    // 1. Interweaving Marginalia (工作记录)
+    h(
+      'section',
+      { id: 'nm-sec-notes', className: 'nm-frame' },
+      h(
+        'div',
+        { className: 'nm-sec-head' },
+        h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'),
+        h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`),
+      ),
+      ...d.notes.map((n) =>
+        h(
+          'div',
+          { key: `note-${String(n.index)}`, className: 'nm-note-card' },
+          n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null,
+          h('p', { className: 'nm-note-text' }, n.text),
+          n.replies.length > 0
+            ? h(
+                'div',
+                { className: 'nm-reply-box' },
+                ...n.replies.map((r, ri) =>
+                  h(
+                    'div',
+                    { key: `r-${String(ri)}`, className: 'nm-reply-line' },
+                    h('span', { className: 'nm-reply-arrow' }, '→'),
+                    r,
+                  ),
+                ),
+              )
+            : null,
+          h(
+            'div',
+            { className: 'nm-row', style: { marginTop: '6px' } },
+            h('span', { className: 'nm-spacer' }),
+            confirmDel === n.index
+              ? h(
+                  'span',
+                  { className: 'nm-row' },
+                  h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => void deleteNote(n.index) }, '确认删？'),
+                  h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDel(-1) }, '算了'),
+                )
+              : h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDel(n.index) }, '删掉'),
+          ),
+        ),
+      ),
+      noteOpen === 'top'
+        ? h(
+            'div',
+            { className: 'nm-note-card' },
+            noteTarget ? h('div', { className: 'nm-note-target' }, `指向 ${noteTarget}`) : null,
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 3,
+              placeholder: '写给模型的一句眉批或纠偏（整理时将作为本人原话吸收）…',
+              value: noteDraft,
+              onInput: (e: Event) => setNoteDraft((e.target as HTMLTextAreaElement).value),
+              onKeyDown: (e: KeyboardEvent) => {
+                if (isSubmitKey(e)) void submitNote('notes')
+              },
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '6px' } },
+              h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                  onClick: () => {
+                    setNoteOpen(null)
+                    setNoteTarget('')
+                  },
+                },
+                '收起',
+              ),
+              h('span', { className: 'nm-spacer' }),
+              h('span', { className: 'nm-sec-sub' }, 'Ctrl+Enter'),
+            ),
+          )
+        : h(
+            'button',
+            {
+              type: 'button',
+              className: 'nm-btn nm-btn-ghost',
+              style: { width: '100%' },
+              onClick: () => {
+                setNoteTarget('')
+                setNoteOpen('top')
+              },
+            },
+            '— 留一行眉批给它 —',
+          ),
+    ),
+
+    // 2. Session Page (此刻在场 / 更正 / 未完)
+    h(
+      'section',
+      { id: 'nm-sec-now', className: 'nm-frame' },
+      h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻在场'), h('span', { className: 'nm-sec-sub' }, 'LIVE PRESENT')),
+      h('p', { className: 'nm-ticket-body' }, d.page.now || '（本场此刻页尚未起笔）'),
+      d.page.open
+        ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginTop: '8px' } }, '本场未完'), h('p', { className: 'nm-ticket-body' }, d.page.open))
+        : null,
+      d.page.facts
+        ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginTop: '8px' } }, '本场更正'), h('p', { className: 'nm-ticket-body' }, d.page.facts))
+        : null,
+    ),
+
+    // 3. Decisions born in this session
+    h(
+      'section',
+      { id: 'nm-sec-decisions', className: 'nm-frame' },
+      h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场决定账本'), h('span', { className: 'nm-sec-sub' }, `${String(d.decisions.length)} 条`)),
+      d.decisions.length === 0
+        ? h('div', { className: 'nm-muted' }, '本场尚未沉淀拍板决定。')
+        : h('div', null, ...d.decisions.map(renderMemoryTicket)),
+    ),
+
+    // 4. First-hand Scenes
+    h(
+      'section',
+      { id: 'nm-sec-scenes', className: 'nm-frame' },
+      h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '第一现场'), h('span', { className: 'nm-sec-sub' }, `${String(d.scenes.length)} 处`)),
+      d.scenes.length === 0
+        ? h('div', { className: 'nm-muted' }, '本场尚未抓取第一现场。')
+        : h(
+            'div',
+            null,
+            ...d.scenes.map((s) =>
+              h(
+                'div',
+                { key: s.id, className: 'nm-note-card' },
+                h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, `第 ${String(s.turn)} 轮`), h('strong', null, s.title)),
+                h('p', { className: 'nm-ticket-body', style: { marginTop: '4px' } }, s.body),
+                s.quote ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), s.quote) : null,
+              ),
+            ),
+          ),
+    ),
+
+    // 5. Session Memories
+    h(
+      'section',
+      { id: 'nm-sec-memories', className: 'nm-frame' },
+      h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)),
+      d.memories.length === 0
+        ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
+        : h('div', null, ...d.memories.map(renderMemoryTicket)),
+    ),
+
+    // 6. Irreversible Seal Safety Drawer
+    h(
+      'section',
+      { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } },
+      notice?.area === 'seal' ? h('div', { className: 'nm-notice', style: { textAlign: 'left' } }, notice.text) : null,
+      d.status === 'sealed'
+        ? h('div', { className: 'nm-muted' }, '本场已处于物理封存状态。')
+        : !sealOpen
+          ? h(
+              'button',
+              { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setSealOpen(true) },
+              '封存本场敏感对话…',
+            )
+          : h(
+              'div',
+              { className: 'nm-alert-warn', style: { textAlign: 'left' } },
+              h('strong', null, '不可逆操作 · 物理封存'),
+              h(
+                'p',
+                { style: { margin: '4px 0 8px' } },
+                `确认后将把本场原始轮次与前台文字擦洗为 0 字节并移入物理封存区（已提炼进全局的手记需单独标作废）。请输入本场 6 位短 ID「${d.shortId}」以点亮确认键：`,
+              ),
+              h('input', {
+                className: 'nm-input',
+                placeholder: `输入 ${d.shortId}`,
+                value: sealInput,
+                onInput: (e: Event) => setSealInput((e.target as HTMLInputElement).value),
+              }),
+              h(
+                'div',
+                { className: 'nm-row', style: { marginTop: '8px' } },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-danger nm-btn-sm',
+                    disabled: busy || sealInput.trim() !== d.shortId,
+                    onClick: () => void submitSeal(),
+                  },
+                  '确认不可逆封存',
+                ),
+                h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => { setSealOpen(false); setSealInput('') } }, '取消'),
+              ),
+            ),
+    ),
+    h('div', { className: 'nm-footer-mark' }, '— • —'),
+  )
+}

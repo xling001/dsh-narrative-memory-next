@@ -1,0 +1,907 @@
+/**
+ * Left Panel: «The Garden of Forking Paths» & «Library of Babel» (`src/ui/garden-archive.ts`)
+ * Five classical editorial panes:
+ *   01 工作区（气候编辑 + 历史会话名录与就地预览）
+ *   02 典藏馆（巴别图书馆：名录/票根墙切换 + 置顶 + 1 跳分岔小径）
+ *   03 视界（Horizon 底盘可写 + 本季只读 + 近 6 代快照对比）
+ *   04 我们（Us 底盘可写 + 陪伴近况只读）
+ *   05 花园（全局叙事风格与笔法标本页 + style.json 损坏只读保护）
+ */
+
+import './react-env.js'
+import {
+  apiRequest,
+  computeParagraphDiff,
+  formatCnDate,
+  formatShortStubDate,
+  isSubmitKey,
+  kindLabel,
+  shortTicketCode,
+  trackLabel,
+  type ContrastExampleItem,
+  type NeighborhoodEdge,
+  type PanelMemory,
+  type SessionPagePayload,
+  type StylePayload,
+  type WorkspaceSessionItem,
+  type WorkspaceSummary,
+} from './api.js'
+import type { VNode } from './react-env.js'
+import { BotanicalFlourish, CollectorTicket, SpecimenCrest } from './theme.js'
+
+type PaneId = 'workspaces' | 'vault' | 'horizon' | 'us' | 'garden'
+type NoticeState = { area: 'global' | 'climate' | 'vault' | 'horizon' | 'us' | 'style'; text: string } | null
+
+export function GardenArchivePage(): VNode {
+  const [pane, setPane] = useState<PaneId>('workspaces')
+  const [notice, setNotice] = useState<NoticeState>(null)
+  const [busy, setBusy] = useState(false)
+
+  // 01 Workspaces + Historical Sessions
+  const [workspaces, setWorkspaces] = useState<readonly WorkspaceSummary[]>([])
+  const [selectedWs, setSelectedWs] = useState('')
+  const [climateDraft, setClimateDraft] = useState({ pitfalls: '', rhythm: '', tone: '' })
+  const [wsSessions, setWsSessions] = useState<readonly WorkspaceSessionItem[]>([])
+  const [previewSession, setPreviewSession] = useState<SessionPagePayload | null>(null)
+
+  // 02 Collector's Vault (Babel)
+  const [vaultMemories, setVaultMemories] = useState<readonly PanelMemory[]>([])
+  const [pinnedInfo, setPinnedInfo] = useState({ max: 3, active: 0 })
+  const [query, setQuery] = useState('')
+  const [kindFilter, setKindFilter] = useState('all')
+  const [viewMode, setViewMode] = useState<'list' | 'tickets'>('tickets')
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+  const [hoodById, setHoodById] = useState<Record<string, readonly NeighborhoodEdge[]>>({})
+
+  // 03 Horizon
+  const [horizon, setHorizon] = useState<{
+    standing: string
+    season: string
+    version: number
+    seasonMaxChars: number
+    snapshots: readonly string[]
+  } | null>(null)
+  const [hStandingDraft, setHStandingDraft] = useState('')
+  const [snapView, setSnapView] = useState<{ name: string; content: string; standing?: string; season?: string } | null>(null)
+
+  // 04 Us
+  const [usDoc, setUsDoc] = useState<{ standing: string; season: string; seasonMaxChars: number } | null>(null)
+  const [usDraft, setUsDraft] = useState('')
+
+  // 05 Pen & Memory Style Settings
+  const [styleState, setStyleState] = useState<StylePayload | null>(null)
+  const [styleDraft, setStyleDraft] = useState<{
+    userReferenceLabel: string
+    personaSupplement: string
+    writingFloorText: string
+    contrastExamples: ContrastExampleItem[]
+  }>({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] })
+
+  // 02 Vault superseded visibility & two-step delete confirmation (appended at tail to keep hook indices stable)
+  const [showSuperseded, setShowSuperseded] = useState(false)
+  const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
+
+  const loadWorkspaces = async (): Promise<void> => {
+    const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
+    if (res.ok && res.value) setWorkspaces(res.value.workspaces)
+  }
+
+  const openWorkspace = async (ws: WorkspaceSummary): Promise<void> => {
+    setSelectedWs(ws.slug)
+    setClimateDraft({ pitfalls: ws.pitfalls, rhythm: ws.rhythm, tone: ws.tone })
+    setPreviewSession(null)
+    const res = await apiRequest<{ sessions: WorkspaceSessionItem[] }>(
+      `/workspace-sessions?slug=${encodeURIComponent(ws.slug)}`,
+    )
+    if (res.ok && res.value) setWsSessions(res.value.sessions)
+  }
+
+  const openHistoricalSession = async (nsId: string): Promise<void> => {
+    const res = await apiRequest<SessionPagePayload>(`/session-page?hostId=${encodeURIComponent(nsId)}`)
+    if (res.ok && res.value) setPreviewSession(res.value)
+    else setNotice({ area: 'global', text: res.message ?? '无法读取历史会话本' })
+  }
+
+  const loadVault = async (): Promise<void> => {
+    const res = await apiRequest<{ memories: PanelMemory[]; maxPinnedItems: number; activePinnedCount: number }>('/vault')
+    if (res.ok && res.value) {
+      setVaultMemories(res.value.memories)
+      setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount })
+    }
+  }
+
+  const loadHorizon = async (): Promise<void> => {
+    const res = await apiRequest<{
+      standing: string
+      season: string
+      version: number
+      seasonMaxChars: number
+      snapshots: readonly string[]
+    }>('/horizon')
+    if (res.ok && res.value) {
+      setHorizon(res.value)
+      setHStandingDraft(res.value.standing)
+    }
+  }
+
+  const loadUs = async (): Promise<void> => {
+    const res = await apiRequest<{ standing: string; season: string; seasonMaxChars: number }>('/us')
+    if (res.ok && res.value) {
+      setUsDoc(res.value)
+      setUsDraft(res.value.standing)
+    }
+  }
+
+  const loadStyle = async (): Promise<void> => {
+    const res = await apiRequest<StylePayload>('/style')
+    if (res.ok && res.value) {
+      setStyleState(res.value)
+      setStyleDraft({
+        userReferenceLabel: res.value.style.userReferenceLabel,
+        personaSupplement: res.value.style.personaSupplement ?? '',
+        writingFloorText: res.value.style.writingFloor.join('\n'),
+        contrastExamples: res.value.style.contrastExamples.map((x) => ({ ...x })),
+      })
+    }
+  }
+
+  useEffect(() => {
+    setNotice(null)
+    if (pane === 'workspaces') void loadWorkspaces()
+    else if (pane === 'vault') void loadVault()
+    else if (pane === 'horizon') void loadHorizon()
+    else if (pane === 'us') void loadUs()
+    else if (pane === 'garden') void loadStyle()
+  }, [pane])
+
+  const saveClimate = async (): Promise<void> => {
+    if (!selectedWs || busy) return
+    setBusy(true)
+    const res = await apiRequest('/workspace-climate', {
+      method: 'POST',
+      body: { slug: selectedWs, ...climateDraft },
+    })
+    setBusy(false)
+    setNotice({ area: 'climate', text: res.ok ? `已保存 ${selectedWs} 气候。` : (res.message ?? '保存失败') })
+    if (res.ok) await loadWorkspaces()
+  }
+
+  const togglePin = async (m: PanelMemory): Promise<void> => {
+    setBusy(true)
+    const res = await apiRequest<{ maxPinnedItems: number; activePinnedCount: number }>('/memory-pin', {
+      method: 'POST',
+      body: { id: m.id, pinned: !m.pinned },
+    })
+    setBusy(false)
+    if (res.ok && res.value) {
+      setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount })
+      setNotice({
+        area: 'vault',
+        text: !m.pinned
+          ? `已置顶（开场只带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
+          : '已取消置顶。',
+      })
+      await loadVault()
+    } else {
+      setNotice({ area: 'vault', text: res.message ?? '置顶失败' })
+    }
+  }
+
+  const toggleHood = async (id: string): Promise<void> => {
+    if (hoodById[id] !== undefined) {
+      const copy = { ...hoodById }
+      delete copy[id]
+      setHoodById(copy)
+      return
+    }
+    const res = await apiRequest<{ edges: readonly NeighborhoodEdge[] }>(
+      `/memory-neighborhood?id=${encodeURIComponent(id)}`,
+    )
+    if (res.ok && res.value) {
+      setHoodById((prev) => ({ ...prev, [id]: res.value!.edges }))
+    }
+  }
+
+  const saveHorizonStanding = async (): Promise<void> => {
+    setBusy(true)
+    const res = await apiRequest('/horizon', { method: 'POST', body: { standing: hStandingDraft } })
+    setBusy(false)
+    setNotice({ area: 'horizon', text: res.ok ? '已保存常驻底盘（已留存上一代备份）。' : (res.message ?? '保存失败') })
+    if (res.ok) await loadHorizon()
+  }
+
+  const loadSnapshot = async (name: string): Promise<void> => {
+    const res = await apiRequest<{ name: string; content: string; standing?: string; season?: string }>(
+      `/horizon-snapshot?name=${encodeURIComponent(name)}`,
+    )
+    if (res.ok && res.value) setSnapView(res.value)
+  }
+
+  const saveUsStanding = async (): Promise<void> => {
+    setBusy(true)
+    const res = await apiRequest('/us', { method: 'POST', body: { standing: usDraft } })
+    setBusy(false)
+    setNotice({ area: 'us', text: res.ok ? '已保存「我们」关系底盘。' : (res.message ?? '保存失败') })
+    if (res.ok) await loadUs()
+  }
+
+  const saveGardenStyle = async (backupAndResetCorrupted = false): Promise<void> => {
+    setBusy(true)
+    const lines = styleDraft.writingFloorText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+    const res = await apiRequest('/style', {
+      method: 'POST',
+      body: {
+        backupAndResetCorrupted,
+        style: {
+          version: styleState?.style.version ?? 4,
+          userReferenceLabel: styleDraft.userReferenceLabel.trim() || '她',
+          ...(styleDraft.personaSupplement.trim().length > 0
+            ? { personaSupplement: styleDraft.personaSupplement.trim() }
+            : {}),
+          writingFloor: lines,
+          contrastExamples: styleDraft.contrastExamples,
+        },
+      },
+    })
+    setBusy(false)
+    if (res.ok) {
+      setNotice({
+        area: 'style',
+        text: backupAndResetCorrupted ? '已备份损坏原稿并写入新配置。' : '已写入 .narrative/style.json。',
+      })
+      await loadStyle()
+    } else {
+      setNotice({ area: 'style', text: res.message ?? '保存配置失败' })
+    }
+  }
+
+  const deleteSuperseded = async (m: PanelMemory): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    const res = await apiRequest('/memory-delete', {
+      method: 'POST',
+      body: { id: m.id, reason: '人工在记忆花园全库彻底删除已作废条目' },
+    })
+    setBusy(false)
+    setConfirmDeleteMem(null)
+    if (res.ok) {
+      setNotice({ area: 'vault', text: `已彻底移出已作废条目《${m.title}》。` })
+      await loadVault()
+    } else {
+      setNotice({ area: 'vault', text: res.message ?? '删除失败' })
+    }
+  }
+
+  const supersededCount = vaultMemories.filter((m) => m.status === 'superseded').length
+
+  const filteredVault = vaultMemories.filter((m) => {
+    if (!showSuperseded && m.status === 'superseded') return false
+    if (kindFilter !== 'all' && m.kind !== kindFilter) return false
+    const q = query.trim().toLowerCase()
+    if (!q) return true
+    return `${m.title} ${m.body} ${m.quote ?? ''} ${m.workspace} ${m.id}`.toLowerCase().includes(q)
+  })
+
+  const renderVaultActions = (m: PanelMemory): VNode =>
+    h(
+      'div',
+      { className: 'nm-row' },
+      h(
+        'button',
+        { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
+        hoodById[m.id] ? '收起关联' : '关联',
+      ),
+      m.status === 'active'
+        ? h(
+            'button',
+            { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
+            m.pinned ? '✦ 已置顶' : '置顶',
+          )
+        : null,
+      m.status === 'superseded'
+        ? confirmDeleteMem === m.id
+          ? h(
+              'span',
+              { className: 'nm-row' },
+              h(
+                'button',
+                { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) },
+                '确认删除？',
+              ),
+              h(
+                'button',
+                { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) },
+                '算了',
+              ),
+            )
+          : h(
+              'button',
+              { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) },
+              '彻底删除',
+            )
+        : null,
+    )
+
+  const navItem = (id: PaneId, num: string, label: string): VNode =>
+    h(
+      'button',
+      {
+        type: 'button',
+        className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
+        onClick: () => setPane(id),
+      },
+      h('span', { className: 'nm-navnum' }, num),
+      label,
+    )
+
+  return h(
+    'div',
+    { className: 'nm-page' },
+    h(
+      'div',
+      { className: 'nm-shell' },
+      h(
+        'header',
+        { className: 'nm-masthead' },
+        h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())),
+        h('h1', { className: 'nm-mast-title' }, '记忆花园'),
+        h(BotanicalFlourish, { wide: true }),
+      ),
+      h(
+        'nav',
+        { className: 'nm-nav' },
+        navItem('workspaces', '01', '工作区'),
+        navItem('vault', '02', '全库'),
+        navItem('horizon', '03', '视界'),
+        navItem('us', '04', '我们'),
+        navItem('garden', '05', '笔法'),
+      ),
+      notice && (notice.area === 'global' || notice.area === 'vault')
+        ? h('div', { className: 'nm-notice' }, notice.text)
+        : null,
+
+      // ── 01 Workspaces + Historical Sessions ────────────────────────────────
+      pane === 'workspaces'
+        ? h(
+            'div',
+            null,
+            h(
+              'section',
+              { className: 'nm-frame' },
+              h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')),
+              workspaces.length === 0
+                ? h('div', { className: 'nm-muted' }, '尚无已记录的工作区。开启一场对话后将自动浮现。')
+                : h(
+                    'div',
+                    null,
+                    ...workspaces.map((ws, i) =>
+                      h(
+                        'button',
+                        {
+                          key: ws.slug,
+                          type: 'button',
+                          className: `nm-catalog-row ${selectedWs === ws.slug ? 'nm-on' : ''}`,
+                          onClick: () => void openWorkspace(ws),
+                        },
+                        h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')),
+                        h('strong', null, ws.slug),
+                        h('span', { className: 'nm-leader' }),
+                        h(
+                          'span',
+                          { className: 'nm-row-meta' },
+                          `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}`,
+                        ),
+                      ),
+                    ),
+                  ),
+            ),
+            selectedWs
+              ? h(
+                  'div',
+                  null,
+                  h(
+                    'section',
+                    { className: 'nm-frame' },
+                    h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, '人写唯一入口 · 建议 ≤250 字')),
+                    h('div', { className: 'nm-muted' }, '这里的坑'),
+                    h('textarea', {
+                      className: 'nm-textarea',
+                      rows: 2,
+                      value: climateDraft.pitfalls,
+                      onInput: (e: Event) => setClimateDraft({ ...climateDraft, pitfalls: (e.target as HTMLTextAreaElement).value }),
+                    }),
+                    h('div', { className: 'nm-muted', style: { marginTop: '8px' } }, '她的节奏'),
+                    h('textarea', {
+                      className: 'nm-textarea',
+                      rows: 2,
+                      value: climateDraft.rhythm,
+                      onInput: (e: Event) => setClimateDraft({ ...climateDraft, rhythm: (e.target as HTMLTextAreaElement).value }),
+                    }),
+                    h('div', { className: 'nm-muted', style: { marginTop: '8px' } }, '我的语气'),
+                    h('textarea', {
+                      className: 'nm-textarea',
+                      rows: 2,
+                      value: climateDraft.tone,
+                      onInput: (e: Event) => setClimateDraft({ ...climateDraft, tone: (e.target as HTMLTextAreaElement).value }),
+                      onKeyDown: (e: KeyboardEvent) => { if (isSubmitKey(e)) void saveClimate() },
+                    }),
+                    h(
+                      'div',
+                      { className: 'nm-row', style: { marginTop: '10px' } },
+                      h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'),
+                      notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
+                    ),
+                  ),
+                  h(
+                    'section',
+                    { className: 'nm-frame' },
+                    h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 历史会话名录`), h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 场`)),
+                    wsSessions.length === 0
+                      ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
+                      : h(
+                          'div',
+                          null,
+                          ...wsSessions.map((s, idx) =>
+                            h(
+                              'button',
+                              {
+                                key: s.id,
+                                type: 'button',
+                                className: `nm-catalog-row ${previewSession?.id === s.id ? 'nm-on' : ''}`,
+                                onClick: () => void openHistoricalSession(s.id),
+                              },
+                              h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')),
+                              h('span', null, s.title),
+                              h('span', { className: 'nm-leader' }),
+                              h('span', { className: 'nm-row-meta' }, `${s.shortId} · ${String(s.turnCount)} 轮 · ${trackLabel(s.track)}`),
+                            ),
+                          ),
+                        ),
+                    previewSession
+                      ? h(
+                          'div',
+                          { className: 'nm-note-card', style: { marginTop: '12px' } },
+                          h(
+                            'div',
+                            { className: 'nm-row' },
+                            h('strong', null, `会话本预览 · ${previewSession.title}`),
+                            h('span', { className: 'nm-spacer' }),
+                            h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setPreviewSession(null) }, '合上'),
+                          ),
+                          h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, previewSession.page.now || '（此刻在场为空）'),
+                          previewSession.notes.length > 0
+                            ? h('div', { className: 'nm-reply-box' }, `页边批注 ${String(previewSession.notes.length)} 条：${previewSession.notes[0]?.text ?? ''}`)
+                            : null,
+                        )
+                      : null,
+                  ),
+                )
+              : null,
+          )
+        : null,
+
+      // ── 02 Babel Collector's Vault ─────────────────────────────────────────
+      pane === 'vault'
+        ? h(
+            'section',
+            { className: 'nm-frame' },
+            h(
+              'div',
+              { className: 'nm-sec-head' },
+              h('span', { className: 'nm-sec-title' }, '全库记忆'),
+              h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`),
+            ),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginBottom: '10px' } },
+              h('input', {
+                type: 'search',
+                className: 'nm-input',
+                style: { flex: '1 1 220px' },
+                placeholder: '按标题、正文、原话或工作区筛选…',
+                value: query,
+                onInput: (e: Event) => setQuery((e.target as HTMLInputElement).value),
+              }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                  onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
+                },
+                viewMode === 'tickets' ? '切名录视图' : '切卡片墙',
+              ),
+            ),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginBottom: '12px' } },
+              ...(['all', 'decision', 'verbatim', 'note', 'habit', 'motif'] as const).map((k) =>
+                h(
+                  'button',
+                  {
+                    key: k,
+                    type: 'button',
+                    className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,
+                    onClick: () => setKindFilter(k),
+                  },
+                  k === 'all' ? '全部' : kindLabel(k),
+                ),
+              ),
+              supersededCount > 0
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: `nm-btn nm-btn-sm ${showSuperseded ? '' : 'nm-btn-ghost'}`,
+                      style: { marginLeft: 'auto' },
+                      onClick: () => {
+                        setShowSuperseded(!showSuperseded)
+                        setConfirmDeleteMem(null)
+                      },
+                    },
+                    showSuperseded ? `隐藏已作废 (${String(supersededCount)})` : `显示已作废 (${String(supersededCount)})`,
+                  )
+                : null,
+            ),
+            filteredVault.length === 0
+              ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
+              : viewMode === 'tickets'
+                ? h(
+                    'div',
+                    { className: 'nm-ticket-grid' },
+                    ...filteredVault.map((m) =>
+                      h(CollectorTicket, {
+                        key: m.id,
+                        memory: m,
+                        neighborhood: hoodById[m.id] ?? null,
+                        onJumpEdge: (edge: NeighborhoodEdge) => {
+                          if (edge.relation === 'origin_session') {
+                            setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` })
+                          } else {
+                            setQuery(edge.label)
+                          }
+                        },
+                        actions: renderVaultActions(m),
+                      }),
+                    ),
+                  )
+                : h(
+                    'div',
+                    { className: 'nm-cat-list' },
+                    ...filteredVault.map((m) => {
+                      const open = Boolean(expandedIds[m.id])
+                      return h(
+                        'div',
+                        { key: m.id, className: `nm-cat-item ${m.status === 'superseded' ? 'nm-cat-void' : ''}` },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'nm-cat-row',
+                            'aria-expanded': open,
+                            onClick: () =>
+                              setExpandedIds((prev) => ({
+                                ...prev,
+                                [m.id]: !prev[m.id],
+                              })),
+                          },
+                          h('span', { className: 'nm-cat-chevron' }, open ? '▾' : '▸'),
+                          h(SpecimenCrest, { kind: m.kind }),
+                          h('span', { className: 'nm-cat-title' }, `${m.pinned ? '✦ ' : ''}${m.title}`),
+                          h('span', { className: 'nm-stamp' }, kindLabel(m.kind)),
+                          h(
+                            'span',
+                            { className: 'nm-cat-meta' },
+                            `${trackLabel(m.track)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${shortTicketCode(m.id)}`,
+                          ),
+                        ),
+                        open
+                          ? h(
+                              'div',
+                              { className: 'nm-cat-body' },
+                              h(CollectorTicket, {
+                                memory: m,
+                                neighborhood: hoodById[m.id] ?? null,
+                                onJumpEdge: (edge: NeighborhoodEdge) => {
+                                  if (edge.relation === 'origin_session') {
+                                    setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` })
+                                  } else {
+                                    setQuery(edge.label)
+                                  }
+                                },
+                                actions: renderVaultActions(m),
+                              }),
+                            )
+                          : null,
+                      )
+                    }),
+                  ),
+          )
+        : null,
+
+      // ── 03 Horizon ─────────────────────────────────────────────────────────
+      pane === 'horizon'
+        ? h(
+            'section',
+            { className: 'nm-frame' },
+            h(
+              'div',
+              { className: 'nm-sec-head' },
+              h('span', { className: 'nm-sec-title' }, '此刻视界 · Horizon'),
+              h('span', { className: 'nm-sec-sub' }, `第 ${String(horizon?.version ?? 0)} 版 · 模型上限 ${String(horizon?.seasonMaxChars ?? 300)} 字`),
+            ),
+            h('div', { className: 'nm-muted' }, '常驻底盘（只有你能写，模型永不覆写）'),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 4,
+              placeholder: '写下长期不变的约定与底色，空着也完全可以…',
+              value: hStandingDraft,
+              onInput: (e: Event) => setHStandingDraft((e.target as HTMLTextAreaElement).value),
+              onKeyDown: (e: KeyboardEvent) => { if (isSubmitKey(e)) void saveHorizonStanding() },
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } },
+              h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveHorizonStanding() }, '保存常驻底盘'),
+              notice?.area === 'horizon' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
+            ),
+            h('div', { className: 'nm-muted' }, '本季主线（工作轨整理时由模型更新，此处只读）'),
+            h('blockquote', { className: 'nm-quote' }, horizon?.season || '（尚为空白）'),
+            horizon && horizon.snapshots.length > 0
+              ? h(
+                  'div',
+                  { style: { marginTop: '12px' } },
+                  h(
+                    'div',
+                    { className: 'nm-row' },
+                    h('span', { className: 'nm-sec-sub' }, '看上一次（近 6 代整代备份）：'),
+                    ...horizon.snapshots.map((name) =>
+                      h(
+                        'button',
+                        { key: name, type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void loadSnapshot(name) },
+                        name.replace(/^horizon-|\.md$/g, ''),
+                      ),
+                    ),
+                    snapView ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setSnapView(null) }, '合上') : null,
+                  ),
+                  snapView
+                    ? h(
+                        'div',
+                        { className: 'nm-note-card', style: { marginTop: '8px' } },
+                        h('div', { className: 'nm-sec-sub' }, `对比快照（仅正文）· ${snapView.name}`),
+                        ...(() => {
+                          const prevText =
+                            snapView.standing !== undefined || snapView.season !== undefined
+                              ? [snapView.standing ?? '', snapView.season ?? ''].filter((s) => s.trim().length > 0).join('\n\n')
+                              : snapView.content
+                          const currText = [horizon.standing, horizon.season].filter((s) => s.trim().length > 0).join('\n\n')
+                          const rows = computeParagraphDiff(prevText, currText)
+                          return rows.length === 0
+                            ? [h('div', { key: 'same', className: 'nm-muted' }, '（与当前正文无段落差异）')]
+                            : rows.map((r, i) =>
+                                h('div', { key: `d-${String(i)}`, className: r.kind === 'del' ? 'nm-diff-del' : 'nm-diff-add' }, `${r.kind === 'del' ? '−' : '+'} ${r.text}`),
+                              )
+                        })(),
+                      )
+                    : null,
+                )
+              : null,
+          )
+        : null,
+
+      // ── 04 Us ──────────────────────────────────────────────────────────────
+      pane === 'us'
+        ? h(
+            'section',
+            { className: 'nm-frame' },
+            h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '我们 · Us.md'), h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况')),
+            h('div', { className: 'nm-muted' }, '关系底盘（只有你能写，模型没有通向这里的写路径）'),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 4,
+              value: usDraft,
+              onInput: (e: Event) => setUsDraft((e.target as HTMLTextAreaElement).value),
+              onKeyDown: (e: KeyboardEvent) => { if (isSubmitKey(e)) void saveUsStanding() },
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } },
+              h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveUsStanding() }, '保存「我们」底盘'),
+              notice?.area === 'us' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
+            ),
+            h('div', { className: 'nm-muted' }, `近况（陪伴轨整理时由模型写入，硬上限 ${String(usDoc?.seasonMaxChars ?? 120)} 字，界面不绕过长度门）`),
+            h('blockquote', { className: 'nm-quote' }, usDoc?.season || '（尚未在陪伴轨写下近况）'),
+          )
+        : null,
+
+      // ── 05 Pen & Memory Style Settings ─────────────────────────────────────
+      pane === 'garden'
+        ? h(
+            'section',
+            { className: 'nm-frame' },
+            h(
+              'div',
+              { className: 'nm-sec-head' },
+              h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'),
+              h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法'),
+            ),
+            styleState?.source === 'corrupted'
+              ? h(
+                  'div',
+                  { className: 'nm-alert-warn' },
+                  h('strong', null, '检测到 .narrative/style.json 语法损坏，已锁定常规保存以保护你的原稿'),
+                  h('p', { style: { margin: '4px 0 8px' } }, `错误详情：${styleState.error ?? 'JSON 格式有误'}。请先在编辑器中修复，或点击下方按钮将损坏文件留存备份后再以当前表单重置。`),
+                  h(
+                    'button',
+                    { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void saveGardenStyle(true) },
+                    '备份损坏原稿并重置写入',
+                  ),
+                )
+              : null,
+            h('div', { className: 'nm-muted' }, '一、对主对话预设的轻量补充（可选，默认留空；聊天口吻始终以当前 DSH 预设为主，仅在需要跨预设补充统一默契时填写）：'),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 2,
+              style: { marginTop: '4px', marginBottom: '14px' },
+              placeholder: '留空则完全不干涉 DSH 预设的对话风格…',
+              value: styleDraft.personaSupplement,
+              onInput: (e: Event) => setStyleDraft({ ...styleDraft, personaSupplement: (e.target as HTMLTextAreaElement).value }),
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginBottom: '12px' } },
+              h('span', { className: 'nm-muted' }, '二、写记忆的笔法（一支笔 · 仅管整理写记忆，不规定聊天口吻）｜称谓：'),
+              h('input', {
+                className: 'nm-input',
+                style: { width: '110px' },
+                value: styleDraft.userReferenceLabel,
+                onInput: (e: Event) => setStyleDraft({ ...styleDraft, userReferenceLabel: (e.target as HTMLInputElement).value }),
+              }),
+            ),
+            h('div', { className: 'nm-muted' }, '写记忆底线（每行一条，仅用于后台整理与写手记）：'),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 5,
+              value: styleDraft.writingFloorText,
+              onInput: (e: Event) => setStyleDraft({ ...styleDraft, writingFloorText: (e.target as HTMLTextAreaElement).value }),
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '14px', justifyContent: 'space-between' } },
+              h('span', { className: 'nm-muted' }, '写法参考（可自定义增删；「好写法」与「避开」可只填一边，不想写直接留空）：'),
+              h(
+                'div',
+                { className: 'nm-row' },
+                styleDraft.contrastExamples.length < 8
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        onClick: () =>
+                          setStyleDraft({
+                            ...styleDraft,
+                            contrastExamples: [
+                              ...styleDraft.contrastExamples,
+                              {
+                                aspect: `自定义参考 ${String(styleDraft.contrastExamples.length + 1)}`,
+                                prefer: '',
+                                avoid: '',
+                                why: '',
+                              },
+                            ],
+                          }),
+                      },
+                      '+ 新增写法参考',
+                    )
+                  : null,
+                styleState?.defaults
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        onClick: () =>
+                          setStyleDraft({
+                            ...styleDraft,
+                            contrastExamples: styleState.defaults!.contrastExamples.map((e) => ({ ...e })),
+                          }),
+                      },
+                      '恢复默认例',
+                    )
+                  : null,
+              ),
+            ),
+            h(
+              'div',
+              { className: 'nm-spec-grid' },
+              ...styleDraft.contrastExamples.map((ex, idx) =>
+                h(
+                  'div',
+                  { key: `ex-${String(idx)}`, className: 'nm-spec-card' },
+                  h(
+                    'div',
+                    { className: 'nm-row', style: { marginBottom: '6px' } },
+                    h('span', { className: 'nm-stamp' }, String(idx + 1).padStart(2, '0')),
+                    h('input', {
+                      className: 'nm-input',
+                      style: { flex: '1', padding: '3px 7px', fontSize: '12px' },
+                      placeholder: '这条参考的标题（如：留白与停顿）…',
+                      value: ex.aspect,
+                      onInput: (e: Event) => {
+                        const next = styleDraft.contrastExamples.map((item, i) =>
+                          i === idx ? { ...item, aspect: (e.target as HTMLInputElement).value } : item,
+                        )
+                        setStyleDraft({ ...styleDraft, contrastExamples: next })
+                      },
+                    }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        onClick: () =>
+                          setStyleDraft({
+                            ...styleDraft,
+                            contrastExamples: styleDraft.contrastExamples.filter((_, i) => i !== idx),
+                          }),
+                      },
+                      '删掉',
+                    ),
+                  ),
+                  h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '好写法（可选，与“避开”至少填一项）'),
+                  h('textarea', {
+                    className: 'nm-textarea',
+                    rows: 2,
+                    placeholder: '写一句你喜欢的记事样子…',
+                    value: ex.prefer,
+                    onInput: (e: Event) => {
+                      const next = styleDraft.contrastExamples.map((item, i) =>
+                        i === idx ? { ...item, prefer: (e.target as HTMLTextAreaElement).value } : item,
+                      )
+                      setStyleDraft({ ...styleDraft, contrastExamples: next })
+                    },
+                  }),
+                  h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '避开（可选，可留空）'),
+                  h('textarea', {
+                    className: 'nm-textarea',
+                    rows: 2,
+                    placeholder: '不想写可以直接留空…',
+                    value: ex.avoid,
+                    onInput: (e: Event) => {
+                      const next = styleDraft.contrastExamples.map((item, i) =>
+                        i === idx ? { ...item, avoid: (e.target as HTMLTextAreaElement).value } : item,
+                      )
+                      setStyleDraft({ ...styleDraft, contrastExamples: next })
+                    },
+                  }),
+                ),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '14px' } },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'nm-btn',
+                  disabled: busy || styleState?.source === 'corrupted',
+                  onClick: () => void saveGardenStyle(false),
+                },
+                '保存笔法配置',
+              ),
+              notice?.area === 'style'
+                ? h('span', { className: 'nm-inline-msg' }, notice.text)
+                : h('span', { className: 'nm-muted' }, '写入 .narrative/style.json'),
+            ),
+          )
+        : null,
+
+      h('div', { className: 'nm-footer-mark' }, '— • —'),
+    ),
+  )
+}
