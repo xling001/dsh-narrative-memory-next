@@ -377,10 +377,18 @@ export class MemoryStore {
     }
     const all = await this.listMemories()
     for (const other of all) {
-      if (other.supersedes.includes(memoryId)) {
+      const dropSupersedes = other.supersedes.includes(memoryId)
+      const dropSupersededBy = other.supersededBy === memoryId
+      const dropDigested = other.digestedIds.includes(memoryId)
+      const dropDigestedInto = other.digestedInto === memoryId
+      if (dropSupersedes || dropSupersededBy || dropDigested || dropDigestedInto) {
+        const { supersededBy: prevBy, digestedInto: prevInto, ...rest } = other
         const cleaned: MemoryRecord = {
-          ...other,
-          supersedes: other.supersedes.filter((id) => id !== memoryId),
+          ...rest,
+          supersedes: dropSupersedes ? other.supersedes.filter((id) => id !== memoryId) : other.supersedes,
+          digestedIds: dropDigested ? other.digestedIds.filter((id) => id !== memoryId) : other.digestedIds,
+          ...(!dropSupersededBy && prevBy !== undefined ? { supersededBy: prevBy } : {}),
+          ...(!dropDigestedInto && prevInto !== undefined ? { digestedInto: prevInto } : {}),
           updatedAt: now.toISOString(),
         }
         await writeFileAtomic(other.filePath, serializeMemoryDoc(cleaned))
@@ -440,6 +448,9 @@ export class MemoryStore {
   }): Promise<MemoryRecord | null> {
     const mem = await this.getMemory(input.memoryId)
     if (mem === null) return null
+    if (mem.originSessionId.length > 0 && mem.originSessionId === input.fromSessionId) {
+      throw new Error('同一场会话沉淀的条目不可在本场追加「后来再看」')
+    }
     const now = input.now ?? new Date()
     const raw = await readTextIfExists(mem.filePath)
     if (raw === null) return null

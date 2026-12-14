@@ -86,6 +86,7 @@ export function extractJsonObject<T>(rawText: string): T {
 function buildDigestPrompt(input: {
   folio: SessionFolio
   newTurns: readonly RawTurn[]
+  totalRecordedTurns: number
   style: NarrativeStyle
   activeDecisions: readonly MemoryRecord[]
   recentMemories: readonly MemoryRecord[]
@@ -116,9 +117,9 @@ function buildDigestPrompt(input: {
     isWork
       ? [
           '工作轨硬规则：',
-          `1. 只有已拍板的决定进 decision（推翻旧决定时在 supersedes 填旧条目 ID，并在正文写清「原以为……后来……」）；瞬时报错、阶段进度、像素参数与文件名不进全局。`,
-          `2. Horizon 本季主线 ≤ ${String(LENGTH_LIMITS.horizonMax)} 字（超限作废），写一个「我正在……」加两三句来路与未完；短会话（<6 轮）或无主线变化优先 decision="no_change"（若上一版空白且已出现主线则写首版）。`,
-          `3. Portrait ≤ ${String(LENGTH_LIMITS.portraitMax)} 字（超限作废），只写对面用户（${label}）跨工作区的稳定协作姿态，禁用「我记得/那天我」回忆腔，不把助手动作记成用户习惯；无变化设 changed=false。`,
+          `1. 只有换到下一场新会话依然成立的方案取舍、长期约定或架构拍板才进 decision（推翻旧决定时在 supersedes 填旧条目 ID，并在正文写清「原以为……后来……」）；仅针对当轮或本场交付动作的一次性临时指令（如“这次只出报告不动代码”“先改某个文件”）、瞬时报错、阶段进度、像素参数与文件名绝不进全局。`,
+          `2. Horizon 本季主线 ≤ ${String(LENGTH_LIMITS.horizonMax)} 字（超限作废），写一个「我正在……」加两三句来路与未完；短会话（有效记录 <6 轮）或无主线变化优先 decision="no_change"（若上一版空白且已出现跨场主线则写首版）。`,
+          `3. Portrait ≤ ${String(LENGTH_LIMITS.portraitMax)} 字（超限作废），只提炼对面用户（${label}）跨工作区反复印证的稳定协作姿态；禁止直接摘抄单次具体任务的原话或一次性事件（如某次装软件、某次交报告），禁用「我记得/那天我」回忆腔，不把助手动作记成用户习惯；单场孤证或无变化一律设 changed=false。`,
         ].join('\n')
       : [
           '陪伴轨硬规则：',
@@ -137,8 +138,12 @@ function buildDigestPrompt(input: {
     },"revisit":{"memoryId":"...","text":"..."}|null}`,
   ].join('\n')
 
+  const shortHint =
+    input.totalRecordedTurns < 6
+      ? '｜短会话（有效记录不足 6 轮，无重大跨场主线转向时 Horizon 与 Portrait 优先保持不变）'
+      : ''
   const userParts: string[] = [
-    `【本场会话】${folio.meta.id}｜工作区：${folio.meta.workspace}｜轨道：${folio.meta.track}｜标题：${folio.meta.title}（累计 ${String(folio.meta.turnCount)} 轮）`,
+    `【本场会话】${folio.meta.id}｜工作区：${folio.meta.workspace}｜轨道：${folio.meta.track}｜标题：${folio.meta.title}（已记录 ${String(input.totalRecordedTurns)} 轮，本批新增 ${String(input.newTurns.length)} 轮${shortHint}）`,
   ]
 
   // Highest-priority interweaving annotations!
@@ -300,6 +305,15 @@ export class DigestRunner {
     const styleRes = await readNarrativeStyle(this.paths)
     const isWork = folio.meta.track === 'work'
     const visibleTracks = visibleTracksForPreset(folio.meta.track === 'companion' ? 'companion' : 'general')
+    if (isWork) {
+      await Promise.all([
+        this.livingDocs.syncExternalHumanEdit('horizon', now),
+        this.livingDocs.syncExternalHumanEdit('portrait', now),
+      ])
+    } else {
+      await this.livingDocs.syncExternalHumanEdit('us', now)
+    }
+
     const [existingMemories, horizon, portrait, us, humanDiffEntry] = await Promise.all([
       this.memoryStore.listMemories({ tracks: visibleTracks, status: 'active' }),
       isWork ? this.livingDocs.readHorizon() : Promise.resolve(null),
@@ -315,6 +329,7 @@ export class DigestRunner {
     const prompt = buildDigestPrompt({
       folio,
       newTurns,
+      totalRecordedTurns: usableTurns.length,
       style: styleRes.style,
       activeDecisions,
       recentMemories: existingMemories,
@@ -418,7 +433,7 @@ export class DigestRunner {
       })
     }
 
-    // Validate revisit candidate
+    // Validate revisit candidate (must belong to a PREVIOUS session, never self-revisit same session)
     let acceptedRevisit: { memoryId: string; text: string } | null = null
     if (
       payload.revisit !== undefined &&
@@ -427,15 +442,20 @@ export class DigestRunner {
       typeof payload.revisit.text === 'string' &&
       knownExistingIds.has(payload.revisit.memoryId)
     ) {
-      const rLint = lintCandidate({
-        target: 'revisit',
-        body: payload.revisit.text,
-        ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
-      })
-      if (rLint.passed) {
-        acceptedRevisit = { memoryId: payload.revisit.memoryId, text: payload.revisit.text.trim() }
+      const targetOld = existingMemories.find((m) => m.id === payload.revisit!.memoryId)
+      if (targetOld !== undefined && targetOld.originSessionId === folio.meta.id) {
+        warnings.push('跳过「后来再看」：同一场会话产出的条目不在本场回看自己')
       } else {
-        warnings.push(`跳过「后来再看」：${rLint.errors.join('；')}`)
+        const rLint = lintCandidate({
+          target: 'revisit',
+          body: payload.revisit.text,
+          ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
+        })
+        if (rLint.passed) {
+          acceptedRevisit = { memoryId: payload.revisit.memoryId, text: payload.revisit.text.trim() }
+        } else {
+          warnings.push(`跳过「后来再看」：${rLint.errors.join('；')}`)
+        }
       }
     }
 

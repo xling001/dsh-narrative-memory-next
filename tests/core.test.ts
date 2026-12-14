@@ -597,4 +597,94 @@ describe('Portable Core Engine (src/core/)', () => {
     const reloadedNew = await engine.memoryStore.getMemory(newMem.id)
     expect(reloadedNew?.supersedes).toEqual([])
   })
+
+  it('detects external Obsidian edits on Horizon.md before digest, blocks same-session revisit, and prunes all dangling edges', async () => {
+    const s1 = await engine.folioStore.createSession({
+      title: '首场沉淀',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.livingDocs.writeHorizon({
+      actor: 'model',
+      season: '我正在梳理旧版流程。',
+      reason: '初始本季',
+    })
+
+    // User opens Horizon.md directly in Obsidian and edits the prose outside DSH panel!
+    const rawHorizon = await readFile(engine.paths.horizonFile(), 'utf8')
+    const obsidianEdited = rawHorizon.replace('我正在梳理旧版流程。', '我正在准备 3.0.0 正式封板，砍掉多余分支。')
+    await writeFile(engine.paths.horizonFile(), obsidianEdited, 'utf8')
+
+    await engine.folioStore.appendTurn(s1.meta.id, {
+      turn: 1,
+      userText: '我们今天正式封板 3.0.0。',
+      assistantText: '好的，马上收尾。',
+    })
+
+    let promptSeen = ''
+    await engine.digestSession({
+      sessionId: s1.meta.id,
+      llm: {
+        async completeText(req) {
+          promptSeen = req.user
+          return { text: JSON.stringify({ memories: [], horizon: { decision: 'no_change', reason: '尊重手改' } }) }
+        },
+      },
+    })
+    expect(promptSeen).toContain('【人类刚刚手改了 Horizon】')
+    expect(promptSeen).toContain('正式封板')
+    expect(promptSeen).toContain('短会话')
+    const snapshots = await engine.livingDocs.listHistorySnapshots('horizon')
+    expect(snapshots.length).toBeGreaterThanOrEqual(1)
+    expect(snapshots.every((n) => !n.startsWith('.'))).toBe(true)
+
+    // Same-session self-revisit is rejected; cross-session revisit succeeds
+    const memA = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '本场新记',
+      body: '记录一件事。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'dshproject',
+    })
+    await expect(
+      engine.memoryStore.appendRevisit({
+        memoryId: memA.id,
+        fromSessionId: s1.meta.id,
+        text: '不该在同一场回看自己。',
+      }),
+    ).rejects.toThrow('同一场会话沉淀的条目不可在本场追加')
+
+    // Full pointer pruning when a replacement memory is itself superseded and deleted
+    const memB = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '曾取代 A 的条目',
+      body: '原以为 A，后来 B。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'dshproject',
+      supersedes: [memA.id],
+    })
+    expect((await engine.memoryStore.getMemory(memA.id))?.supersededBy).toBe(memB.id)
+    await engine.memoryStore.markSuperseded({ memoryId: memB.id, reason: 'B 也作废并删掉' })
+    await engine.deleteSupersededMemory(memB.id, '清理 B')
+    expect((await engine.memoryStore.getMemory(memA.id))?.supersededBy).toBeUndefined()
+
+    // `callerTrack: 'companion'` works even when `callerPreset` is `'engineering'` (companionWorkspaces)
+    const compSess = await engine.folioStore.createSession({
+      title: '陪伴房间里的 CC-Flash 会话',
+      workspace: 'companionroom',
+      preset: 'engineering',
+      track: 'companion',
+    })
+    const listRes = await engine.recall({
+      sessionId: compSess.meta.id,
+      query: 'session:list',
+      callerPreset: 'engineering',
+      callerTrack: 'companion',
+    })
+    expect(listRes.text).toContain(compSess.meta.id)
+  })
 })

@@ -117,14 +117,28 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const notesAfter = await engine.folioStore.readNotes(folio.meta.id)
     expect(notesAfter[0]?.replies).toEqual(['已复核，浅色下改用深鸢尾紫 #6E5D96。'])
 
-    // memory_verdict: verbal supersede & revisit with strict track isolation
+    // memory_verdict: verbal supersede & revisit with strict track isolation + cross-session guard
+    const sameSessionMem = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '本场刚记下的手记',
+      body: '本场刚记下的一句话。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+    })
+    const sameSessionRev = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 2, preset: 'companion' },
+      { memory_id: sameSessionMem.id, action: 'revisit', text: '后来再看，本场不能自己回望自己。' },
+    )
+    expect(sameSessionRev.ok).toBe(false)
+
     const compMem = await engine.memoryStore.createMemory({
       kind: 'note',
       track: 'companion',
       title: '陪伴手记',
       body: '一条陪伴轨手记。',
       provenance: 'derived',
-      originSessionId: folio.meta.id,
+      originSessionId: 'ns-20261210-old123',
     })
     const blocked = await tools.memory_verdict(
       { sessionId: folio.meta.id, turn: 2, preset: 'engineering' },
@@ -325,5 +339,41 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(sealRes.status).toBe(200)
     expect(sectionTextFn!({ scope: { sessionId: 'session-abc' } })).toBe('')
     expect(sectionTextFn!({ scope: { sessionId: 'session-def' } })).toContain('【记忆使用说明（服从当前预设）】')
+  })
+
+  it('does not misfire auto-consolidation on turn 1 when resuming an old DSH thread with high turn index (e.g. turn 73)', async () => {
+    const listeners: ((hostSession: unknown, event: unknown) => void)[] = []
+    let llmCalls = 0
+    const ctx: CordisLike = {
+      get: (k) =>
+        k === 'llm'
+          ? {
+              complete: async () => {
+                llmCalls += 1
+                return { text: '{}' }
+              },
+            }
+          : undefined,
+      on: (ev, fn) => {
+        if (ev === 'session/event') listeners.push(fn as (h: unknown, e: unknown) => void)
+      },
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+
+    const rt = apply(ctx, { vaultPath: tmpDir, turnRhythmInterval: 12, idleConsolidationMs: 0 })
+    await rt.ready
+    const emit = listeners[0]!
+    const hostSess = { id: 'session-resumed-73', title: '老会话续聊' }
+    emit(hostSess, { type: 'user/message', data: { text: '接着上次继续看一个细节' } })
+    emit(hostSess, { type: 'assistant/message', data: { text: '好的，我们接着看。' } })
+    emit(hostSess, { type: 'turn/end', data: { turn: 73 } })
+
+    await new Promise((r) => setTimeout(r, 80))
+    const nsId = await rt.ensureMappedSession(hostSess)
+    const turns = await rt.engine.folioStore.listTurns(nsId)
+    expect(turns).toHaveLength(1)
+    expect(turns[0]?.turn).toBe(73)
+    expect(llmCalls).toBe(0)
   })
 })

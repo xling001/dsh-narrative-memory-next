@@ -10,7 +10,7 @@ import { extractSealedSnippets, FolioStore, getOpenNotes } from './folio-store.j
 import { readTextIfExists, writeFileAtomic } from './fs-atomic.js'
 import { LivingDocStore } from './living-doc.js'
 import { MemoryStore } from './memory-store.js'
-import { createVaultPaths, resolveVaultRoot, type VaultPaths } from './paths.js'
+import { createVaultPaths, resolveVaultRoot, trackForPreset, type VaultPaths } from './paths.js'
 import {
   buildMemoryNeighborhood,
   createStandingSnapshotManager,
@@ -24,6 +24,7 @@ import type {
   DigestResult,
   LlmClient,
   MemoryNeighborhood,
+  MemoryTrack,
   NarrativeStyle,
   ScenePreset,
   SessionNoteEntry,
@@ -202,10 +203,12 @@ export class NarrativeEngine {
     sessionId: string
     query: string
     callerPreset: ScenePreset
+    callerTrack?: MemoryTrack
     includeCold?: boolean
     sealedSnippets?: readonly string[]
   }): Promise<{ text: string; includedCount: number; omittedCount: number }> {
     const q = input.query.trim()
+    const resolvedTrack: MemoryTrack = input.callerTrack ?? trackForPreset(input.callerPreset)
 
     // Mode 1: Current session's facts + open interweaving notes
     if (q === 'session:facts') {
@@ -233,7 +236,7 @@ export class NarrativeEngine {
       const sessions = await this.folioStore.listSessions()
       const visible = sessions.filter((m) => {
         if (m.status === 'sealed') return false
-        if (input.callerPreset !== 'companion' && m.track === 'companion') return false
+        if (resolvedTrack !== 'companion' && m.track === 'companion') return false
         if (filterText.length > 0) {
           const hay = `${m.workspace} ${m.title} ${m.id}`.toLowerCase()
           if (!hay.includes(filterText)) return false
@@ -271,7 +274,7 @@ export class NarrativeEngine {
         return { text: `未找到可借阅的历史会话 "${targetId}"。`, includedCount: 0, omittedCount: 0 }
       }
       // Track isolation: work sessions never borrow companion sessions' first-hand folios
-      if (input.callerPreset !== 'companion' && targetFolio.meta.track === 'companion') {
+      if (resolvedTrack !== 'companion' && targetFolio.meta.track === 'companion') {
         return { text: `未找到可借阅的历史会话 "${targetId}"。`, includedCount: 0, omittedCount: 0 }
       }
       return {
@@ -297,6 +300,7 @@ export class NarrativeEngine {
       query: q,
       allMemories,
       callerPreset: input.callerPreset,
+      callerTrack: resolvedTrack,
       ...(input.includeCold === undefined ? {} : { includeCold: input.includeCold }),
       workRecallIncludeCompanion: this.workRecallIncludeCompanion,
       sessionNotesBySession: notesBySession,

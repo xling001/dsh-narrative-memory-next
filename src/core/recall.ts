@@ -420,6 +420,7 @@ export function rankMemoriesBm25(input: {
   query: string
   allMemories: readonly MemoryRecord[]
   callerPreset: ScenePreset
+  callerTrack?: MemoryTrack
   includeCold?: boolean
   workRecallIncludeCompanion?: boolean
   limit?: number
@@ -428,7 +429,7 @@ export function rankMemoriesBm25(input: {
   const queryTokens = tokenizeForBm25(input.query)
   if (queryTokens.length === 0) return []
 
-  const callerTrack = trackForPreset(input.callerPreset)
+  const callerTrack = input.callerTrack ?? trackForPreset(input.callerPreset)
   const visibleTracks = new Set<MemoryTrack>(
     callerTrack === 'companion' || input.workRecallIncludeCompanion === true
       ? ['work', 'companion']

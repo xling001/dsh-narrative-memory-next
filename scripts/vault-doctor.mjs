@@ -134,7 +134,9 @@ for (const meta of sessions) {
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l.length > 0).length
-    if (meta.turnCount !== lines) {
+    // Resumed DSH threads or retention-pruned sessions legitimately have meta.turnCount > lines;
+    // only flag when backstage raw-turns exceed recorded meta.turnCount.
+    if (lines > meta.turnCount) {
       findings.turnCountDrift.push({
         id: meta.id,
         title: meta.title,

@@ -339,6 +339,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
 
       // ── 4. Horizon, Us, and Garden Style Settings (with corruption guard) ──
       if (route === '/horizon' && method === 'GET') {
+        await engine.livingDocs.syncExternalHumanEdit('horizon')
         const [doc, snapshots] = await Promise.all([
           engine.livingDocs.readHorizon(),
           engine.livingDocs.listHistorySnapshots('horizon'),
@@ -374,6 +375,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       }
 
       if (route === '/us' && method === 'GET') {
+        await engine.livingDocs.syncExternalHumanEdit('us')
         const doc = await engine.livingDocs.readUs()
         return ok(res, {
           standing: doc?.standing ?? '',

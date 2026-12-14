@@ -373,6 +373,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
                   turn,
                   turnId: `turn-${String(turn)}`,
                   preset: folio?.meta.preset ?? 'general',
+                  ...(folio?.meta.track === undefined ? {} : { track: folio.meta.track }),
                   ...(acc && acc.userParts.length > 0 ? { liveUserText: acc.userParts.join('\n') } : {}),
                   ...(acc && acc.actions.length > 0 ? { liveActions: acc.actions } : {}),
                 }
@@ -514,7 +515,12 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       if (type === 'tool/call' || type === 'tool/end') {
         const data = readField(event, 'data')
         const tName = readStr(data, 'name') ?? readStr(data, 'toolName')
-        if (tName !== undefined && !tName.startsWith('narrative_') && tName !== 'memory_recall') {
+        if (
+          tName !== undefined &&
+          !tName.startsWith('narrative_') &&
+          tName !== 'memory_recall' &&
+          tName !== 'memory_verdict'
+        ) {
           const acc = ensureAcc()
           if (!acc.actions.includes(tName)) acc.actions.push(tName)
         }
@@ -548,7 +554,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
             synthetic,
           })
           if (!synthetic) {
-            const unpromoted = nextTurn - folio.meta.promotedThroughTurn
+            const recordedTurns = await engine.folioStore.listTurns(nsId)
+            const unpromoted = recordedTurns.filter(
+              (t) => !t.sealed && !t.synthetic && t.turn > folio.meta.promotedThroughTurn,
+            ).length
             if (unpromoted >= turnInterval) {
               await runDigestAndRefresh(nsId)
             } else {

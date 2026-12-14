@@ -100,7 +100,7 @@ export class LivingDocStore {
     try {
       const names = await readdir(this.paths.historyDir())
       const filtered = names.filter((n) => {
-        if (!n.endsWith('.md')) return false
+        if (!n.endsWith('.md') || n.startsWith('.')) return false
         if (target === undefined) return true
         return n.startsWith(`${target}-`)
       })
@@ -202,6 +202,84 @@ export class LivingDocStore {
     return null
   }
 
+  private baselineFile(target: 'us' | 'horizon' | 'portrait'): string {
+    return join(this.paths.historyDir(), `.baseline-${target}.md`)
+  }
+
+  private async recordBaseline(target: 'us' | 'horizon' | 'portrait', raw: string): Promise<void> {
+    await writeFileAtomic(this.baselineFile(target), raw)
+  }
+
+  private extractComparableProse(target: 'us' | 'horizon' | 'portrait', raw: string): string {
+    if (target === 'horizon') {
+      const { standing, season } = this.parseHorizonRaw(raw)
+      return [standing.trim(), season.trim()].filter((s) => s.length > 0).join('\n\n')
+    }
+    const { body } = parseFrontmatterDoc(raw)
+    if (target === 'us') {
+      const st = readAnchorSection(body, ANCHORS.usStanding)
+      const se = readAnchorSection(body, ANCHORS.usSeason)
+      if (st !== null || se !== null) {
+        return [(st ?? '').trim(), (se ?? '').trim()].filter((s) => s.length > 0).join('\n\n')
+      }
+    }
+    return body.trim()
+  }
+
+  /**
+   * Detect and record direct Obsidian / external editor modifications on `Horizon.md`,
+   * `Us.md`, or `Portrait.md` so the next consolidation sees the human diff and
+   * preserves a generational backup before the edit.
+   */
+  async syncExternalHumanEdit(
+    target: 'us' | 'horizon' | 'portrait',
+    now: Date = new Date(),
+  ): Promise<JournalEntry | null> {
+    const filePath =
+      target === 'horizon'
+        ? this.paths.horizonFile()
+        : target === 'us'
+          ? this.paths.usFile()
+          : this.paths.portraitFile()
+    const currentRaw = await readTextIfExists(filePath)
+    if (currentRaw === null) return null
+
+    const baselineRaw = await readTextIfExists(this.baselineFile(target))
+    if (baselineRaw === null) {
+      await this.recordBaseline(target, currentRaw)
+      return null
+    }
+
+    const prevProse = this.extractComparableProse(target, baselineRaw)
+    const nextProse = this.extractComparableProse(target, currentRaw)
+    if (prevProse === nextProse) return null
+
+    const historyFile = await this.backupBeforeOverwrite(target, baselineRaw, now)
+    const parsed = parseFrontmatterDoc(currentRaw)
+    const nextVersion = readFmNumber(parsed.frontmatter, 'version', 1) + 1
+    const stampedRaw = serializeFrontmatterDoc(
+      {
+        ...parsed.frontmatter,
+        last_edited_by: 'human',
+        updatedAt: now.toISOString(),
+        ...(target === 'horizon' ? { consecutiveNoChangeCount: 0 } : {}),
+        version: nextVersion,
+      },
+      parsed.body,
+    )
+    await writeFileAtomic(filePath, stampedRaw)
+    await this.recordBaseline(target, stampedRaw)
+
+    return this.appendJournal({
+      target,
+      actor: 'human',
+      reason: '在外部编辑器（Obsidian）直接手改',
+      diffSummary: summarizeParagraphDiff(prevProse, nextProse),
+      ...(historyFile === undefined ? {} : { historyFile }),
+      now,
+    })
+  }
+
   // ── Transaction Snapshots for Digest Rollback ──────────────────────────────
 
   async takeSnapshot(): Promise<LivingDocsSnapshot> {
@@ -237,6 +315,9 @@ export class LivingDocStore {
     await restoreFile(this.paths.horizonFile(), snap.horizonRaw)
     await restoreFile(this.paths.portraitFile(), snap.portraitRaw)
     await restoreFile(this.paths.journalFile(), snap.journalRaw)
+    await restoreFile(this.baselineFile('us'), snap.usRaw)
+    await restoreFile(this.baselineFile('horizon'), snap.horizonRaw)
+    await restoreFile(this.baselineFile('portrait'), snap.portraitRaw)
 
     const currentHistory = await this.listHistorySnapshots()
     for (const name of currentHistory) {
@@ -265,6 +346,7 @@ export class LivingDocStore {
       body,
     )
     await writeFileAtomic(this.paths.usFile(), raw)
+    await this.recordBaseline('us', raw)
     return true
   }
 
@@ -314,13 +396,12 @@ export class LivingDocStore {
 
     const historyFile = await this.backupBeforeOverwrite('us', prevRaw, now)
     const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
-    await writeFileAtomic(
-      this.paths.usFile(),
-      serializeFrontmatterDoc(
-        { ...prevFm, last_edited_by: 'human', updatedAt: now.toISOString(), version },
-        nextBody,
-      ),
+    const nextUsStandingRaw = serializeFrontmatterDoc(
+      { ...prevFm, last_edited_by: 'human', updatedAt: now.toISOString(), version },
+      nextBody,
     )
+    await writeFileAtomic(this.paths.usFile(), nextUsStandingRaw)
+    await this.recordBaseline('us', nextUsStandingRaw)
     await this.appendJournal({
       target: 'us',
       actor: 'human',
@@ -364,13 +445,12 @@ export class LivingDocStore {
 
     const historyFile = await this.backupBeforeOverwrite('us', prevRaw, now)
     const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
-    await writeFileAtomic(
-      this.paths.usFile(),
-      serializeFrontmatterDoc(
-        { ...prevFm, last_edited_by: 'model', updatedAt: now.toISOString(), version },
-        nextBody,
-      ),
+    const nextUsSeasonRaw = serializeFrontmatterDoc(
+      { ...prevFm, last_edited_by: 'model', updatedAt: now.toISOString(), version },
+      nextBody,
     )
+    await writeFileAtomic(this.paths.usFile(), nextUsSeasonRaw)
+    await this.recordBaseline('us', nextUsSeasonRaw)
     await this.appendJournal({
       target: 'us',
       actor: 'model',
@@ -465,19 +545,18 @@ export class LivingDocStore {
 
     const historyFile = await this.backupBeforeOverwrite('horizon', prevRaw, now)
     const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
-    await writeFileAtomic(
-      this.paths.horizonFile(),
-      serializeFrontmatterDoc(
-        {
-          ...prevFm,
-          last_edited_by: input.actor,
-          updatedAt: now.toISOString(),
-          consecutiveNoChangeCount: 0,
-          version,
-        },
-        nextBody,
-      ),
+    const nextHorizonRaw = serializeFrontmatterDoc(
+      {
+        ...prevFm,
+        last_edited_by: input.actor,
+        updatedAt: now.toISOString(),
+        consecutiveNoChangeCount: 0,
+        version,
+      },
+      nextBody,
     )
+    await writeFileAtomic(this.paths.horizonFile(), nextHorizonRaw)
+    await this.recordBaseline('horizon', nextHorizonRaw)
 
     const diffParts: string[] = []
     if (input.standing !== undefined) {
@@ -512,17 +591,16 @@ export class LivingDocStore {
     const doc = await this.readHorizon()
     if (doc === null) return null
     const nextCount = doc.consecutiveNoChangeCount + 1
-    await writeFileAtomic(
-      this.paths.horizonFile(),
-      serializeFrontmatterDoc(
-        {
-          ...parsed.frontmatter,
-          consecutiveNoChangeCount: nextCount,
-          updatedAt: now.toISOString(),
-        },
-        parsed.body,
-      ),
+    const noChangeRaw = serializeFrontmatterDoc(
+      {
+        ...parsed.frontmatter,
+        consecutiveNoChangeCount: nextCount,
+        updatedAt: now.toISOString(),
+      },
+      parsed.body,
     )
+    await writeFileAtomic(this.paths.horizonFile(), noChangeRaw)
+    await this.recordBaseline('horizon', noChangeRaw)
     return { ...doc, consecutiveNoChangeCount: nextCount, updatedAt: now.toISOString() }
   }
 
@@ -563,13 +641,12 @@ export class LivingDocStore {
     const historyFile = await this.backupBeforeOverwrite('portrait', prevRaw, now)
     const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
 
-    await writeFileAtomic(
-      this.paths.portraitFile(),
-      serializeFrontmatterDoc(
-        { ...prevFm, last_edited_by: input.actor, updatedAt: now.toISOString(), version },
-        nextBody,
-      ),
+    const nextPortraitRaw = serializeFrontmatterDoc(
+      { ...prevFm, last_edited_by: input.actor, updatedAt: now.toISOString(), version },
+      nextBody,
     )
+    await writeFileAtomic(this.paths.portraitFile(), nextPortraitRaw)
+    await this.recordBaseline('portrait', nextPortraitRaw)
     await this.appendJournal({
       target: 'portrait',
       actor: input.actor,

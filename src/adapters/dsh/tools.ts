@@ -1,5 +1,5 @@
 /**
- * Four compact DSH-compliant model tools (`src/adapters/dsh/tools.ts`):
+ * Five compact DSH-compliant model tools (capped at 5; `src/adapters/dsh/tools.ts`):
  *  - Combined description budget strictly <= 320 tokens.
  *  - Every tool defines DSH-required `output: { schema, render }`.
  *  - Carries interweaving open-note reminders at tool tails (never mutating systemPrompt)
@@ -10,8 +10,9 @@ import {
   estimateTokens,
   getOpenNotes,
   lintCandidate,
-  visibleTracksForPreset,
+  trackForPreset,
   type LlmClient,
+  type MemoryTrack,
   type NarrativeEngine,
   type ScenePreset,
   type SessionPageSections,
@@ -129,7 +130,7 @@ export const DSH_TOOL_SPECS: readonly ToolSpec[] = [
   },
   {
     name: 'memory_verdict',
-    description: '仅在用户明确要求纠偏时调用：将记忆标为作废（不动原文，必填reason）或追加「后来再看」（revisit）。',
+    description: '仅在用户明确纠偏时调用：标记忆作废（不动原文，必填reason；有新决定替代时后续整理会立新条）或追加跨场「后来再看」。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -178,6 +179,7 @@ export interface ToolExecContext {
   readonly turn: number
   readonly turnId?: string
   readonly preset: ScenePreset
+  readonly track?: MemoryTrack
   readonly liveUserText?: string
   readonly liveActions?: readonly string[]
 }
@@ -287,6 +289,7 @@ export function createDshToolHandlers(deps: {
           sessionId: ctx.sessionId,
           query: q,
           callerPreset: ctx.preset,
+          ...(ctx.track === undefined ? {} : { callerTrack: ctx.track }),
           ...(args.include_cold === undefined ? {} : { includeCold: args.include_cold }),
         })
         blocks.push(res.text)
@@ -312,7 +315,10 @@ export function createDshToolHandlers(deps: {
       if (memoryId.length === 0) return { ok: false, message: '缺少 memory_id。' }
       const target = await deps.engine.memoryStore.getMemory(memoryId)
       if (target === null) return { ok: false, message: `未找到记忆条目：${memoryId}` }
-      const allowedTracks = new Set(visibleTracksForPreset(ctx.preset))
+      const callerTrack: MemoryTrack = ctx.track ?? trackForPreset(ctx.preset)
+      const allowedTracks = new Set<MemoryTrack>(
+        callerTrack === 'companion' ? ['work', 'companion'] : ['work'],
+      )
       if (!allowedTracks.has(target.track)) {
         return { ok: false, message: `当前轨道无权修改该记忆条目：${memoryId}` }
       }
@@ -351,11 +357,18 @@ export function createDshToolHandlers(deps: {
         if (!check.passed) {
           return { ok: false, message: `未写入「后来再看」：${check.errors.join('；')}` }
         }
-        await deps.engine.memoryStore.appendRevisit({
-          memoryId,
-          fromSessionId: ctx.sessionId,
-          text,
-        })
+        try {
+          await deps.engine.memoryStore.appendRevisit({
+            memoryId,
+            fromSessionId: ctx.sessionId,
+            text,
+          })
+        } catch (err) {
+          return {
+            ok: false,
+            message: `未写入「后来再看」：${err instanceof Error ? err.message : String(err)}`,
+          }
+        }
         await deps.engine.livingDocs.appendJournal({
           target: 'memory',
           targetId: memoryId,
