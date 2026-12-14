@@ -175,7 +175,17 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     })
     expect(styleReset.status).toBe(200)
 
-    // 4. Irreversible seal requires exact 6-char shortId
+    // 4. Horizon snapshot returns parsed standing & season prose (no YAML noise)
+    await engine.livingDocs.writeHorizon({ actor: 'human', standing: '第一版底盘', reason: 'v1' })
+    await engine.livingDocs.writeHorizon({ actor: 'human', standing: '第二版底盘', reason: 'v2' })
+    const hList = await invokeRoute(handler, 'GET', '/horizon')
+    const hListVal = hList.json()['value'] as { snapshots: string[] }
+    const snapName = hListVal.snapshots[0]!
+    const hSnap = await invokeRoute(handler, 'GET', `/horizon-snapshot?name=${encodeURIComponent(snapName)}`)
+    expect(hSnap.status).toBe(200)
+    expect((hSnap.json()['value'] as { standing: string }).standing).toBe('第一版底盘')
+
+    // 5. Irreversible seal requires exact 6-char shortId
     const badSeal = await invokeRoute(handler, 'POST', '/seal', { hostId: 'host-1', confirmShortId: 'wrong' })
     expect(badSeal.status).toBe(400)
 
@@ -188,15 +198,20 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect((await engine.folioStore.readFolio(folio.meta.id))?.meta.status).toBe('sealed')
   })
 
-  it('registers cleanly on Cordis via ctx.inject without losing webServer `this`', async () => {
+  it('registers cleanly on Cordis via ctx.inject, reads AssembleContext.scope, and sealing A never wipes B', async () => {
     let registeredPrefix = ''
     let registeredTools = 0
     let registeredSection = false
+    let capturedHttpHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null
     const webServer = {
       tag: 'ok',
-      register(this: { tag: string }, spec: { path: string }) {
+      register(
+        this: { tag: string },
+        spec: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> },
+      ) {
         if (this.tag !== 'ok') throw new Error('lost this')
         registeredPrefix = spec.path
+        capturedHttpHandler = spec.handler
       },
     }
     const services: Record<string, unknown> = {
@@ -220,16 +235,29 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     }
 
     const rt = apply(ctx, { vaultPath: tmpDir })
-    const nsId = await rt.ensureMappedSession({ id: 'session-abc', title: 'Cordis 启动测试' })
-    expect(nsId).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
+    const nsA = await rt.ensureMappedSession({ id: 'session-abc', title: 'Cordis 启动测试 A' })
+    const nsB = await rt.ensureMappedSession({ id: 'session-def', title: 'Cordis 启动测试 B' })
+    expect(nsA).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
+    expect(nsB).toMatch(/^ns-\d{8}-[a-z0-9]+$/)
     expect(registeredPrefix).toBe(NARRATIVE_API_PREFIX)
     expect(registeredTools).toBe(4)
     expect(registeredSection).toBe(true)
 
-    // Simulate DSH restart: fresh plugin instance hydrates host-map & pre-warms recent sessions
+    // P0-1: Simulate DSH restart & real host AssembleContext = { scope: { sessionId }, signal }
     let sectionTextFn: ((context?: unknown) => string) | null = null
+    let httpHandler2: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null
+    const webServer2 = {
+      tag: 'ok',
+      register(
+        this: { tag: string },
+        spec: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> },
+      ) {
+        if (this.tag !== 'ok') throw new Error('lost this')
+        httpHandler2 = spec.handler
+      },
+    }
     const services2: Record<string, unknown> = {
-      webServer,
+      webServer: webServer2,
       systemPrompt: {
         section(spec: { text: (context?: unknown) => string }) {
           sectionTextFn = spec.text
@@ -246,7 +274,22 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const rt2 = apply(ctx2, { vaultPath: tmpDir })
     await rt2.ready
     expect(sectionTextFn).not.toBeNull()
-    const firstTurnText = sectionTextFn!({ sessionId: 'session-abc' })
-    expect(firstTurnText).toContain('【记忆使用说明（服从当前预设）】')
+    const firstTurnViaScope = sectionTextFn!({
+      scope: { sessionId: 'session-abc' },
+      signal: new AbortController().signal,
+    })
+    expect(firstTurnViaScope).toContain('【记忆使用说明（服从当前预设）】')
+
+    // P0-2: Sealing session A only evicts A's standing text; session B stays intact!
+    const folioA = (await rt2.engine.folioStore.readFolio(nsA))!
+    expect(httpHandler2 ?? capturedHttpHandler).not.toBeNull()
+    const sealRes = await invokeRoute(httpHandler2!, 'POST', '/seal', {
+      hostId: 'session-abc',
+      confirmShortId: folioA.meta.shortId,
+      reason: '只封存 A',
+    })
+    expect(sealRes.status).toBe(200)
+    expect(sectionTextFn!({ scope: { sessionId: 'session-abc' } })).toBe('')
+    expect(sectionTextFn!({ scope: { sessionId: 'session-def' } })).toContain('【记忆使用说明（服从当前预设）】')
   })
 })

@@ -8,7 +8,8 @@
  *  - Stage A (in-memory verify & lint) -> Stage B (snapshot + atomic commit + full rollback).
  */
 
-import { readTextIfExists } from './fs-atomic.js'
+import { unlink } from 'node:fs/promises'
+import { readTextIfExists, writeFileAtomic } from './fs-atomic.js'
 import type { FolioStore } from './folio-store.js'
 import type { LivingDocStore } from './living-doc.js'
 import type { MemoryStore } from './memory-store.js'
@@ -420,6 +421,7 @@ export class DigestRunner {
 
     // ── STAGE B: Snapshot -> Atomic Apply -> Rollback on Any Error ───────────
     const livingSnap = await this.livingDocs.takeSnapshot()
+    const folioRawBefore = await readTextIfExists(folio.filePath)
     const touchedMemoryFiles = new Map<string, string>()
     const allReferencedOldIds = new Set<string>([
       ...acceptedMemories.flatMap((m) => [...m.supersedes, ...m.digestedIds]),
@@ -434,6 +436,7 @@ export class DigestRunner {
     }
 
     const createdMemoryIds: string[] = []
+    const createdMemoryPaths: string[] = []
     const supersededMemoryIds: string[] = []
     const revisitedMemoryIds: string[] = []
     let horizonOutcome: DigestResult['horizonOutcome'] = isWork ? 'skipped' : undefined
@@ -444,6 +447,7 @@ export class DigestRunner {
         ? `${llmResp.provider}/${llmResp.model}`
         : llmResp.model
 
+    let maxTurn = folio.meta.promotedThroughTurn
     try {
       for (const mem of acceptedMemories) {
         const created = await this.memoryStore.createMemory({
@@ -455,6 +459,7 @@ export class DigestRunner {
           now,
         })
         createdMemoryIds.push(created.id)
+        createdMemoryPaths.push(created.filePath)
         supersededMemoryIds.push(...mem.supersedes)
       }
 
@@ -518,7 +523,7 @@ export class DigestRunner {
         }
       }
 
-      const maxTurn = Math.max(
+      maxTurn = Math.max(
         folio.meta.promotedThroughTurn,
         folio.meta.turnCount,
         ...newTurns.map((t) => t.turn),
@@ -530,38 +535,52 @@ export class DigestRunner {
         consecutiveFailures: 0,
         updatedAt: now.toISOString(),
       })
+    } catch (error) {
+      // Full Stage B rollback: delete newly created orphan files, restore touched memories, living docs, and session folio
+      for (const filePath of createdMemoryPaths) {
+        try {
+          await unlink(filePath)
+        } catch {
+          // ENOENT ok
+        }
+      }
+      await this.livingDocs.restoreSnapshot(livingSnap)
+      for (const [filePath, raw] of touchedMemoryFiles.entries()) {
+        await this.memoryStore.restoreRawFile(filePath, raw)
+      }
+      if (folioRawBefore !== null) {
+        await writeFileAtomic(folio.filePath, folioRawBefore)
+      }
+      throw error
+    }
 
-      // Opportunistic daily retention sweep (never touches active/unpromoted sessions)
-      const retentionDays = input.turnsRetentionDays ?? folio.meta.turnsRetentionDays
-      if (retentionDays > 0 && now.getTime() - this.lastRetentionSweepMs > 86_400_000) {
-        this.lastRetentionSweepMs = now.getTime()
+    // Opportunistic daily retention sweep (best-effort after main commit, never rolls back committed digest)
+    const retentionDays = input.turnsRetentionDays ?? folio.meta.turnsRetentionDays
+    if (retentionDays > 0 && now.getTime() - this.lastRetentionSweepMs > 86_400_000) {
+      this.lastRetentionSweepMs = now.getTime()
+      try {
         const cited = await this.memoryStore.collectCitedOriginalTurns()
         await this.folioStore.pruneExpiredTurns({
           retentionDays,
           citedTurnsBySession: cited,
           now,
         })
+      } catch (err) {
+        warnings.push(`过期原始轮次清理失败（不影响本场整理）：${err instanceof Error ? err.message : String(err)}`)
       }
+    }
 
-      return {
-        sessionId: folio.meta.id,
-        skipped: false,
-        createdMemoryIds,
-        supersededMemoryIds: [...new Set(supersededMemoryIds)],
-        revisitedMemoryIds,
-        ...(horizonOutcome === undefined ? {} : { horizonOutcome }),
-        portraitUpdated,
-        usUpdated,
-        promotedThroughTurn: maxTurn,
-        warnings,
-      }
-    } catch (error) {
-      // Full Stage B rollback
-      await this.livingDocs.restoreSnapshot(livingSnap)
-      for (const [filePath, raw] of touchedMemoryFiles.entries()) {
-        await this.memoryStore.restoreRawFile(filePath, raw)
-      }
-      throw error
+    return {
+      sessionId: folio.meta.id,
+      skipped: false,
+      createdMemoryIds,
+      supersededMemoryIds: [...new Set(supersededMemoryIds)],
+      revisitedMemoryIds,
+      ...(horizonOutcome === undefined ? {} : { horizonOutcome }),
+      portraitUpdated,
+      usUpdated,
+      promotedThroughTurn: maxTurn,
+      warnings,
     }
   }
 }

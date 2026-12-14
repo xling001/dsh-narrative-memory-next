@@ -394,4 +394,129 @@ describe('Portable Core Engine (src/core/)', () => {
 
     await expect(restarted.getStandingSnapshot(s2.meta.id)).rejects.toThrow(SealedLeakError)
   })
+
+  it('P0-3 Stage B rollback deletes newly created memories, restores superseded old memory & folio cursor on error', async () => {
+    const s = await engine.folioStore.createSession({ title: '回滚测试场', workspace: 'ws', preset: 'general' })
+    await engine.folioStore.appendTurn(s.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '我们改用单页会话本，旧的多文件方案作废。',
+      assistantText: '好，统一成单页会话本。',
+    })
+    const oldDec = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '旧多文件方案',
+      body: '原本打算每场建子文件夹拆成五个文件。',
+      provenance: 'derived',
+      workspace: 'ws',
+      originSessionId: s.meta.id,
+    })
+
+    // Inject a failure right after memory creation (when updateMeta tries to advance promotedThroughTurn)
+    const origUpdateMeta = engine.folioStore.updateMeta.bind(engine.folioStore)
+    engine.folioStore.updateMeta = async () => {
+      throw new Error('simulated disk failure during Stage B')
+    }
+
+    const fakeLlm: LlmClient = {
+      async completeText() {
+        return {
+          text: JSON.stringify({
+            memories: [
+              {
+                kind: 'decision',
+                title: '改用单页会话本',
+                body: '原本打算拆多文件，后来统一为单页会话本。',
+                provenance: 'original',
+                quote: '我们改用单页会话本',
+                originTurnIds: ['turn-1'],
+                supersedes: [oldDec.id],
+                supersedesReason: '用户当场拍板改用单页方案',
+              },
+            ],
+            horizon: { decision: 'no_change', reason: '无变动' },
+          }),
+        }
+      },
+    }
+
+    await expect(engine.digestSession({ sessionId: s.meta.id, llm: fakeLlm })).rejects.toThrow('simulated disk failure')
+    engine.folioStore.updateMeta = origUpdateMeta
+
+    // Disk must be 100% restored: zero orphan new memory, old decision still active & clean, cursor still 0
+    const allMems = await engine.memoryStore.listMemories()
+    expect(allMems).toHaveLength(1)
+    expect(allMems[0]?.id).toBe(oldDec.id)
+    expect(allMems[0]?.status).toBe('active')
+    expect(allMems[0]?.supersededBy).toBeUndefined()
+    const folioAfter = await engine.folioStore.readFolio(s.meta.id)
+    expect(folioAfter?.meta.promotedThroughTurn).toBe(0)
+  })
+
+  it('P1-1 LivingDocs & SessionFolio preserve custom user Obsidian frontmatter keys on rewrite', async () => {
+    await engine.livingDocs.writeHorizon({ actor: 'human', standing: '初始底盘', reason: 'init' })
+    const rawH = await readFile(engine.paths.horizonFile(), 'utf8')
+    await writeFile(
+      engine.paths.horizonFile(),
+      rawH.replace(/^---\n/, '---\ntags:\n  - garden\nmood: calm\n'),
+      'utf8',
+    )
+    await engine.livingDocs.writeHorizon({ actor: 'model', season: '本季收尾中。', reason: 'model update' })
+    const afterH = await readFile(engine.paths.horizonFile(), 'utf8')
+    expect(afterH).toContain('mood: "calm"')
+    expect(afterH).toContain('garden')
+
+    await engine.livingDocs.writeWorkspaceClimate({
+      workspace: 'demo',
+      pitfalls: '坑一',
+      rhythm: '慢一点',
+      tone: '简洁',
+    })
+    const rawC = await readFile(engine.paths.workspaceClimateFile('demo'), 'utf8')
+    await writeFile(rawC ? engine.paths.workspaceClimateFile('demo') : '', rawC.replace(/^---\n/, '---\nowner: xling\n'), 'utf8')
+    await engine.livingDocs.writeWorkspaceClimate({
+      workspace: 'demo',
+      pitfalls: '坑二',
+      rhythm: '慢一点',
+      tone: '简洁',
+    })
+    const afterC = await readFile(engine.paths.workspaceClimateFile('demo'), 'utf8')
+    expect(afterC).toContain('owner: "xling"')
+  })
+
+  it('P1-2 Length gate enforces pageNow/pageFacts/pageOpen and memory body max while keeping previous version intact', async () => {
+    const s = await engine.folioStore.createSession({ title: '字数门测试', workspace: 'ws', preset: 'general' })
+    await engine.folioStore.updatePage(s.meta.id, { now: '第一版合法此刻在场。' }, { turn: 1 })
+    await expect(
+      engine.folioStore.updatePage(s.meta.id, { now: '超'.repeat(LENGTH_LIMITS.pageNowMax + 5) }, { turn: 2 }),
+    ).rejects.toThrow('LENGTH_OVER_LIMIT')
+    const folio = await engine.folioStore.readFolio(s.meta.id)
+    expect(folio?.page.now).toBe('第一版合法此刻在场。')
+
+    const tooLongMem = lintCandidate({
+      target: 'note',
+      track: 'work',
+      body: '长'.repeat(LENGTH_LIMITS.memoryMax + 10),
+    })
+    expect(tooLongMem.passed).toBe(false)
+    expect(tooLongMem.errors.some((e) => e.includes('LENGTH_OVER_LIMIT'))).toBe(true)
+  })
+
+  it('P1-3 toolRef verification rejects short or arbitrary substrings and accepts exact/prefix tool names', async () => {
+    const s = await engine.folioStore.createSession({ title: '工具核验测试', workspace: 'ws', preset: 'general' })
+    await engine.folioStore.appendTurn(s.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '帮我看一下配置文件。',
+      assistantText: '已查看。',
+      actions: ['read_file', 'write_file'],
+    })
+    const verifier = await engine.folioStore.buildOriginVerifier([s.meta.id])
+    expect(verifier.matchesToolRef(s.meta.id, 'e')).toBe(false)
+    expect(verifier.matchesToolRef(s.meta.id, 'file')).toBe(false)
+    expect(verifier.matchesToolRef(s.meta.id, 're')).toBe(false)
+    expect(verifier.matchesToolRef(s.meta.id, 'read_file')).toBe(true)
+    expect(verifier.matchesToolRef(s.meta.id, 'read')).toBe(true)
+  })
 })

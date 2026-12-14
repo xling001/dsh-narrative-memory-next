@@ -30,10 +30,11 @@ import type { VNode } from './react-env.js'
 import { BotanicalFlourish, CollectorTicket, SpecimenCrest } from './theme.js'
 
 type PaneId = 'workspaces' | 'vault' | 'horizon' | 'us' | 'garden'
+type NoticeState = { area: 'global' | 'climate' | 'vault' | 'horizon' | 'us' | 'style'; text: string } | null
 
 export function GardenArchivePage(): VNode {
   const [pane, setPane] = useState<PaneId>('workspaces')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<NoticeState>(null)
   const [busy, setBusy] = useState(false)
 
   // 01 Workspaces + Historical Sessions
@@ -61,7 +62,7 @@ export function GardenArchivePage(): VNode {
     snapshots: readonly string[]
   } | null>(null)
   const [hStandingDraft, setHStandingDraft] = useState('')
-  const [snapView, setSnapView] = useState<{ name: string; content: string } | null>(null)
+  const [snapView, setSnapView] = useState<{ name: string; content: string; standing?: string; season?: string } | null>(null)
 
   // 04 Us
   const [usDoc, setUsDoc] = useState<{ standing: string; season: string; seasonMaxChars: number } | null>(null)
@@ -94,7 +95,7 @@ export function GardenArchivePage(): VNode {
   const openHistoricalSession = async (nsId: string): Promise<void> => {
     const res = await apiRequest<SessionPagePayload>(`/session-page?hostId=${encodeURIComponent(nsId)}`)
     if (res.ok && res.value) setPreviewSession(res.value)
-    else setNotice(res.message ?? '无法读取历史会话本')
+    else setNotice({ area: 'global', text: res.message ?? '无法读取历史会话本' })
   }
 
   const loadVault = async (): Promise<void> => {
@@ -141,7 +142,7 @@ export function GardenArchivePage(): VNode {
   }
 
   useEffect(() => {
-    setNotice('')
+    setNotice(null)
     if (pane === 'workspaces') void loadWorkspaces()
     else if (pane === 'vault') void loadVault()
     else if (pane === 'horizon') void loadHorizon()
@@ -157,7 +158,7 @@ export function GardenArchivePage(): VNode {
       body: { slug: selectedWs, ...climateDraft },
     })
     setBusy(false)
-    setNotice(res.ok ? `工作区 ${selectedWs} 气候已落盘。` : (res.message ?? '保存失败'))
+    setNotice({ area: 'climate', text: res.ok ? `已保存 ${selectedWs} 气候。` : (res.message ?? '保存失败') })
     if (res.ok) await loadWorkspaces()
   }
 
@@ -170,14 +171,15 @@ export function GardenArchivePage(): VNode {
     setBusy(false)
     if (res.ok && res.value) {
       setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount })
-      setNotice(
-        !m.pinned
+      setNotice({
+        area: 'vault',
+        text: !m.pinned
           ? `已置顶（开场只带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
           : '已取消置顶。',
-      )
+      })
       await loadVault()
     } else {
-      setNotice(res.message ?? '置顶失败')
+      setNotice({ area: 'vault', text: res.message ?? '置顶失败' })
     }
   }
 
@@ -200,12 +202,12 @@ export function GardenArchivePage(): VNode {
     setBusy(true)
     const res = await apiRequest('/horizon', { method: 'POST', body: { standing: hStandingDraft } })
     setBusy(false)
-    setNotice(res.ok ? '视界常驻底盘已保存（已自动留存上一代备份）。' : (res.message ?? '保存失败'))
+    setNotice({ area: 'horizon', text: res.ok ? '已保存常驻底盘（已留存上一代备份）。' : (res.message ?? '保存失败') })
     if (res.ok) await loadHorizon()
   }
 
   const loadSnapshot = async (name: string): Promise<void> => {
-    const res = await apiRequest<{ name: string; content: string }>(
+    const res = await apiRequest<{ name: string; content: string; standing?: string; season?: string }>(
       `/horizon-snapshot?name=${encodeURIComponent(name)}`,
     )
     if (res.ok && res.value) setSnapView(res.value)
@@ -215,7 +217,7 @@ export function GardenArchivePage(): VNode {
     setBusy(true)
     const res = await apiRequest('/us', { method: 'POST', body: { standing: usDraft } })
     setBusy(false)
-    setNotice(res.ok ? '「我们」关系底盘已保存。' : (res.message ?? '保存失败'))
+    setNotice({ area: 'us', text: res.ok ? '已保存「我们」关系底盘。' : (res.message ?? '保存失败') })
     if (res.ok) await loadUs()
   }
 
@@ -242,10 +244,13 @@ export function GardenArchivePage(): VNode {
     })
     setBusy(false)
     if (res.ok) {
-      setNotice(backupAndResetCorrupted ? '已备份损坏原稿并写入新的笔法配置。' : '笔法配置已写入 .narrative/style.json。')
+      setNotice({
+        area: 'style',
+        text: backupAndResetCorrupted ? '已备份损坏原稿并写入新配置。' : '已写入 .narrative/style.json。',
+      })
       await loadStyle()
     } else {
-      setNotice(res.message ?? '保存配置失败')
+      setNotice({ area: 'style', text: res.message ?? '保存配置失败' })
     }
   }
 
@@ -290,7 +295,9 @@ export function GardenArchivePage(): VNode {
         navItem('us', '04', '我们'),
         navItem('garden', '05', '笔法'),
       ),
-      notice ? h('div', { className: 'nm-notice' }, notice) : null,
+      notice && (notice.area === 'global' || notice.area === 'vault')
+        ? h('div', { className: 'nm-notice' }, notice.text)
+        : null,
 
       // ── 01 Workspaces + Historical Sessions ────────────────────────────────
       pane === 'workspaces'
@@ -357,7 +364,12 @@ export function GardenArchivePage(): VNode {
                       onInput: (e: Event) => setClimateDraft({ ...climateDraft, tone: (e.target as HTMLTextAreaElement).value }),
                       onKeyDown: (e: KeyboardEvent) => { if (isSubmitKey(e)) void saveClimate() },
                     }),
-                    h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件')),
+                    h(
+                      'div',
+                      { className: 'nm-row', style: { marginTop: '10px' } },
+                      h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'),
+                      notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
+                    ),
                   ),
                   h(
                     'section',
@@ -468,7 +480,7 @@ export function GardenArchivePage(): VNode {
                         neighborhood: hoodById[m.id] ?? null,
                         onJumpEdge: (edge: NeighborhoodEdge) => {
                           if (edge.relation === 'origin_session') {
-                            setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`)
+                            setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` })
                           } else {
                             setQuery(edge.label)
                           }
@@ -531,7 +543,7 @@ export function GardenArchivePage(): VNode {
                                 neighborhood: hoodById[m.id] ?? null,
                                 onJumpEdge: (edge: NeighborhoodEdge) => {
                                   if (edge.relation === 'origin_session') {
-                                    setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`)
+                                    setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` })
                                   } else {
                                     setQuery(edge.label)
                                   }
@@ -585,6 +597,7 @@ export function GardenArchivePage(): VNode {
               'div',
               { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } },
               h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveHorizonStanding() }, '保存常驻底盘'),
+              notice?.area === 'horizon' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
             ),
             h('div', { className: 'nm-muted' }, '本季主线（工作轨整理时由模型更新，此处只读）'),
             h('blockquote', { className: 'nm-quote' }, horizon?.season || '（尚为空白）'),
@@ -609,10 +622,20 @@ export function GardenArchivePage(): VNode {
                     ? h(
                         'div',
                         { className: 'nm-note-card', style: { marginTop: '8px' } },
-                        h('div', { className: 'nm-sec-sub' }, `对比快照 · ${snapView.name}`),
-                        ...computeParagraphDiff(snapView.content, `${horizon.standing}\n\n${horizon.season}`).map((r, i) =>
-                          h('div', { key: `d-${String(i)}`, className: r.kind === 'del' ? 'nm-diff-del' : 'nm-diff-add' }, `${r.kind === 'del' ? '−' : '+'} ${r.text}`),
-                        ),
+                        h('div', { className: 'nm-sec-sub' }, `对比快照（仅正文）· ${snapView.name}`),
+                        ...(() => {
+                          const prevText =
+                            snapView.standing !== undefined || snapView.season !== undefined
+                              ? [snapView.standing ?? '', snapView.season ?? ''].filter((s) => s.trim().length > 0).join('\n\n')
+                              : snapView.content
+                          const currText = [horizon.standing, horizon.season].filter((s) => s.trim().length > 0).join('\n\n')
+                          const rows = computeParagraphDiff(prevText, currText)
+                          return rows.length === 0
+                            ? [h('div', { key: 'same', className: 'nm-muted' }, '（与当前正文无段落差异）')]
+                            : rows.map((r, i) =>
+                                h('div', { key: `d-${String(i)}`, className: r.kind === 'del' ? 'nm-diff-del' : 'nm-diff-add' }, `${r.kind === 'del' ? '−' : '+'} ${r.text}`),
+                              )
+                        })(),
                       )
                     : null,
                 )
@@ -634,7 +657,12 @@ export function GardenArchivePage(): VNode {
               onInput: (e: Event) => setUsDraft((e.target as HTMLTextAreaElement).value),
               onKeyDown: (e: KeyboardEvent) => { if (isSubmitKey(e)) void saveUsStanding() },
             }),
-            h('div', { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveUsStanding() }, '保存「我们」底盘')),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } },
+              h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveUsStanding() }, '保存「我们」底盘'),
+              notice?.area === 'us' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
+            ),
             h('div', { className: 'nm-muted' }, `近况（陪伴轨整理时由模型写入，硬上限 ${String(usDoc?.seasonMaxChars ?? 120)} 字，界面不绕过长度门）`),
             h('blockquote', { className: 'nm-quote' }, usDoc?.season || '（尚未在陪伴轨写下近况）'),
           )
@@ -740,7 +768,9 @@ export function GardenArchivePage(): VNode {
                 },
                 '保存笔法配置',
               ),
-              h('span', { className: 'nm-muted' }, '写入 .narrative/style.json'),
+              notice?.area === 'style'
+                ? h('span', { className: 'nm-inline-msg' }, notice.text)
+                : h('span', { className: 'nm-muted' }, '写入 .narrative/style.json'),
             ),
           )
         : null,

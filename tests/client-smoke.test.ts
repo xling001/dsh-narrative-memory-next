@@ -197,6 +197,16 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('决定账本并入 Markdown')
     expect(text).toContain('博尔赫斯意象定调')
     expect(text).toContain('封存本场敏感对话')
+    // Verify inline note editor expands directly below the clicked decision ticket
+    const { registrations: regsInline, resetHooks: resetInline } = await loadBuiltClient([
+      sampleSession,
+      'decision-20261213-aa11-合并账本',
+      '决定账本并入 Markdown',
+    ])
+    const tabInline = regsInline.find((r) => r.slot === 'sidebar.right.pane.tab')!
+    resetInline()
+    const inlineText = textOf({ type: tabInline.component, props: { scope: { sessionId: 'ns-20261213-8c35a4' } }, children: [] })
+    expect(inlineText).toContain('正在给《决定账本并入 Markdown》留批注')
   })
 
   it('renders left «Garden of Forking Paths» style settings page with corrupted-file read-only protection', async () => {
@@ -216,7 +226,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     // 13:expandedIds, 14:hoodById, 15:horizon, 16:hStandingDraft, 17:snapView, 18:usDoc,
     // 19:usDraft, 20:styleState, 21:styleDraft
     const seed = [
-      'garden', '', false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      'garden', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
       [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
       null, '', null, null, '',
       corruptedStyle,
@@ -257,7 +267,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       },
     ]
     const collapsedSeed: unknown[] = [
-      'vault', '', false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
       sampleMemories, { max: 3, active: 0 }, '', 'all', 'list', {}, {},
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
@@ -276,5 +286,30 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     reset2()
     const expandedText = textOf({ type: main2.component, props: {}, children: [] })
     expect(expandedText).toContain('这段正文只有在点开这条名录行时才应该展开显示')
+  })
+
+  it('diffs Horizon snapshots by parsed prose only without YAML frontmatter noise', async () => {
+    const horizonSeed: unknown[] = [
+      'horizon', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      { standing: '现在的底盘', season: '现在的主线', version: 2, seasonMaxChars: 300, snapshots: ['horizon-v1.md'] },
+      '现在的底盘',
+      {
+        name: 'horizon-v1.md',
+        content: '---\nlast_edited_by: human\nversion: 1\n---\n\n## 常驻底盘\n<!-- narrative:horizon-standing:start -->\n旧版底盘\n<!-- narrative:horizon-standing:end -->',
+        standing: '旧版底盘',
+        season: '现在的主线',
+      },
+      null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+    ]
+    const { registrations, resetHooks } = await loadBuiltClient(horizonSeed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('− 旧版底盘')
+    expect(text).toContain('+ 现在的底盘')
+    expect(text).not.toContain('last_edited_by')
+    expect(text).not.toContain('narrative:horizon-standing')
   })
 })

@@ -219,7 +219,19 @@ export function createDshToolHandlers(deps: {
         }
       }
       bufferedPageUpdates.delete(ctx.sessionId)
-      await deps.engine.folioStore.updatePage(ctx.sessionId, merged, { turn: ctx.turn })
+      const sealedSnippets = await deps.engine.getSealedSnippets()
+      try {
+        await deps.engine.folioStore.updatePage(ctx.sessionId, merged, {
+          turn: ctx.turn,
+          ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+        })
+      } catch (err) {
+        return {
+          ok: false,
+          deferred: false,
+          message: `本场此刻页未写入（整次作废，上一版保持不动）：${err instanceof Error ? err.message : String(err)}`,
+        }
+      }
       const tail = await buildOpenNotesTail(ctx.sessionId)
       return { ok: true, deferred: false, message: `已更新本场此刻页（第 ${String(ctx.turn)} 轮）。${tail}` }
     },

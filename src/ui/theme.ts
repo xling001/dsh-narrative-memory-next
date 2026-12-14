@@ -474,6 +474,7 @@ export const CLIENT_CSS = `
 .nm-spacer { flex: 1; }
 .nm-muted { color: var(--nm-ink2); font-size: 12px; }
 .nm-notice { margin: 8px 0; padding: 7px 11px; border-radius: 6px; border: 1px solid var(--nm-rule-strong); background: var(--nm-accent-soft); font-size: 12px; color: var(--nm-ink); }
+.nm-inline-msg { font-size: 12px; color: var(--nm-accent); padding: 2px 8px; border-radius: 4px; background: var(--nm-accent-soft); }
 .nm-alert-warn { margin: 10px 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--nm-warn); background: color-mix(in srgb, var(--nm-warn) 12%, transparent); color: var(--nm-ink); font-size: 12.5px; }
 .nm-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
 .nm-spec-card { border: 1px solid var(--nm-rule); border-radius: 8px; padding: 10px 12px; background: var(--nm-ticket); }

@@ -1,50 +1,35 @@
 #!/usr/bin/env node
 /**
- * Strictly READ-ONLY health check CLI for a v2 NarrativeVault (Phase 2.8 P2).
+ * Strictly READ-ONLY health check CLI for NarrativeVault (v3 Narrative & Garden layout).
  *
  * Inspects:
- *  1. Half-baked crash leftovers: sessions referenced in `Global/narrative-claims.json`
- *     whose `meta.promotedThroughTurn === 0`.
- *  2. `meta.turnCount` vs actual line count in `*-turns.jsonl`.
- *  3. Sessions with `projectSlug === 'unknown'` or `'default-project'`.
- *  4. Empty working pages (`*-page.md` all 3 anchors empty) on sessions with > 4 turns,
- *     plus non-empty working pages whose `pageUpdatedAtTurn === 0`.
- *  5. Dual-anchor status of `Global/horizon.md`.
- *  6. Standing documents over their length limit (Horizon season / Portrait), with token estimates.
- *  7. Leftovers of the pre-R1 layout (`Global/Memories/`, `narrative-*.md`) that this version no longer reads.
+ *  1. `.narrative/style.json` syntax integrity (corruption lock check).
+ *  2. Supersede-chain consistency (`supersedes` <-> `supersededBy` symmetry).
+ *  3. Half-baked crash leftovers (memories referencing a session with `promotedThroughTurn === 0`).
+ *  4. `meta.turnCount` vs `.narrative/raw-turns/<id>.jsonl` line count drift.
+ *  5. Sessions with unresolved `workspace` (`unknown` / `default-project`).
+ *  6. Standing documents & session working pages over `LENGTH_LIMITS` (with token estimates).
+ *  7. Sealed session foreground/backstage cleanliness.
+ *  8. Legacy v2 layout coexistence (`Global/`, `Projects/`, folder-style `Sessions/`).
  *
  * Usage:
  *   node scripts/vault-doctor.mjs "<your-vault-path>"
  */
 
-import { access, readFile } from 'node:fs/promises'
+import { access, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { estimateTokens } from '../dist/injector/index.js'
-import { countVisibleChars, getLinguisticRule } from '../dist/linguistics/index.js'
-import { ClaimsStore, GlobalStore } from '../dist/global-store/index.js'
-import { createVaultPaths, resolveNarrativeVaultRoot } from '../dist/paths.js'
-import { SessionStore } from '../dist/session-store/index.js'
+import {
+  countVisibleChars,
+  estimateTokens,
+  LENGTH_LIMITS,
+  NarrativeEngine,
+} from '../dist/core/index.js'
 
 const targetArg = process.argv[2]
 if (!targetArg) {
-  console.error('Usage: node scripts/vault-doctor.mjs <v2VaultPath>')
+  console.error('Usage: node scripts/vault-doctor.mjs <vaultPath>')
   process.exit(1)
 }
-
-const vaultRoot = resolveNarrativeVaultRoot(targetArg)
-const paths = createVaultPaths(vaultRoot)
-const sessionStore = new SessionStore(paths)
-const globalStore = new GlobalStore(paths)
-const claimsStore = new ClaimsStore(paths)
-
-const [sessions, allClaims, horizon, portrait, memories, us] = await Promise.all([
-  sessionStore.listSessions(),
-  claimsStore.listClaims({ includeSuperseded: true, includeCold: true }),
-  globalStore.readHorizon(),
-  globalStore.readPortrait(),
-  globalStore.listMemories({ includeCold: true, includeDigested: true }),
-  globalStore.readUs(),
-])
 
 const exists = async (p) => {
   try {
@@ -55,59 +40,142 @@ const exists = async (p) => {
   }
 }
 
-const claimsBySession = new Map()
-for (const c of allClaims) {
-  claimsBySession.set(c.originSessionId, (claimsBySession.get(c.originSessionId) ?? 0) + 1)
-}
+const engine = new NarrativeEngine({ vaultPath: targetArg })
+const { paths } = engine
+
+const [sessions, memories, horizon, portrait, us, styleRes, workspaces] = await Promise.all([
+  engine.folioStore.listSessions(),
+  engine.memoryStore.listMemories(),
+  engine.livingDocs.readHorizon(),
+  engine.livingDocs.readPortrait(),
+  engine.livingDocs.readUs(),
+  engine.readStyle(),
+  engine.livingDocs.listWorkspaceSlugs(),
+])
 
 const findings = {
-  halfBakedClaims: [],
+  styleCorrupted: [],
+  brokenSupersedeChains: [],
+  halfBakedSessions: [],
   turnCountDrift: [],
-  unresolvedProjects: [],
-  emptyPagesOver4Turns: [],
-  untrackedNonEmptyPages: [],
-  overLimitStandingDocs: [],
+  unresolvedWorkspaces: [],
+  overLimitDocs: [],
+  sealedAnomalies: [],
   legacyLayout: [],
 }
 
-const standingDocs = [
-  ['horizon', horizon?.season ?? horizon?.body ?? ''],
-  ['portrait', portrait?.body ?? ''],
-]
-for (const [target, text] of standingDocs) {
-  const max = getLinguisticRule(target).length.maxChars
-  const chars = countVisibleChars(text)
-  if (max !== undefined && chars > max) {
-    findings.overLimitStandingDocs.push({ target, chars, max, tokens: estimateTokens(text) })
+if (styleRes.source === 'corrupted') {
+  findings.styleCorrupted.push(styleRes.error ?? 'JSON 语法损坏')
+}
+
+// 1. Supersede-chain consistency
+const memById = new Map(memories.map((m) => [m.id, m]))
+const memCountBySession = new Map()
+for (const m of memories) {
+  memCountBySession.set(m.originSessionId, (memCountBySession.get(m.originSessionId) ?? 0) + 1)
+  for (const oldId of m.supersedes) {
+    const oldMem = memById.get(oldId)
+    if (!oldMem) {
+      findings.brokenSupersedeChains.push(`${m.id} 声明推翻了不存在的旧条 ${oldId}`)
+    } else if (oldMem.status !== 'superseded' || oldMem.supersededBy !== m.id) {
+      findings.brokenSupersedeChains.push(
+        `${m.id} 声明推翻 ${oldId}，但旧条状态为 status=${oldMem.status}, supersededBy=${oldMem.supersededBy ?? 'none'}`,
+      )
+    }
   }
 }
-// The 「我们」 base is written by a human, so it is never refused — only flagged here.
+
+// 2. Standing docs length check
+const standingChecks = [
+  ['Horizon 本季主线', horizon?.season ?? '', LENGTH_LIMITS.horizonMax],
+  ['Portrait 画像', portrait?.body ?? '', LENGTH_LIMITS.portraitMax],
+  ['Us 陪伴近况', us?.season ?? '', LENGTH_LIMITS.usSeasonMax],
+]
+for (const [label, text, max] of standingChecks) {
+  const chars = countVisibleChars(text)
+  if (chars > max) {
+    findings.overLimitDocs.push({ target: label, chars, max, tokens: estimateTokens(text) })
+  }
+}
 const US_BASE_SOFT_MAX = 200
 if (us !== null && countVisibleChars(us.standing) > US_BASE_SOFT_MAX) {
-  findings.overLimitStandingDocs.push({
-    target: 'us 底盘（建议）',
+  findings.overLimitDocs.push({
+    target: 'Us 底盘（人类可写，仅建议提醒）',
     chars: countVisibleChars(us.standing),
     max: US_BASE_SOFT_MAX,
     tokens: estimateTokens(us.standing),
   })
 }
 
-for (const legacy of [
-  join(paths.globalRoot(), 'Memories'),
-  join(paths.globalRoot(), 'narrative-horizon.md'),
-  join(paths.globalRoot(), 'narrative-portrait.md'),
-  join(paths.globalRoot(), 'narrative-claims.json'),
-]) {
+// 3. Per-session checks
+for (const meta of sessions) {
+  const memCount = memCountBySession.get(meta.id) ?? 0
+  if (memCount > 0 && meta.promotedThroughTurn === 0 && meta.status !== 'sealed') {
+    findings.halfBakedSessions.push({ id: meta.id, title: meta.title, memCount })
+  }
+
+  if (meta.workspace === 'unknown' || meta.workspace === 'default-project') {
+    findings.unresolvedWorkspaces.push({ id: meta.id, title: meta.title, workspace: meta.workspace })
+  }
+
+  const rawTurnsPath = paths.rawTurnsFile(meta.id)
+  const hasRawTurns = await exists(rawTurnsPath)
+
+  if (meta.status === 'sealed') {
+    if (hasRawTurns) {
+      findings.sealedAnomalies.push(`${meta.id} 已封存但后台 raw-turns 仍存在`)
+    }
+    continue
+  }
+
+  if (hasRawTurns) {
+    const raw = await readFile(rawTurnsPath, 'utf8')
+    const lines = raw
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0).length
+    if (meta.turnCount !== lines) {
+      findings.turnCountDrift.push({
+        id: meta.id,
+        title: meta.title,
+        metaTurnCount: meta.turnCount,
+        actualLines: lines,
+      })
+    }
+  }
+
+  const folio = await engine.folioStore.readFolio(meta.id)
+  if (folio !== null) {
+    const pageChecks = [
+      ['now', folio.page.now, LENGTH_LIMITS.pageNowMax],
+      ['facts', folio.page.facts, LENGTH_LIMITS.pageFactsMax],
+      ['open', folio.page.open, LENGTH_LIMITS.pageOpenMax],
+    ]
+    for (const [sec, text, max] of pageChecks) {
+      const chars = countVisibleChars(text)
+      if (chars > max) {
+        findings.overLimitDocs.push({
+          target: `${meta.id} page.${sec}`,
+          chars,
+          max,
+          tokens: estimateTokens(text),
+        })
+      }
+    }
+  }
+}
+
+// 4. Legacy v2 coexistence detection (informational)
+for (const legacy of [join(paths.root, 'Global'), join(paths.root, 'Projects')]) {
   if (await exists(legacy)) findings.legacyLayout.push(legacy)
 }
 try {
-  const { readdir } = await import('node:fs/promises')
-  for (const month of await readdir(paths.sessionsRoot())) {
+  for (const month of await readdir(paths.sessionsDir())) {
     if (!/^\d{4}-\d{2}$/.test(month)) continue
-    for (const sessionDir of await readdir(join(paths.sessionsRoot(), month))) {
-      const files = await readdir(join(paths.sessionsRoot(), month, sessionDir)).catch(() => [])
-      if (files.some((f) => /^ns-.+-meta\.json$/.test(f))) {
-        findings.legacyLayout.push(join(paths.sessionsRoot(), month, sessionDir))
+    const entries = await readdir(paths.sessionMonthDir(month), { withFileTypes: true })
+    for (const e of entries) {
+      if (e.isDirectory() && e.name.startsWith('ns-')) {
+        findings.legacyLayout.push(join(paths.sessionMonthDir(month), e.name))
       }
     }
   }
@@ -115,83 +183,20 @@ try {
   if (error && error.code !== 'ENOENT') throw error
 }
 
-for (const meta of sessions) {
-  const ref = { dateStamp: meta.dateStamp, shortId: meta.shortId, monthBucket: meta.monthBucket }
-  let rawTurnLines = 0
-  try {
-    const rawTurns = await readFile(paths.sessionTurnsFile(ref), 'utf8')
-    rawTurnLines = rawTurns
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0).length
-  } catch (error) {
-    if (error && error.code !== 'ENOENT') throw error
-  }
+const workCount = memories.filter((m) => m.track === 'work').length
+const compCount = memories.filter((m) => m.track === 'companion').length
+const decisionCount = memories.filter((m) => m.kind === 'decision').length
+const sealedCount = sessions.filter((s) => s.status === 'sealed').length
 
-  const claimCount = claimsBySession.get(meta.id) ?? 0
-  if (claimCount > 0 && meta.promotedThroughTurn === 0) {
-    findings.halfBakedClaims.push({
-      id: meta.id,
-      title: meta.title,
-      claimCount,
-      promotedThroughTurn: meta.promotedThroughTurn,
-    })
-  }
-
-  if (meta.turnCount !== rawTurnLines) {
-    findings.turnCountDrift.push({
-      id: meta.id,
-      title: meta.title,
-      metaTurnCount: meta.turnCount,
-      actualLines: rawTurnLines,
-    })
-  }
-
-  if (meta.projectSlug === 'unknown' || meta.projectSlug === 'default-project') {
-    findings.unresolvedProjects.push({
-      id: meta.id,
-      title: meta.title,
-      projectSlug: meta.projectSlug,
-    })
-  }
-
-  const page = await sessionStore.readPage(meta.id).catch(() => null)
-  const isEmptyPage =
-    page === null ||
-    (page.sections.now.trim().length === 0 &&
-      page.sections.facts.trim().length === 0 &&
-      page.sections.open.trim().length === 0)
-
-  if (isEmptyPage && rawTurnLines > 4) {
-    findings.emptyPagesOver4Turns.push({
-      id: meta.id,
-      title: meta.title,
-      actualLines: rawTurnLines,
-    })
-  } else if (!isEmptyPage && meta.pageUpdatedAtTurn === 0) {
-    findings.untrackedNonEmptyPages.push({
-      id: meta.id,
-      title: meta.title,
-      actualLines: rawTurnLines,
-    })
-  }
-}
-
-console.log('=== NarrativeVault Doctor (READ-ONLY) ===')
-console.log('Vault root : %s', vaultRoot)
-console.log('Sessions   : %d', sessions.length)
-console.log('Claims     : %d', allClaims.length)
-console.log(
-  'Memories   : %d (work %d / companion %d)',
-  memories.length,
-  memories.filter((m) => m.track === 'work').length,
-  memories.filter((m) => m.track === 'companion').length,
-)
+console.log('=== NarrativeVault Doctor v3 (READ-ONLY) ===')
+console.log('Vault root : %s', paths.root)
+console.log('Workspaces : %d (%s)', workspaces.length, workspaces.join(', ') || 'none')
+console.log('Sessions   : %d (sealed %d)', sessions.length, sealedCount)
+console.log('Memories   : %d (work %d / companion %d / decisions %d)', memories.length, workCount, compCount, decisionCount)
+console.log('Style      : %s', styleRes.source)
 console.log(
   'Horizon    : %s',
-  horizon === null
-    ? 'missing'
-    : `v${String(horizon.version)} (${horizon.hasDualAnchors ? 'dual-anchor' : 'legacy-single-block'}, lastEditedBy=${horizon.lastEditedBy})`,
+  horizon === null ? 'missing' : `v${String(horizon.version)} (lastEditedBy=${horizon.lastEditedBy})`,
 )
 console.log('')
 
@@ -203,50 +208,43 @@ const printSection = (label, items, format) => {
   }
 }
 
+printSection('style.json 语法损坏', findings.styleCorrupted, (x) => x)
+printSection('翻案链撕裂（supersedes 与 supersededBy 不对称）', findings.brokenSupersedeChains, (x) => x)
 printSection(
-  '崩溃半成品（有 claims 但 promotedThroughTurn === 0）',
-  findings.halfBakedClaims,
-  (x) => `${x.id}「${x.title}」claims=${String(x.claimCount)}, promotedThroughTurn=${String(x.promotedThroughTurn)}`,
+  '崩溃半成品（有衍生记忆但 promotedThroughTurn === 0）',
+  findings.halfBakedSessions,
+  (x) => `${x.id}「${x.title}」memories=${String(x.memCount)}`,
 )
 printSection(
-  'turnCount 与 turns.jsonl 行数不符',
+  'turnCount 与 .narrative/raw-turns 行数不符',
   findings.turnCountDrift,
-  (x) => `${x.id}「${x.title}」meta.turnCount=${String(x.metaTurnCount)} vs lines=${String(x.actualLines)}`,
+  (x) => `${x.id}「${x.title}」meta=${String(x.metaTurnCount)} vs lines=${String(x.actualLines)}`,
 )
 printSection(
-  '未解析/伪默认 projectSlug（unknown / default-project）',
-  findings.unresolvedProjects,
-  (x) => `${x.id}「${x.title}」projectSlug=${x.projectSlug}`,
+  '未解析工作区（unknown / default-project）',
+  findings.unresolvedWorkspaces,
+  (x) => `${x.id}「${x.title}」workspace=${x.workspace}`,
 )
 printSection(
-  '超过 4 轮但工作页仍为空壳',
-  findings.emptyPagesOver4Turns,
-  (x) => `${x.id}「${x.title}」turns=${String(x.actualLines)}`,
-)
-printSection(
-  '已有工作页内容但 pageUpdatedAtTurn === 0（建议重启触发自愈）',
-  findings.untrackedNonEmptyPages,
-  (x) => `${x.id}「${x.title}」turns=${String(x.actualLines)}`,
-)
-printSection(
-  '常驻文档超出字数上限（下次改写会被拒，旧版仍在注入）',
-  findings.overLimitStandingDocs,
+  '文档或此刻页超出字数上限',
+  findings.overLimitDocs,
   (x) => `${x.target}: ${String(x.chars)} 字 > ${String(x.max)}（约 ${String(x.tokens)} token）`,
 )
-printSection(
-  '旧版目录残留（本版本不再读取，可整理后移走）',
-  findings.legacyLayout,
-  (x) => x,
-)
+printSection('封存会话异常', findings.sealedAnomalies, (x) => x)
+printSection('旧版 v2 目录并存提示（未迁入前不影响新库，仅供参考）', findings.legacyLayout, (x) => x)
 
-const totalIssues =
-  findings.halfBakedClaims.length +
+const actionableIssues =
+  findings.styleCorrupted.length +
+  findings.brokenSupersedeChains.length +
+  findings.halfBakedSessions.length +
   findings.turnCountDrift.length +
-  findings.unresolvedProjects.length +
-  findings.emptyPagesOver4Turns.length +
-  findings.untrackedNonEmptyPages.length +
-  findings.overLimitStandingDocs.length +
-  findings.legacyLayout.length
+  findings.unresolvedWorkspaces.length +
+  findings.overLimitDocs.length +
+  findings.sealedAnomalies.length
 
 console.log('')
-console.log('Summary: %d issue(s) found (read-only scan; zero files modified).', totalIssues)
+console.log(
+  'Summary: %d actionable issue(s), %d legacy coexistence notice(s) (read-only scan; zero files modified).',
+  actionableIssues,
+  findings.legacyLayout.length,
+)

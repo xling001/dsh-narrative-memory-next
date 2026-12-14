@@ -44,7 +44,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     data: null,
     msg: hostId ? '' : '当前窗口未绑定会话。',
   })
-  const [noteOpen, setNoteOpen] = useState(false)
+  const [noteOpen, setNoteOpen] = useState<string | null>(null)
   const [noteTarget, setNoteTarget] = useState('')
   const [noteDraft, setNoteDraft] = useState('')
   const [confirmDel, setConfirmDel] = useState(-1)
@@ -53,7 +53,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const [hoodById, setHoodById] = useState<Record<string, readonly NeighborhoodEdge[]>>({})
   const [sealOpen, setSealOpen] = useState(false)
   const [sealInput, setSealInput] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ area: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const refresh = async (): Promise<void> => {
@@ -69,13 +69,15 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   useEffect(() => {
     setConfirmDel(-1)
     setVoidTarget(null)
+    setNoteOpen(null)
+    setNoteTarget('')
     setSealOpen(false)
     setSealInput('')
-    setNotice('')
+    setNotice(null)
     void refresh()
   }, [hostId])
 
-  const submitNote = async (): Promise<void> => {
+  const submitNote = async (area = 'notes'): Promise<void> => {
     const text = noteDraft.trim()
     if (!text || !hostId || busy) return
     setBusy(true)
@@ -87,11 +89,11 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     if (res.ok) {
       setNoteDraft('')
       setNoteTarget('')
-      setNoteOpen(false)
-      setNotice('已落入页边交织记录，模型下次调记忆工具或整理时会读到。')
+      setNoteOpen(null)
+      setNotice({ area, text: '已落入页边交织记录，模型下次调记忆工具或整理时会读到。' })
       await refresh()
     } else {
-      setNotice(res.message ?? '留批注失败')
+      setNotice({ area, text: res.message ?? '留批注失败' })
     }
   }
 
@@ -102,7 +104,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     setBusy(false)
     setConfirmDel(-1)
     if (res.ok) await refresh()
-    else setNotice(res.message ?? '删除失败')
+    else setNotice({ area: 'notes', text: res.message ?? '删除失败' })
   }
 
   const togglePin = async (m: PanelMemory): Promise<void> => {
@@ -113,20 +115,21 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     })
     setBusy(false)
     if (res.ok && res.value) {
-      setNotice(
-        !m.pinned
+      setNotice({
+        area: m.id,
+        text: !m.pinned
           ? `已置顶（开场最多带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
           : '已取消置顶。',
-      )
+      })
       await refresh()
     } else {
-      setNotice(res.message ?? '置顶操作失败')
+      setNotice({ area: m.id, text: res.message ?? '置顶操作失败' })
     }
   }
 
   const submitVerdict = async (id: string, action: 'supersede' | 'restore'): Promise<void> => {
     if (action === 'supersede' && !voidReason.trim()) {
-      setNotice('请写一句作废理由（只改状态，不动原文）。')
+      setNotice({ area: id, text: '请写一句作废理由（只改状态，不动原文）。' })
       return
     }
     setBusy(true)
@@ -138,10 +141,10 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     if (res.ok) {
       setVoidTarget(null)
       setVoidReason('')
-      setNotice(action === 'supersede' ? '已标为作废，原文完整保留。' : '已恢复有效状态。')
+      setNotice({ area: id, text: action === 'supersede' ? '已标为作废，原文完整保留。' : '已恢复有效状态。' })
       await refresh()
     } else {
-      setNotice(res.message ?? '操作失败')
+      setNotice({ area: id, text: res.message ?? '操作失败' })
     }
   }
 
@@ -171,10 +174,10 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     if (res.ok) {
       setSealOpen(false)
       setSealInput('')
-      setNotice('本场原文已物理移入封存区，前台已擦洗为 0 字节。')
+      setNotice({ area: 'seal', text: '本场原文已物理移入封存区，前台已擦洗为 0 字节。' })
       await refresh()
     } else {
-      setNotice(res.message ?? '封存未执行')
+      setNotice({ area: 'seal', text: res.message ?? '封存未执行' })
     }
   }
 
@@ -220,11 +223,16 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
               type: 'button',
               className: 'nm-btn nm-btn-ghost nm-btn-sm',
               onClick: () => {
-                setNoteTarget(m.id)
-                setNoteOpen(true)
+                if (noteOpen === m.id) {
+                  setNoteOpen(null)
+                  setNoteTarget('')
+                } else {
+                  setNoteTarget(m.title)
+                  setNoteOpen(m.id)
+                }
               },
             },
-            '留批注',
+            noteOpen === m.id ? '收起批注' : '留批注',
           ),
           m.status === 'active'
             ? h(
@@ -256,6 +264,43 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
               : null,
         ),
       }),
+      noteOpen === m.id
+        ? h(
+            'div',
+            { className: 'nm-note-card' },
+            h('div', { className: 'nm-note-target' }, `正在给《${m.title}》留批注`),
+            h('textarea', {
+              className: 'nm-textarea',
+              rows: 3,
+              placeholder: '写一句眉批或纠偏（整理时将作为本人原话吸收）…',
+              value: noteDraft,
+              onInput: (e: Event) => setNoteDraft((e.target as HTMLTextAreaElement).value),
+              onKeyDown: (e: KeyboardEvent) => {
+                if (isSubmitKey(e)) void submitNote(m.id)
+              },
+            }),
+            h(
+              'div',
+              { className: 'nm-row', style: { marginTop: '6px' } },
+              h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote(m.id) }, '放下眉批'),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                  onClick: () => {
+                    setNoteOpen(null)
+                    setNoteTarget('')
+                  },
+                },
+                '收起',
+              ),
+              h('span', { className: 'nm-spacer' }),
+              h('span', { className: 'nm-sec-sub' }, 'Ctrl+Enter'),
+            ),
+          )
+        : null,
+      notice?.area === m.id ? h('div', { className: 'nm-notice' }, notice.text) : null,
       voidTarget === m.id
         ? h(
             'div',
@@ -306,7 +351,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'),
       h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存'),
     ),
-    notice ? h('div', { className: 'nm-notice' }, notice) : null,
+    notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null,
 
     // 1. Interweaving Marginalia (工作记录)
     h(
@@ -353,7 +398,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
           ),
         ),
       ),
-      noteOpen
+      noteOpen === 'top'
         ? h(
             'div',
             { className: 'nm-note-card' },
@@ -365,20 +410,20 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
               value: noteDraft,
               onInput: (e: Event) => setNoteDraft((e.target as HTMLTextAreaElement).value),
               onKeyDown: (e: KeyboardEvent) => {
-                if (isSubmitKey(e)) void submitNote()
+                if (isSubmitKey(e)) void submitNote('notes')
               },
             }),
             h(
               'div',
               { className: 'nm-row', style: { marginTop: '6px' } },
-              h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote() }, '放下眉批'),
+              h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'),
               h(
                 'button',
                 {
                   type: 'button',
                   className: 'nm-btn nm-btn-ghost nm-btn-sm',
                   onClick: () => {
-                    setNoteOpen(false)
+                    setNoteOpen(null)
                     setNoteTarget('')
                   },
                 },
@@ -396,7 +441,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
               style: { width: '100%' },
               onClick: () => {
                 setNoteTarget('')
-                setNoteOpen(true)
+                setNoteOpen('top')
               },
             },
             '— 留一行眉批给它 —',
@@ -463,6 +508,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     h(
       'section',
       { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } },
+      notice?.area === 'seal' ? h('div', { className: 'nm-notice', style: { textAlign: 'left' } }, notice.text) : null,
       d.status === 'sealed'
         ? h('div', { className: 'nm-muted' }, '本场已处于物理封存状态。')
         : !sealOpen

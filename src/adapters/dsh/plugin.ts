@@ -86,14 +86,20 @@ function unwrapHostSession(source: unknown): unknown {
 
 function extractHostSessionId(source: unknown): string | null {
   if (typeof source === 'string' && source.trim().length > 0) return source.trim()
+  if (source === null || typeof source !== 'object') return null
   const unwrapped = unwrapHostSession(source)
-  return (
+  const direct =
     readStr(unwrapped, 'id') ??
     readStr(unwrapped, 'sessionId') ??
     readStr(source, 'sessionId') ??
     readStr(source, 'id') ??
     null
-  )
+  if (direct !== null) return direct
+  const scope = readField(source, 'scope')
+  if (scope !== undefined && scope !== null && scope !== source) {
+    return extractHostSessionId(scope)
+  }
+  return null
 }
 
 function normalizeHostIdVariants(raw: string): string[] {
@@ -414,8 +420,8 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const handler = createNarrativeHttpHandler({
       engine,
       resolveSessionId: (id) => lookupNsId(id),
-      onAfterSeal: () => {
-        snapshotTextByNs.clear()
+      onAfterSeal: (nsId) => {
+        snapshotTextByNs.delete(nsId)
       },
     })
     scoped.effect(

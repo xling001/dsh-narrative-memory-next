@@ -43,7 +43,7 @@ import type {
   SessionScene,
   SessionStatus,
 } from './types.js'
-import { doesQuoteMatchText, type OriginVerifier } from './voice.js'
+import { doesQuoteMatchText, lintCandidate, type OriginVerifier } from './voice.js'
 
 const MAX_RAW_USER_CHARS = 2400
 const MAX_RAW_ASSISTANT_CHARS = 800
@@ -298,6 +298,13 @@ export function extractSealedSnippets(rawTexts: readonly string[]): string[] {
 
 // ── Irreversible Physical Seal (0-byte foreground scrub) ───────────────────
 
+export function doesToolRefMatchAction(action: string, toolRef: string): boolean {
+  const needle = toolRef.trim().toLowerCase()
+  if (needle.length < 3) return false
+  const candidate = action.trim().toLowerCase()
+  return candidate === needle || candidate.startsWith(`${needle}_`) || candidate.startsWith(`${needle}.`)
+}
+
 export class FolioStore {
   private readonly writeLocks = new Map<string, Promise<unknown>>()
 
@@ -436,7 +443,8 @@ export class FolioStore {
         ...metaPatch,
         updatedAt: metaPatch?.updatedAt ?? new Date().toISOString(),
       }
-      await writeFileAtomic(filePath, serializeFrontmatterDoc(metaToFrontmatter(nextMeta), body))
+      const prevFm = parseFrontmatterDoc(raw).frontmatter
+      await writeFileAtomic(filePath, serializeFrontmatterDoc({ ...prevFm, ...metaToFrontmatter(nextMeta) }, body))
       return (await this.readFolio(sessionId))!
     })
   }
@@ -452,9 +460,24 @@ export class FolioStore {
   async updatePage(
     sessionId: string,
     patch: Partial<SessionPageSections>,
-    options?: { turn?: number; now?: Date },
+    options?: { turn?: number; isHumanEdit?: boolean; sealedSnippets?: readonly string[]; now?: Date },
   ): Promise<SessionFolio> {
     const now = options?.now ?? new Date()
+    const checks: Array<{ target: 'pageNow' | 'pageFacts' | 'pageOpen'; value: string | undefined }> = [
+      { target: 'pageNow', value: patch.now },
+      { target: 'pageFacts', value: patch.facts },
+      { target: 'pageOpen', value: patch.open },
+    ]
+    for (const item of checks) {
+      if (item.value === undefined) continue
+      const res = lintCandidate({
+        target: item.target,
+        body: item.value,
+        ...(options?.isHumanEdit === undefined ? {} : { isHumanEdit: options.isHumanEdit }),
+        ...(options?.sealedSnippets === undefined ? {} : { sealedSnippets: options.sealedSnippets }),
+      })
+      if (!res.passed) throw new Error(res.errors.join('；'))
+    }
     return this.mutateFolio(sessionId, (raw, folio) => {
       let body = parseFrontmatterDoc(raw).body
       if (patch.now !== undefined) {
@@ -511,11 +534,11 @@ export class FolioStore {
     } else if (cleanTool !== undefined && cleanTool.length > 0) {
       const turns = await this.listTurns(sessionId)
       const matchedTool =
-        (input.liveActions ?? []).some((a) => a.toLowerCase().includes(cleanTool.toLowerCase())) ||
+        (input.liveActions ?? []).some((a) => doesToolRefMatchAction(a, cleanTool)) ||
         turns.some(
           (t) =>
             !t.sealed &&
-            (t.actions ?? []).some((a) => a.toLowerCase().includes(cleanTool.toLowerCase())),
+            (t.actions ?? []).some((a) => doesToolRefMatchAction(a, cleanTool)),
         )
       if (matchedTool) provenance = 'original'
     }
@@ -777,17 +800,15 @@ export class FolioStore {
         return false
       },
       matchesToolRef: (sid, toolRef, turnIds) => {
-        const needle = toolRef.trim().toLowerCase()
-        if (needle.length === 0) return false
         const turnFilter = turnIds !== undefined && turnIds.length > 0 ? new Set(turnIds) : null
         for (const t of turnsBySession.get(sid) ?? []) {
           if (t.sealed === true || t.synthetic === true) continue
           if (turnFilter !== null && !turnFilter.has(t.turnId)) continue
-          if ((t.actions ?? []).some((a) => a.toLowerCase().includes(needle))) return true
+          if ((t.actions ?? []).some((a) => doesToolRefMatchAction(a, toolRef))) return true
         }
         for (const e of evidenceBySession.get(sid) ?? []) {
           if (turnFilter !== null && !turnFilter.has(e.turnId)) continue
-          if ((e.actions ?? []).some((a) => a.toLowerCase().includes(needle))) return true
+          if ((e.actions ?? []).some((a) => doesToolRefMatchAction(a, toolRef))) return true
         }
         return false
       },

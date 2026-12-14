@@ -313,10 +313,11 @@ export class LivingDocStore {
           ].join('\n')
 
     const historyFile = await this.backupBeforeOverwrite('us', prevRaw, now)
+    const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
     await writeFileAtomic(
       this.paths.usFile(),
       serializeFrontmatterDoc(
-        { last_edited_by: 'human', updatedAt: now.toISOString(), version },
+        { ...prevFm, last_edited_by: 'human', updatedAt: now.toISOString(), version },
         nextBody,
       ),
     )
@@ -362,10 +363,11 @@ export class LivingDocStore {
           ].join('\n')
 
     const historyFile = await this.backupBeforeOverwrite('us', prevRaw, now)
+    const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
     await writeFileAtomic(
       this.paths.usFile(),
       serializeFrontmatterDoc(
-        { last_edited_by: 'model', updatedAt: now.toISOString(), version },
+        { ...prevFm, last_edited_by: 'model', updatedAt: now.toISOString(), version },
         nextBody,
       ),
     )
@@ -382,15 +384,22 @@ export class LivingDocStore {
 
   // ── Horizon.md（「视界」：底盘仅人写 + 本季主线工作轨模型写） ──────────────
 
+  /** Parse standing & season prose from a raw Horizon markdown string (used for clean snapshot diffs). */
+  parseHorizonRaw(raw: string): { standing: string; season: string } {
+    const { body } = parseFrontmatterDoc(raw)
+    const standing = readAnchorSection(body, ANCHORS.horizonStanding) ?? ''
+    const seasonAnchor = readAnchorSection(body, ANCHORS.horizonSeason)
+    return { standing, season: seasonAnchor ?? body.trim() }
+  }
+
   async readHorizon(): Promise<HorizonDoc | null> {
     const raw = await readTextIfExists(this.paths.horizonFile())
     if (raw === null) return null
-    const { frontmatter, body } = parseFrontmatterDoc(raw)
-    const standing = readAnchorSection(body, ANCHORS.horizonStanding) ?? ''
-    const seasonAnchor = readAnchorSection(body, ANCHORS.horizonSeason)
+    const { frontmatter } = parseFrontmatterDoc(raw)
+    const { standing, season } = this.parseHorizonRaw(raw)
     return {
       standing,
-      season: seasonAnchor ?? body.trim(),
+      season,
       updatedAt: readFmString(frontmatter, 'updatedAt', ''),
       lastEditedBy: readFmString(frontmatter, 'last_edited_by', 'model') as WriteActor,
       consecutiveNoChangeCount: readFmNumber(frontmatter, 'consecutiveNoChangeCount', 0),
@@ -455,10 +464,12 @@ export class LivingDocStore {
     }
 
     const historyFile = await this.backupBeforeOverwrite('horizon', prevRaw, now)
+    const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
     await writeFileAtomic(
       this.paths.horizonFile(),
       serializeFrontmatterDoc(
         {
+          ...prevFm,
           last_edited_by: input.actor,
           updatedAt: now.toISOString(),
           consecutiveNoChangeCount: 0,
@@ -550,11 +561,12 @@ export class LivingDocStore {
     const version = (prev?.version ?? 0) + 1
     const nextBody = input.body.trim()
     const historyFile = await this.backupBeforeOverwrite('portrait', prevRaw, now)
+    const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
 
     await writeFileAtomic(
       this.paths.portraitFile(),
       serializeFrontmatterDoc(
-        { last_edited_by: input.actor, updatedAt: now.toISOString(), version },
+        { ...prevFm, last_edited_by: input.actor, updatedAt: now.toISOString(), version },
         nextBody,
       ),
     )
@@ -664,10 +676,11 @@ export class LivingDocStore {
     }
 
     const historyFile = await this.backupBeforeOverwrite('climate', prevRaw, now, slug)
+    const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
     await writeFileAtomic(
       file,
       serializeFrontmatterDoc(
-        { workspace: slug, userReferenceLabel: label, last_edited_by: 'human', updatedAt: now.toISOString(), version },
+        { ...prevFm, workspace: slug, userReferenceLabel: label, last_edited_by: 'human', updatedAt: now.toISOString(), version },
         nextBody,
       ),
     )

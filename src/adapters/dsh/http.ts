@@ -353,7 +353,8 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         const name = (url.searchParams.get('name') ?? '').trim()
         const content = await engine.livingDocs.readHistorySnapshot(name)
         if (content === null) return fail(res, 404, 'not_found', `未找到快照：${name}`)
-        return ok(res, { name, content })
+        const parsed = engine.livingDocs.parseHorizonRaw(content)
+        return ok(res, { name, content, standing: parsed.standing, season: parsed.season })
       }
 
       if (route === '/us' && method === 'GET') {

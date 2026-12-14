@@ -347,7 +347,16 @@ export interface OriginVerifier {
 }
 
 export interface CandidateLintInput {
-  readonly target: 'horizon' | 'portrait' | 'us' | 'climate' | 'revisit' | MemoryKind
+  readonly target:
+    | 'horizon'
+    | 'portrait'
+    | 'us'
+    | 'climate'
+    | 'revisit'
+    | 'pageNow'
+    | 'pageFacts'
+    | 'pageOpen'
+    | MemoryKind
   readonly body: string
   readonly track?: MemoryTrack
   readonly provenance?: MemoryProvenance
@@ -374,6 +383,14 @@ const STANDING_MAX_MAP: Readonly<Record<string, number>> = {
   portrait: LENGTH_LIMITS.portraitMax,
   us: LENGTH_LIMITS.usSeasonMax,
   revisit: LENGTH_LIMITS.revisitMax,
+  pageNow: LENGTH_LIMITS.pageNowMax,
+  pageFacts: LENGTH_LIMITS.pageFactsMax,
+  pageOpen: LENGTH_LIMITS.pageOpenMax,
+  decision: LENGTH_LIMITS.memoryMax,
+  verbatim: LENGTH_LIMITS.memoryMax,
+  note: LENGTH_LIMITS.memoryMax,
+  habit: LENGTH_LIMITS.memoryMax,
+  motif: LENGTH_LIMITS.memoryMax,
 }
 
 /**

@@ -477,6 +477,7 @@ window.__ModuleLoader__.load({
     .nm-spacer { flex: 1; }
     .nm-muted { color: var(--nm-ink2); font-size: 12px; }
     .nm-notice { margin: 8px 0; padding: 7px 11px; border-radius: 6px; border: 1px solid var(--nm-rule-strong); background: var(--nm-accent-soft); font-size: 12px; color: var(--nm-ink); }
+    .nm-inline-msg { font-size: 12px; color: var(--nm-accent); padding: 2px 8px; border-radius: 4px; background: var(--nm-accent-soft); }
     .nm-alert-warn { margin: 10px 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--nm-warn); background: color-mix(in srgb, var(--nm-warn) 12%, transparent); color: var(--nm-ink); font-size: 12.5px; }
     .nm-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
     .nm-spec-card { border: 1px solid var(--nm-rule); border-radius: 8px; padding: 10px 12px; background: var(--nm-ticket); }
@@ -519,7 +520,7 @@ window.__ModuleLoader__.load({
             data: null,
             msg: hostId ? '' : '当前窗口未绑定会话。',
         });
-        const [noteOpen, setNoteOpen] = useState(false);
+        const [noteOpen, setNoteOpen] = useState(null);
         const [noteTarget, setNoteTarget] = useState('');
         const [noteDraft, setNoteDraft] = useState('');
         const [confirmDel, setConfirmDel] = useState(-1);
@@ -528,7 +529,7 @@ window.__ModuleLoader__.load({
         const [hoodById, setHoodById] = useState({});
         const [sealOpen, setSealOpen] = useState(false);
         const [sealInput, setSealInput] = useState('');
-        const [notice, setNotice] = useState('');
+        const [notice, setNotice] = useState(null);
         const [busy, setBusy] = useState(false);
         const refresh = async () => {
             if (!hostId)
@@ -544,12 +545,14 @@ window.__ModuleLoader__.load({
         useEffect(() => {
             setConfirmDel(-1);
             setVoidTarget(null);
+            setNoteOpen(null);
+            setNoteTarget('');
             setSealOpen(false);
             setSealInput('');
-            setNotice('');
+            setNotice(null);
             void refresh();
         }, [hostId]);
-        const submitNote = async () => {
+        const submitNote = async (area = 'notes') => {
             const text = noteDraft.trim();
             if (!text || !hostId || busy)
                 return;
@@ -562,12 +565,12 @@ window.__ModuleLoader__.load({
             if (res.ok) {
                 setNoteDraft('');
                 setNoteTarget('');
-                setNoteOpen(false);
-                setNotice('已落入页边交织记录，模型下次调记忆工具或整理时会读到。');
+                setNoteOpen(null);
+                setNotice({ area, text: '已落入页边交织记录，模型下次调记忆工具或整理时会读到。' });
                 await refresh();
             }
             else {
-                setNotice(res.message ?? '留批注失败');
+                setNotice({ area, text: res.message ?? '留批注失败' });
             }
         };
         const deleteNote = async (index) => {
@@ -580,7 +583,7 @@ window.__ModuleLoader__.load({
             if (res.ok)
                 await refresh();
             else
-                setNotice(res.message ?? '删除失败');
+                setNotice({ area: 'notes', text: res.message ?? '删除失败' });
         };
         const togglePin = async (m) => {
             setBusy(true);
@@ -590,18 +593,21 @@ window.__ModuleLoader__.load({
             });
             setBusy(false);
             if (res.ok && res.value) {
-                setNotice(!m.pinned
-                    ? `已置顶（开场最多带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
-                    : '已取消置顶。');
+                setNotice({
+                    area: m.id,
+                    text: !m.pinned
+                        ? `已置顶（开场最多带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
+                        : '已取消置顶。',
+                });
                 await refresh();
             }
             else {
-                setNotice(res.message ?? '置顶操作失败');
+                setNotice({ area: m.id, text: res.message ?? '置顶操作失败' });
             }
         };
         const submitVerdict = async (id, action) => {
             if (action === 'supersede' && !voidReason.trim()) {
-                setNotice('请写一句作废理由（只改状态，不动原文）。');
+                setNotice({ area: id, text: '请写一句作废理由（只改状态，不动原文）。' });
                 return;
             }
             setBusy(true);
@@ -613,11 +619,11 @@ window.__ModuleLoader__.load({
             if (res.ok) {
                 setVoidTarget(null);
                 setVoidReason('');
-                setNotice(action === 'supersede' ? '已标为作废，原文完整保留。' : '已恢复有效状态。');
+                setNotice({ area: id, text: action === 'supersede' ? '已标为作废，原文完整保留。' : '已恢复有效状态。' });
                 await refresh();
             }
             else {
-                setNotice(res.message ?? '操作失败');
+                setNotice({ area: id, text: res.message ?? '操作失败' });
             }
         };
         const loadHood = async (id) => {
@@ -644,11 +650,11 @@ window.__ModuleLoader__.load({
             if (res.ok) {
                 setSealOpen(false);
                 setSealInput('');
-                setNotice('本场原文已物理移入封存区，前台已擦洗为 0 字节。');
+                setNotice({ area: 'seal', text: '本场原文已物理移入封存区，前台已擦洗为 0 字节。' });
                 await refresh();
             }
             else {
-                setNotice(res.message ?? '封存未执行');
+                setNotice({ area: 'seal', text: res.message ?? '封存未执行' });
             }
         };
         if (state.phase === 'loading') {
@@ -671,10 +677,16 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 onClick: () => {
-                    setNoteTarget(m.id);
-                    setNoteOpen(true);
+                    if (noteOpen === m.id) {
+                        setNoteOpen(null);
+                        setNoteTarget('');
+                    }
+                    else {
+                        setNoteTarget(m.title);
+                        setNoteOpen(m.id);
+                    }
                 },
-            }, '留批注'), m.status === 'active'
+            }, noteOpen === m.id ? '收起批注' : '留批注'), m.status === 'active'
                 ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
                 : null, m.status === 'active'
                 ? h('button', {
@@ -689,7 +701,26 @@ window.__ModuleLoader__.load({
                         onClick: () => void submitVerdict(m.id, 'restore'),
                     }, '恢复')
                     : null),
-        }), voidTarget === m.id
+        }), noteOpen === m.id
+            ? h('div', { className: 'nm-note-card' }, h('div', { className: 'nm-note-target' }, `正在给《${m.title}》留批注`), h('textarea', {
+                className: 'nm-textarea',
+                rows: 3,
+                placeholder: '写一句眉批或纠偏（整理时将作为本人原话吸收）…',
+                value: noteDraft,
+                onInput: (e) => setNoteDraft(e.target.value),
+                onKeyDown: (e) => {
+                    if (isSubmitKey(e))
+                        void submitNote(m.id);
+                },
+            }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote(m.id) }, '放下眉批'), h('button', {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                onClick: () => {
+                    setNoteOpen(null);
+                    setNoteTarget('');
+                },
+            }, '收起'), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-sec-sub' }, 'Ctrl+Enter')))
+            : null, notice?.area === m.id ? h('div', { className: 'nm-notice' }, notice.text) : null, voidTarget === m.id
             ? h('div', { className: 'nm-note-card' }, h('div', { className: 'nm-muted' }, '只改状态与理由，原文一字不动：'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 2,
@@ -702,13 +733,13 @@ window.__ModuleLoader__.load({
                 },
             }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', onClick: () => void submitVerdict(m.id, 'supersede') }, '确认标作废'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setVoidTarget(null) }, '取消')))
             : null);
-        return h('div', { className: 'nm-tab' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), h('div', { className: 'nm-mast-title', style: { fontSize: '17px' } }, d.title), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
+        return h('div', { className: 'nm-tab' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), h('div', { className: 'nm-mast-title', style: { fontSize: '17px' } }, d.title), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
         // 1. Interweaving Marginalia (工作记录)
         h('section', { id: 'nm-sec-notes', className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
             ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `r-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
             : null, h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('span', { className: 'nm-spacer' }), confirmDel === n.index
             ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => void deleteNote(n.index) }, '确认删？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDel(-1) }, '算了'))
-            : h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDel(n.index) }, '删掉')))), noteOpen
+            : h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDel(n.index) }, '删掉')))), noteOpen === 'top'
             ? h('div', { className: 'nm-note-card' }, noteTarget ? h('div', { className: 'nm-note-target' }, `指向 ${noteTarget}`) : null, h('textarea', {
                 className: 'nm-textarea',
                 rows: 3,
@@ -717,13 +748,13 @@ window.__ModuleLoader__.load({
                 onInput: (e) => setNoteDraft(e.target.value),
                 onKeyDown: (e) => {
                     if (isSubmitKey(e))
-                        void submitNote();
+                        void submitNote('notes');
                 },
-            }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote() }, '放下眉批'), h('button', {
+            }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'), h('button', {
                 type: 'button',
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 onClick: () => {
-                    setNoteOpen(false);
+                    setNoteOpen(null);
                     setNoteTarget('');
                 },
             }, '收起'), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-sec-sub' }, 'Ctrl+Enter')))
@@ -733,7 +764,7 @@ window.__ModuleLoader__.load({
                 style: { width: '100%' },
                 onClick: () => {
                     setNoteTarget('');
-                    setNoteOpen(true);
+                    setNoteOpen('top');
                 },
             }, '— 留一行眉批给它 —')), 
         // 2. Session Page (此刻在场 / 更正 / 未完)
@@ -755,7 +786,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
             : h('div', null, ...d.memories.map(renderMemoryTicket))), 
         // 6. Irreversible Seal Safety Drawer
-        h('section', { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } }, d.status === 'sealed'
+        h('section', { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } }, notice?.area === 'seal' ? h('div', { className: 'nm-notice', style: { textAlign: 'left' } }, notice.text) : null, d.status === 'sealed'
             ? h('div', { className: 'nm-muted' }, '本场已处于物理封存状态。')
             : !sealOpen
                 ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setSealOpen(true) }, '封存本场敏感对话…')
@@ -785,7 +816,7 @@ window.__ModuleLoader__.load({
 
     function GardenArchivePage() {
         const [pane, setPane] = useState('workspaces');
-        const [notice, setNotice] = useState('');
+        const [notice, setNotice] = useState(null);
         const [busy, setBusy] = useState(false);
         // 01 Workspaces + Historical Sessions
         const [workspaces, setWorkspaces] = useState([]);
@@ -829,7 +860,7 @@ window.__ModuleLoader__.load({
             if (res.ok && res.value)
                 setPreviewSession(res.value);
             else
-                setNotice(res.message ?? '无法读取历史会话本');
+                setNotice({ area: 'global', text: res.message ?? '无法读取历史会话本' });
         };
         const loadVault = async () => {
             const res = await apiRequest('/vault');
@@ -865,7 +896,7 @@ window.__ModuleLoader__.load({
             }
         };
         useEffect(() => {
-            setNotice('');
+            setNotice(null);
             if (pane === 'workspaces')
                 void loadWorkspaces();
             else if (pane === 'vault')
@@ -886,7 +917,7 @@ window.__ModuleLoader__.load({
                 body: { slug: selectedWs, ...climateDraft },
             });
             setBusy(false);
-            setNotice(res.ok ? `工作区 ${selectedWs} 气候已落盘。` : (res.message ?? '保存失败'));
+            setNotice({ area: 'climate', text: res.ok ? `已保存 ${selectedWs} 气候。` : (res.message ?? '保存失败') });
             if (res.ok)
                 await loadWorkspaces();
         };
@@ -899,13 +930,16 @@ window.__ModuleLoader__.load({
             setBusy(false);
             if (res.ok && res.value) {
                 setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount });
-                setNotice(!m.pinned
-                    ? `已置顶（开场只带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
-                    : '已取消置顶。');
+                setNotice({
+                    area: 'vault',
+                    text: !m.pinned
+                        ? `已置顶（开场只带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
+                        : '已取消置顶。',
+                });
                 await loadVault();
             }
             else {
-                setNotice(res.message ?? '置顶失败');
+                setNotice({ area: 'vault', text: res.message ?? '置顶失败' });
             }
         };
         const toggleHood = async (id) => {
@@ -924,7 +958,7 @@ window.__ModuleLoader__.load({
             setBusy(true);
             const res = await apiRequest('/horizon', { method: 'POST', body: { standing: hStandingDraft } });
             setBusy(false);
-            setNotice(res.ok ? '视界常驻底盘已保存（已自动留存上一代备份）。' : (res.message ?? '保存失败'));
+            setNotice({ area: 'horizon', text: res.ok ? '已保存常驻底盘（已留存上一代备份）。' : (res.message ?? '保存失败') });
             if (res.ok)
                 await loadHorizon();
         };
@@ -937,7 +971,7 @@ window.__ModuleLoader__.load({
             setBusy(true);
             const res = await apiRequest('/us', { method: 'POST', body: { standing: usDraft } });
             setBusy(false);
-            setNotice(res.ok ? '「我们」关系底盘已保存。' : (res.message ?? '保存失败'));
+            setNotice({ area: 'us', text: res.ok ? '已保存「我们」关系底盘。' : (res.message ?? '保存失败') });
             if (res.ok)
                 await loadUs();
         };
@@ -964,11 +998,14 @@ window.__ModuleLoader__.load({
             });
             setBusy(false);
             if (res.ok) {
-                setNotice(backupAndResetCorrupted ? '已备份损坏原稿并写入新的笔法配置。' : '笔法配置已写入 .narrative/style.json。');
+                setNotice({
+                    area: 'style',
+                    text: backupAndResetCorrupted ? '已备份损坏原稿并写入新配置。' : '已写入 .narrative/style.json。',
+                });
                 await loadStyle();
             }
             else {
-                setNotice(res.message ?? '保存配置失败');
+                setNotice({ area: 'style', text: res.message ?? '保存配置失败' });
             }
         };
         const filteredVault = vaultMemories.filter((m) => {
@@ -984,7 +1021,9 @@ window.__ModuleLoader__.load({
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
             onClick: () => setPane(id),
         }, h('span', { className: 'nm-navnum' }, num), label);
-        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice ? h('div', { className: 'nm-notice' }, notice) : null, 
+        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('horizon', '03', '视界'), navItem('us', '04', '我们'), navItem('garden', '05', '笔法')), notice && (notice.area === 'global' || notice.area === 'vault')
+            ? h('div', { className: 'nm-notice' }, notice.text)
+            : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
         pane === 'workspaces'
             ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
@@ -1012,7 +1051,7 @@ window.__ModuleLoader__.load({
                     onInput: (e) => setClimateDraft({ ...climateDraft, tone: e.target.value }),
                     onKeyDown: (e) => { if (isSubmitKey(e))
                         void saveClimate(); },
-                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'))), h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 历史会话名录`), h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 场`)), wsSessions.length === 0
+                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'), notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)), h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 历史会话名录`), h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 场`)), wsSessions.length === 0
                     ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
                     : h('div', null, ...wsSessions.map((s, idx) => h('button', {
                         key: s.id,
@@ -1053,7 +1092,7 @@ window.__ModuleLoader__.load({
                         neighborhood: hoodById[m.id] ?? null,
                         onJumpEdge: (edge) => {
                             if (edge.relation === 'origin_session') {
-                                setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`);
+                                setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` });
                             }
                             else {
                                 setQuery(edge.label);
@@ -1079,7 +1118,7 @@ window.__ModuleLoader__.load({
                                 neighborhood: hoodById[m.id] ?? null,
                                 onJumpEdge: (edge) => {
                                     if (edge.relation === 'origin_session') {
-                                        setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`);
+                                        setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` });
                                     }
                                     else {
                                         setQuery(edge.label);
@@ -1102,9 +1141,18 @@ window.__ModuleLoader__.load({
                 onInput: (e) => setHStandingDraft(e.target.value),
                 onKeyDown: (e) => { if (isSubmitKey(e))
                     void saveHorizonStanding(); },
-            }), h('div', { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveHorizonStanding() }, '保存常驻底盘')), h('div', { className: 'nm-muted' }, '本季主线（工作轨整理时由模型更新，此处只读）'), h('blockquote', { className: 'nm-quote' }, horizon?.season || '（尚为空白）'), horizon && horizon.snapshots.length > 0
+            }), h('div', { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveHorizonStanding() }, '保存常驻底盘'), notice?.area === 'horizon' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null), h('div', { className: 'nm-muted' }, '本季主线（工作轨整理时由模型更新，此处只读）'), h('blockquote', { className: 'nm-quote' }, horizon?.season || '（尚为空白）'), horizon && horizon.snapshots.length > 0
                 ? h('div', { style: { marginTop: '12px' } }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-sec-sub' }, '看上一次（近 6 代整代备份）：'), ...horizon.snapshots.map((name) => h('button', { key: name, type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void loadSnapshot(name) }, name.replace(/^horizon-|\.md$/g, ''))), snapView ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setSnapView(null) }, '合上') : null), snapView
-                    ? h('div', { className: 'nm-note-card', style: { marginTop: '8px' } }, h('div', { className: 'nm-sec-sub' }, `对比快照 · ${snapView.name}`), ...computeParagraphDiff(snapView.content, `${horizon.standing}\n\n${horizon.season}`).map((r, i) => h('div', { key: `d-${String(i)}`, className: r.kind === 'del' ? 'nm-diff-del' : 'nm-diff-add' }, `${r.kind === 'del' ? '−' : '+'} ${r.text}`)))
+                    ? h('div', { className: 'nm-note-card', style: { marginTop: '8px' } }, h('div', { className: 'nm-sec-sub' }, `对比快照（仅正文）· ${snapView.name}`), ...(() => {
+                        const prevText = snapView.standing !== undefined || snapView.season !== undefined
+                            ? [snapView.standing ?? '', snapView.season ?? ''].filter((s) => s.trim().length > 0).join('\n\n')
+                            : snapView.content;
+                        const currText = [horizon.standing, horizon.season].filter((s) => s.trim().length > 0).join('\n\n');
+                        const rows = computeParagraphDiff(prevText, currText);
+                        return rows.length === 0
+                            ? [h('div', { key: 'same', className: 'nm-muted' }, '（与当前正文无段落差异）')]
+                            : rows.map((r, i) => h('div', { key: `d-${String(i)}`, className: r.kind === 'del' ? 'nm-diff-del' : 'nm-diff-add' }, `${r.kind === 'del' ? '−' : '+'} ${r.text}`));
+                    })())
                     : null)
                 : null)
             : null, 
@@ -1117,7 +1165,7 @@ window.__ModuleLoader__.load({
                 onInput: (e) => setUsDraft(e.target.value),
                 onKeyDown: (e) => { if (isSubmitKey(e))
                     void saveUsStanding(); },
-            }), h('div', { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveUsStanding() }, '保存「我们」底盘')), h('div', { className: 'nm-muted' }, `近况（陪伴轨整理时由模型写入，硬上限 ${String(usDoc?.seasonMaxChars ?? 120)} 字，界面不绕过长度门）`), h('blockquote', { className: 'nm-quote' }, usDoc?.season || '（尚未在陪伴轨写下近况）'))
+            }), h('div', { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveUsStanding() }, '保存「我们」底盘'), notice?.area === 'us' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null), h('div', { className: 'nm-muted' }, `近况（陪伴轨整理时由模型写入，硬上限 ${String(usDoc?.seasonMaxChars ?? 120)} 字，界面不绕过长度门）`), h('blockquote', { className: 'nm-quote' }, usDoc?.season || '（尚未在陪伴轨写下近况）'))
             : null, 
         // ── 05 Pen & Memory Style Settings ─────────────────────────────────────
         pane === 'garden'
@@ -1161,7 +1209,9 @@ window.__ModuleLoader__.load({
                 className: 'nm-btn',
                 disabled: busy || styleState?.source === 'corrupted',
                 onClick: () => void saveGardenStyle(false),
-            }, '保存笔法配置'), h('span', { className: 'nm-muted' }, '写入 .narrative/style.json')))
+            }, '保存笔法配置'), notice?.area === 'style'
+                ? h('span', { className: 'nm-inline-msg' }, notice.text)
+                : h('span', { className: 'nm-muted' }, '写入 .narrative/style.json')))
             : null, h('div', { className: 'nm-footer-mark' }, '— • —')));
     }
     // ── entry.js ───────────────────────────────────────────
