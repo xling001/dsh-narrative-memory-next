@@ -141,9 +141,9 @@ window.__ModuleLoader__.load({
     /**
      * Classical Library Assets & Restrained Ornaments (`src/ui/artwork.ts`).
      *
-     * Plan C hybrid offline asset registry (zero external network URLs):
+     * Offline asset registry (zero external network URLs):
      *  - 6 bespoke 19th-century gilded hardcover book covers (`assets/cover-*.jpg`)
-     *  - 5 Public Domain Pierre-Joseph Redouté pressed-flower specimens (`assets/flora-*.png`)
+     *  - 5 matching dark-ground gilded collector's postage stamps (`assets/stamp-*.jpg`)
      *  - 2 studio stationery props (`assets/prop-wax-seal.png`, `assets/prop-brass-key.png`)
      *  - Subtle Baroque corner filigree SVG for framed editorial panels
      */
@@ -156,13 +156,13 @@ window.__ModuleLoader__.load({
         { key: 'lyre', numeral: 'V', motifName: '月桂竖琴', coverFile: 'cover-lyre.jpg' },
         { key: 'nocturne', numeral: 'VI', motifName: '夜车窗灯', coverFile: 'cover-nocturne.jpg' },
     ];
-    /** 19th-century Public Domain Redouté watercolor pressed-flower specimen per memory kind. */
-    const FLORA_BY_KIND = {
-        decision: { file: 'flora-decision.png', label: '银莲花' },
-        verbatim: { file: 'flora-verbatim.png', label: '古典玫瑰' },
-        note: { file: 'flora-note-iris.png', label: '蓝鸢尾' },
-        habit: { file: 'flora-habit.png', label: '紫苑' },
-        motif: { file: 'flora-motif.png', label: '垂瓣百合' },
+    /** Cohesive 19th-century dark-ground gilded postage stamp per memory kind (shown in Vault wall). */
+    const STAMP_BY_KIND = {
+        decision: { file: 'stamp-decision.jpg', label: '金钥星徽' },
+        verbatim: { file: 'stamp-verbatim.jpg', label: '丝绒玫瑰' },
+        note: { file: 'stamp-note.jpg', label: '夜蓝鹅毛' },
+        habit: { file: 'stamp-habit.jpg', label: '月相怀表' },
+        motif: { file: 'stamp-motif.jpg', label: '紫藤竖琴' },
     };
     const PROP_ASSETS = {
         waxSeal: 'prop-wax-seal.png',
@@ -183,9 +183,9 @@ window.__ModuleLoader__.load({
         h ^= h >>> 16;
         return BOOK_EDITIONS[(h >>> 0) % BOOK_EDITIONS.length];
     }
-    /** Picks the matching Redouté pressed-flower specimen for a memory kind. */
-    function pickFloraSpecimen(kind) {
-        return FLORA_BY_KIND[kind] ?? FLORA_BY_KIND['note'];
+    /** Picks the matching gilded collector's stamp for a memory kind. */
+    function pickStampPlate(kind) {
+        return STAMP_BY_KIND[kind] ?? STAMP_BY_KIND['note'];
     }
     /** Delicate Baroque corner filigree accent for classical editorial frames. */
     function FrameCorners() {
@@ -332,26 +332,34 @@ window.__ModuleLoader__.load({
             onClick: () => props.onJump?.(edge),
         }, h('div', { className: 'nm-forkmeta' }, h('span', { className: 'nm-forkrel' }, relationLabel(edge.relation)), h('span', { className: 'nm-forktitle' }, edge.label)), edge.excerpt ? h('div', { className: 'nm-forkexcerpt' }, edge.excerpt) : null))));
     }
-    /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card with 19th-Century Pressed-Flower Specimen. */
+    /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card (optional gilded stamp for Vault wall). */
     function CollectorTicket(props) {
         const m = props.memory;
-        const flora = pickFloraSpecimen(m.kind);
+        const stamp = props.showStamp ? pickStampPlate(m.kind) : null;
         const parts = m.body.split(/\n(?=##\s+后来再看)/);
         const mainBody = parts[0] ?? m.body;
         const revisits = parts.slice(1);
+        const proseChildren = [
+            h('p', { className: 'nm-ticket-body' }, mainBody.trim()),
+            m.quote
+                ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), m.quote)
+                : null,
+            m.supersededReason
+                ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
+                : null,
+            ...revisits.map((rev, idx) => h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim())),
+        ];
         return h('article', {
             className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
-        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), h('div', { className: 'nm-ticket-stage' }, h('div', { className: 'nm-ticket-prose' }, h('p', { className: 'nm-ticket-body' }, mainBody.trim()), m.quote
-            ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), m.quote)
-            : null, m.supersededReason
-            ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
-            : null, ...revisits.map((rev, idx) => h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim()))), h('figure', { className: 'nm-ticket-flora-wrap', 'aria-hidden': 'true' }, h('img', {
-            className: 'nm-ticket-flora',
-            src: assetUrl(flora.file),
-            alt: '',
-            loading: 'lazy',
-            decoding: 'async',
-        }), h('figcaption', { className: 'nm-flora-caption' }, flora.label))), props.neighborhood !== undefined && props.neighborhood !== null
+        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), stamp
+            ? h('div', { className: 'nm-ticket-stage' }, h('div', { className: 'nm-ticket-prose' }, ...proseChildren), h('div', { className: 'nm-ticket-stamp-frame', 'aria-hidden': 'true' }, h('img', {
+                className: 'nm-ticket-stamp-img',
+                src: assetUrl(stamp.file),
+                alt: '',
+                loading: 'lazy',
+                decoding: 'async',
+            })))
+            : h('div', { className: 'nm-ticket-prose' }, ...proseChildren), props.neighborhood !== undefined && props.neighborhood !== null
             ? h(ForkingPathGraph, {
                 edges: props.neighborhood,
                 loading: Boolean(props.neighborhoodLoading),
@@ -926,36 +934,34 @@ window.__ModuleLoader__.load({
     .nm-crest { flex: 0 0 auto; color: var(--tk-jewel, var(--nm-accent)); }
     .nm-ticket-title { flex: 1; min-width: 0; font: 600 14px/1.45 var(--nm-serif); color: var(--nm-ink); letter-spacing: .03em; }
     .nm-ticket-void .nm-ticket-title { text-decoration: line-through; color: var(--nm-ink2); }
-    .nm-ticket-stage { display: flex; align-items: flex-start; gap: 12px; }
+    .nm-ticket-stage { display: flex; align-items: flex-start; gap: 13px; }
     .nm-ticket-prose { flex: 1; min-width: 0; }
-    .nm-ticket-flora-wrap {
+    .nm-ticket-stamp-frame {
       flex: 0 0 68px;
-      margin: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 3px;
+      width: 68px;
+      height: 68px;
+      padding: 2px;
+      border-radius: 4px;
+      border: 1px solid color-mix(in srgb, var(--nm-gold) 62%, var(--nm-rule));
+      background: var(--nm-surface);
+      box-shadow: 0 5px 14px rgba(8, 5, 14, 0.36), inset 0 0 0 1px rgba(216, 190, 139, 0.2);
+      transform: rotate(1.4deg);
+      overflow: hidden;
       user-select: none;
       pointer-events: none;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
     }
-    .nm-ticket-flora {
-      width: 66px;
-      max-height: 98px;
-      object-fit: contain;
+    .nm-collector-ticket:hover .nm-ticket-stamp-frame {
+      transform: rotate(0deg) scale(1.04);
+      box-shadow: 0 7px 18px rgba(8, 5, 14, 0.44), 0 0 0 1px var(--nm-gold);
+    }
+    .nm-ticket-stamp-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
       display: block;
-      transform: rotate(-2deg);
-      filter: drop-shadow(0 4px 9px rgba(8, 5, 14, 0.28));
-      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      border-radius: 2px;
     }
-    .nm-collector-ticket:hover .nm-ticket-flora { transform: rotate(1deg) scale(1.04); }
-    .nm-flora-caption {
-      font: 400 9.5px/1.25 var(--nm-serif);
-      letter-spacing: .12em;
-      color: var(--nm-ink2);
-      opacity: .88;
-    }
-    .nm-tab .nm-ticket-flora-wrap { flex: 0 0 54px; }
-    .nm-tab .nm-ticket-flora { width: 52px; max-height: 78px; }
     .nm-ticket-body { margin: 0 0 8px; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
     .nm-ticket-stub {
       display: flex;
@@ -1145,7 +1151,7 @@ window.__ModuleLoader__.load({
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .nm-book-card, .nm-book-img, .nm-ticket-flora, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
+      .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
     }
     `;
     // ── session-folio.js ───────────────────────────────────────────
@@ -1866,6 +1872,7 @@ window.__ModuleLoader__.load({
                     ? h('div', { className: 'nm-ticket-grid' }, ...filteredVault.map((m) => h(CollectorTicket, {
                         key: m.id,
                         memory: m,
+                        showStamp: true,
                         neighborhood: hoodById[m.id] ?? null,
                         onJumpEdge: (edge) => {
                             if (edge.relation === 'origin_session') {
@@ -1890,6 +1897,7 @@ window.__ModuleLoader__.load({
                         }, h('span', { className: 'nm-cat-chevron' }, open ? '▾' : '▸'), h(SpecimenCrest, { kind: m.kind }), h('span', { className: 'nm-cat-title' }, `${m.pinned ? '✦ ' : ''}${m.title}`), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), h('span', { className: 'nm-cat-meta' }, `${trackLabel(m.track)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${shortTicketCode(m.id)}`)), open
                             ? h('div', { className: 'nm-cat-body' }, h(CollectorTicket, {
                                 memory: m,
+                                showStamp: true,
                                 neighborhood: hoodById[m.id] ?? null,
                                 onJumpEdge: (edge) => {
                                     if (edge.relation === 'origin_session') {

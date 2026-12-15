@@ -624,6 +624,7 @@ export function GardenArchivePage(): VNode {
                       h(CollectorTicket, {
                         key: m.id,
                         memory: m,
+                        showStamp: true,
                         neighborhood: hoodById[m.id] ?? null,
                         onJumpEdge: (edge: NeighborhoodEdge) => {
                           if (edge.relation === 'origin_session') {
@@ -672,6 +673,7 @@ export function GardenArchivePage(): VNode {
                               { className: 'nm-cat-body' },
                               h(CollectorTicket, {
                                 memory: m,
+                                showStamp: true,
                                 neighborhood: hoodById[m.id] ?? null,
                                 onJumpEdge: (edge: NeighborhoodEdge) => {
                                   if (edge.relation === 'origin_session') {

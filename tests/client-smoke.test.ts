@@ -447,22 +447,22 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const bookImgs = imgSrcsOf({ type: main.component, props: {}, children: [] })
     expect(bookImgs.some((s) => /^\/dsh-narrative-memory\/api\/assets\/cover-[a-z]+\.jpg$/.test(s))).toBe(true)
     expect(styleText).toContain('.nm-book-shelf')
-    expect(styleText).toContain('.nm-ticket-flora')
+    expect(styleText).toContain('.nm-ticket-stamp-frame')
     expect(styleText).toContain('.nm-wax-seal-img')
     expect(styleText).not.toContain('.nm-watermark')
     expect(styleText).not.toContain('.nm-ticket-lace')
     expect(styleText).not.toContain('position: fixed')
   })
 
-  it('embeds offline Redoute pressed-flower specimens and crimson wax seal props into tickets and seal drawer', async () => {
+  it('keeps right sidebar tickets clean while embedding gilded collector stamps in Vault and wax seal in Seal drawer', async () => {
     const sampleSession = {
       phase: 'ok',
       msg: '',
       data: {
         id: 'ns-20261215-7a1b2c',
         shortId: '7a1b2c',
-        title: '压花与火漆验证',
-        vaultTitle: '压花与火漆验证',
+        title: '内外分治与火漆验证',
+        vaultTitle: '内外分治与火漆验证',
         workspace: 'dshproject',
         track: 'work',
         preset: 'engineering',
@@ -474,9 +474,9 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         notes: [],
         decisions: [
           {
-            id: 'decision-20261215-aa11-银莲花测试',
+            id: 'decision-20261215-aa11-右侧纯净验证',
             kind: 'decision',
-            title: '银莲花票根测试',
+            title: '右侧栏纯净票根测试',
             track: 'work',
             provenance: 'original',
             status: 'active',
@@ -484,7 +484,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
             originSessionId: 'ns-20261215-7a1b2c',
             dateStamp: '2026-12-15',
             createdAt: '2026-12-15T12:00:00.000Z',
-            body: '验证每类记忆票根展示对应的公版植物水彩压花。',
+            body: '右侧窄栏保持通栏正文不放邮票，保留火漆封存抽屉。',
             pinned: false,
           },
         ],
@@ -492,14 +492,28 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         climate: null,
       },
     }
-    // SessionFolioTab hooks: 0:state, 1:noteOpen, 2:noteTarget, 3:noteDraft, 4:confirmDel, 5:voidTarget, 6:voidReason, 7:hoodById, 8:sealOpen
     const { registrations, resetHooks } = await loadBuiltClient([
       sampleSession, null, '', '', -1, null, '', {}, true,
     ])
     const tab = registrations.find((r) => r.slot === 'sidebar.right.pane.tab')!
     resetHooks()
-    const imgs = imgSrcsOf({ type: tab.component, props: { scope: { sessionId: 'ns-20261215-7a1b2c' } }, children: [] })
-    expect(imgs).toContain('/dsh-narrative-memory/api/assets/flora-decision.png')
-    expect(imgs).toContain('/dsh-narrative-memory/api/assets/prop-wax-seal.png')
+    const sidebarImgs = imgSrcsOf({ type: tab.component, props: { scope: { sessionId: 'ns-20261215-7a1b2c' } }, children: [] })
+    expect(sidebarImgs).toContain('/dsh-narrative-memory/api/assets/prop-wax-seal.png')
+    expect(sidebarImgs.some((s) => s.includes('/assets/stamp-'))).toBe(false)
+
+    // Left Vault wall displays gilded collector's postage stamps & brass key
+    const vaultSeed: unknown[] = [
+      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      sampleSession.data.decisions, { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now',
+    ]
+    const { registrations: vRegs, resetHooks: vReset } = await loadBuiltClient(vaultSeed)
+    const main = vRegs.find((r) => r.slot === 'main')!
+    vReset()
+    const vaultImgs = imgSrcsOf({ type: main.component, props: {}, children: [] })
+    expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/prop-brass-key.png')
+    expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/stamp-decision.jpg')
   })
 })

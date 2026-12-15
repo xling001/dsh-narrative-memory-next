@@ -1,9 +1,9 @@
 /**
  * Classical Library Assets & Restrained Ornaments (`src/ui/artwork.ts`).
  *
- * Plan C hybrid offline asset registry (zero external network URLs):
+ * Offline asset registry (zero external network URLs):
  *  - 6 bespoke 19th-century gilded hardcover book covers (`assets/cover-*.jpg`)
- *  - 5 Public Domain Pierre-Joseph Redouté pressed-flower specimens (`assets/flora-*.png`)
+ *  - 5 matching dark-ground gilded collector's postage stamps (`assets/stamp-*.jpg`)
  *  - 2 studio stationery props (`assets/prop-wax-seal.png`, `assets/prop-brass-key.png`)
  *  - Subtle Baroque corner filigree SVG for framed editorial panels
  */
@@ -29,18 +29,18 @@ export const BOOK_EDITIONS: readonly BookEditionMeta[] = [
   { key: 'nocturne', numeral: 'VI', motifName: '夜车窗灯', coverFile: 'cover-nocturne.jpg' },
 ]
 
-export interface BotanicalSpecimenMeta {
+export interface StampPlateMeta {
   readonly file: string
   readonly label: string
 }
 
-/** 19th-century Public Domain Redouté watercolor pressed-flower specimen per memory kind. */
-export const FLORA_BY_KIND: Record<string, BotanicalSpecimenMeta> = {
-  decision: { file: 'flora-decision.png', label: '银莲花' },
-  verbatim: { file: 'flora-verbatim.png', label: '古典玫瑰' },
-  note: { file: 'flora-note-iris.png', label: '蓝鸢尾' },
-  habit: { file: 'flora-habit.png', label: '紫苑' },
-  motif: { file: 'flora-motif.png', label: '垂瓣百合' },
+/** Cohesive 19th-century dark-ground gilded postage stamp per memory kind (shown in Vault wall). */
+export const STAMP_BY_KIND: Record<string, StampPlateMeta> = {
+  decision: { file: 'stamp-decision.jpg', label: '金钥星徽' },
+  verbatim: { file: 'stamp-verbatim.jpg', label: '丝绒玫瑰' },
+  note: { file: 'stamp-note.jpg', label: '夜蓝鹅毛' },
+  habit: { file: 'stamp-habit.jpg', label: '月相怀表' },
+  motif: { file: 'stamp-motif.jpg', label: '紫藤竖琴' },
 }
 
 export const PROP_ASSETS = {
@@ -64,9 +64,9 @@ export function pickBookEdition(seed: string): BookEditionMeta {
   return BOOK_EDITIONS[(h >>> 0) % BOOK_EDITIONS.length]!
 }
 
-/** Picks the matching Redouté pressed-flower specimen for a memory kind. */
-export function pickFloraSpecimen(kind: string): BotanicalSpecimenMeta {
-  return FLORA_BY_KIND[kind] ?? FLORA_BY_KIND['note']!
+/** Picks the matching gilded collector's stamp for a memory kind. */
+export function pickStampPlate(kind: string): StampPlateMeta {
+  return STAMP_BY_KIND[kind] ?? STAMP_BY_KIND['note']!
 }
 
 /** Delicate Baroque corner filigree accent for classical editorial frames. */

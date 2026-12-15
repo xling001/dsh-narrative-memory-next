@@ -28,7 +28,7 @@ import {
   FrameCorners,
   PROP_ASSETS,
   pickBookEdition,
-  pickFloraSpecimen,
+  pickStampPlate,
 } from './artwork.js'
 import type { Child, VNode } from './react-env.js'
 
@@ -215,19 +215,38 @@ export function ForkingPathGraph(props: {
   )
 }
 
-/** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card with 19th-Century Pressed-Flower Specimen. */
+/** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card (optional gilded stamp for Vault wall). */
 export function CollectorTicket(props: {
   memory: PanelMemory
   actions?: Child
+  showStamp?: boolean
   neighborhood?: readonly NeighborhoodEdge[] | null
   neighborhoodLoading?: boolean
   onJumpEdge?: (edge: NeighborhoodEdge) => void
 }): VNode {
   const m = props.memory
-  const flora = pickFloraSpecimen(m.kind)
+  const stamp = props.showStamp ? pickStampPlate(m.kind) : null
   const parts = m.body.split(/\n(?=##\s+后来再看)/)
   const mainBody = parts[0] ?? m.body
   const revisits = parts.slice(1)
+
+  const proseChildren: Child[] = [
+    h('p', { className: 'nm-ticket-body' }, mainBody.trim()),
+    m.quote
+      ? h(
+          'blockquote',
+          { className: 'nm-quote' },
+          h('span', { className: 'nm-qmark' }, '“'),
+          m.quote,
+        )
+      : null,
+    m.supersededReason
+      ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
+      : null,
+    ...revisits.map((rev, idx) =>
+      h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim()),
+    ),
+  ]
 
   return h(
     'article',
@@ -246,41 +265,24 @@ export function CollectorTicket(props: {
         m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null,
         m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null,
       ),
-      h(
-        'div',
-        { className: 'nm-ticket-stage' },
-        h(
-          'div',
-          { className: 'nm-ticket-prose' },
-          h('p', { className: 'nm-ticket-body' }, mainBody.trim()),
-          m.quote
-            ? h(
-                'blockquote',
-                { className: 'nm-quote' },
-                h('span', { className: 'nm-qmark' }, '“'),
-                m.quote,
-              )
-            : null,
-          m.supersededReason
-            ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
-            : null,
-          ...revisits.map((rev, idx) =>
-            h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim()),
-          ),
-        ),
-        h(
-          'figure',
-          { className: 'nm-ticket-flora-wrap', 'aria-hidden': 'true' },
-          h('img', {
-            className: 'nm-ticket-flora',
-            src: assetUrl(flora.file),
-            alt: '',
-            loading: 'lazy',
-            decoding: 'async',
-          }),
-          h('figcaption', { className: 'nm-flora-caption' }, flora.label),
-        ),
-      ),
+      stamp
+        ? h(
+            'div',
+            { className: 'nm-ticket-stage' },
+            h('div', { className: 'nm-ticket-prose' }, ...proseChildren),
+            h(
+              'div',
+              { className: 'nm-ticket-stamp-frame', 'aria-hidden': 'true' },
+              h('img', {
+                className: 'nm-ticket-stamp-img',
+                src: assetUrl(stamp.file),
+                alt: '',
+                loading: 'lazy',
+                decoding: 'async',
+              }),
+            ),
+          )
+        : h('div', { className: 'nm-ticket-prose' }, ...proseChildren),
       props.neighborhood !== undefined && props.neighborhood !== null
         ? h(ForkingPathGraph, {
             edges: props.neighborhood,
@@ -975,36 +977,34 @@ export const CLIENT_CSS = `
 .nm-crest { flex: 0 0 auto; color: var(--tk-jewel, var(--nm-accent)); }
 .nm-ticket-title { flex: 1; min-width: 0; font: 600 14px/1.45 var(--nm-serif); color: var(--nm-ink); letter-spacing: .03em; }
 .nm-ticket-void .nm-ticket-title { text-decoration: line-through; color: var(--nm-ink2); }
-.nm-ticket-stage { display: flex; align-items: flex-start; gap: 12px; }
+.nm-ticket-stage { display: flex; align-items: flex-start; gap: 13px; }
 .nm-ticket-prose { flex: 1; min-width: 0; }
-.nm-ticket-flora-wrap {
+.nm-ticket-stamp-frame {
   flex: 0 0 68px;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
+  width: 68px;
+  height: 68px;
+  padding: 2px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--nm-gold) 62%, var(--nm-rule));
+  background: var(--nm-surface);
+  box-shadow: 0 5px 14px rgba(8, 5, 14, 0.36), inset 0 0 0 1px rgba(216, 190, 139, 0.2);
+  transform: rotate(1.4deg);
+  overflow: hidden;
   user-select: none;
   pointer-events: none;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
 }
-.nm-ticket-flora {
-  width: 66px;
-  max-height: 98px;
-  object-fit: contain;
+.nm-collector-ticket:hover .nm-ticket-stamp-frame {
+  transform: rotate(0deg) scale(1.04);
+  box-shadow: 0 7px 18px rgba(8, 5, 14, 0.44), 0 0 0 1px var(--nm-gold);
+}
+.nm-ticket-stamp-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   display: block;
-  transform: rotate(-2deg);
-  filter: drop-shadow(0 4px 9px rgba(8, 5, 14, 0.28));
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 2px;
 }
-.nm-collector-ticket:hover .nm-ticket-flora { transform: rotate(1deg) scale(1.04); }
-.nm-flora-caption {
-  font: 400 9.5px/1.25 var(--nm-serif);
-  letter-spacing: .12em;
-  color: var(--nm-ink2);
-  opacity: .88;
-}
-.nm-tab .nm-ticket-flora-wrap { flex: 0 0 54px; }
-.nm-tab .nm-ticket-flora { width: 52px; max-height: 78px; }
 .nm-ticket-body { margin: 0 0 8px; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
 .nm-ticket-stub {
   display: flex;
@@ -1194,6 +1194,6 @@ export const CLIENT_CSS = `
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nm-book-card, .nm-book-img, .nm-ticket-flora, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
+  .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
 }
 `
