@@ -370,7 +370,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const hiddenText = textOf({ type: main.component, props: {}, children: [] })
     expect(hiddenText).toContain('仍在生效的手记')
     expect(hiddenText).not.toContain('被标作废的错误记录')
-    expect(hiddenText).toContain('显示已作废 (1)')
+    expect(hiddenText).toContain('显示已作废/冷库 (1)')
 
     const shownSeed = [...hiddenSeed]
     shownSeed[22] = true
@@ -380,7 +380,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const shownText = textOf({ type: main2.component, props: {}, children: [] })
     expect(shownText).toContain('被标作废的错误记录')
     expect(shownText).toContain('彻底删除')
-    expect(shownText).toContain('隐藏已作废 (1)')
+    expect(shownText).toContain('隐藏已作废/冷库 (1)')
   })
 
   it('renders «One Session, One Book» hardcover shelf and opened reading book with categorized TOC', async () => {

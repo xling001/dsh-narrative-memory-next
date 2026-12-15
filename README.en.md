@@ -1,35 +1,28 @@
-# dsh-narrative-memory
+# dsh-narrative-memory-next
 
 [中文](./README.md) | **English**
 
-[![Version](https://img.shields.io/badge/version-v2.1--dev-blue.svg)](./docs/PROGRESS.md)
+[![Version](https://img.shields.io/badge/version-v3.4.1-blue.svg)](https://github.com/xling001/dsh-narrative-memory-next/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-brightgreen.svg)](./LICENSE)
 
-A cross-session narrative memory plugin for **DeepSeek Harness (DSH)**, written for Chinese use. Detailed documentation is in Chinese; this page is a summary.
+A lightweight, portable cross-session narrative memory plugin for **DeepSeek Harness (DSH)**, designed primarily for Chinese writing and conversation.
 
-> **Status:** backend v2.1 maintained for one round (current branch `maintenance/backend-20261210`; the previous `claude/refactor` version is preserved in tag `claude-backup-20261210`), tested on a live DSH install; no frontend yet.
+## Highlights
 
-## What it does differently
+- **Portable zero-host kernel (`src/core/`)**: Pure TypeScript depending only on Node built-ins; all DSH integration lives inside the thin adapter `src/adapters/dsh/`.
+- **Situations & lineage, not timeless assertions**: Each session keeps a single-page Markdown folio (`now` / `facts` / `open` / `scenes` / `notes`). Global memories live as plain Obsidian Markdown files split into isolated `Work` and `Companion` tracks.
+- **One pen, decoupled from chat presets**: `writingFloor` and customizable `contrastExamples` govern how memories are written and consolidated, without overriding your chat persona.
+- **Interweaving marginalia**: Leave inline notes in the right-hand Session Folio pane; the model reads open notes on tool tails and writes `→` replies back, while consolidation absorbs user notes at highest (`original`) authority.
+- **Zero-LLM BM25 + 1-hop recall & dual-track metabolic forgetting**: Sparse local BM25 + 1-hop hard-edge expansion prevents superseded conclusions from resurrecting; recall footprints power dual-track vitality (editorial cold-archive/wake on Work; gentle natural fading on Companion).
+- **Classical offline UI (`Memory Garden` & `Session Folio`)**: Dual theme (Midnight Gilded / Warm Cotton), 6 offline hardcover session book covers with a 5-chapter reader, 5 gilded collector's postage stamps in the Vault, an Obsidian-style Memory Constellation Graph (`03 图谱`) with offline explainable auto-linking, shortest-path exploration, and manual Obsidian `related` threads, plus a shortId-gated wax-seal irreversible session seal drawer.
 
-- **Situations, not assertions.** Each session keeps a page: the one thing happening now, corrections made this session, what is still open. The global layer only points at sessions and never rewrites them; retired conclusions keep the reason they were retired.
-- **One pen.** Work and companionship are written in the same voice. A 4-line writing floor opens every session and is never trimmed — continuity lives in how things are said, not only in what is remembered.
-- **Two tracks.** Work sessions keep decisions, lessons and preferences, without metaphor. Companion sessions keep scenes and how *she* has been lately. Companion material never surfaces in work sessions.
-- **"Us".** `Us.md` at the vault root: a human-written base (the relationship, the manner of speaking), injected into every session, plus a few recent lines written by the model in companion sessions.
-- **Truth checked by code.** An `original` memory must match the user's own words verbatim in the raw transcript; the assistant's words never count as evidence. After sealing, the origin session's own text (page, chapters, title, evidence rows) stays out of recall and prompts; already-consolidated derivatives are not rewritten, so seal before consolidation.
-- **KV-cache safe.** The injected section is byte-stable within a session and refreshed only at session start, after consolidation, and after compaction.
-- **Plain Markdown.** The vault opens in Obsidian; every memory links back to the session it came from.
-
-## Install
+## Development & Verification
 
 ```bash
 npm install
-npm run check
-npm run build
+npm run build   # Compile dist/ and stitch client.js from src/ui/*.ts
+npm run check   # Dual tsconfig strict typecheck + lint-guard + Vitest suite
 ```
-
-Link the repository into your DSH profile's `node_modules/dsh-narrative-memory`, enable the plugin with a `vaultPath`, and restart DSH. Settings: [docs/CONFIG.md](./docs/CONFIG.md). Structure: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md). Plans and rejected ideas: [docs/ROADMAP.md](./docs/ROADMAP.md).
-
-This Chinese plugin is the original; the English sibling repository **Aspectual Memory** was derived from it later. Both share one idea — every memory states its aspect — but realize it differently: English builds aspect into verb morphology (hence its four-slot sentence shape), while Chinese marks aspect with particles (在 / 了 / 过 / 还没), so structure is required only at a few load-bearing points. The theory write-ups live in the English repository's own `docs/`.
 
 ## License
 

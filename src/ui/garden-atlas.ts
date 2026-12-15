@@ -344,7 +344,6 @@ function computeConstellationLayout(input: {
 export function GardenAtlasPane(props: {
   initialData?: GraphPayload | null
   initialSelectedId?: string | null
-  onJumpPane?: (pane: 'workspaces' | 'vault' | 'horizon' | 'us') => void
 }): VNode {
   const [data, setData] = useState<GraphPayload | null>(props.initialData ?? null)
   const [loading, setLoading] = useState(props.initialData === undefined)
@@ -377,10 +376,12 @@ export function GardenAtlasPane(props: {
     my: number
     ox: number
     oy: number
+    moved: boolean
   } | null>(null)
   const [linkTargetId, setLinkTargetId] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [suppressClickUntil, setSuppressClickUntil] = useState(0)
 
   const loadGraph = async (withArchived = includeArchived): Promise<void> => {
     setLoading(true)
@@ -548,26 +549,34 @@ export function GardenAtlasPane(props: {
     if (nodeEl) {
       const nid = nodeEl.getAttribute('data-star-id') ?? ''
       const cur = nodeOffsets[nid] ?? { x: 0, y: 0 }
-      setDragState({ kind: 'node', nodeId: nid, mx: e.clientX, my: e.clientY, ox: cur.x, oy: cur.y })
+      setDragState({ kind: 'node', nodeId: nid, mx: e.clientX, my: e.clientY, ox: cur.x, oy: cur.y, moved: false })
       return
     }
-    setDragState({ kind: 'pan', mx: e.clientX, my: e.clientY, ox: pan.x, oy: pan.y })
+    setDragState({ kind: 'pan', mx: e.clientX, my: e.clientY, ox: pan.x, oy: pan.y, moved: false })
   }
 
   const onCanvasMouseMove = (e: MouseEvent): void => {
     if (!dragState) return
-    const dx = (e.clientX - dragState.mx) / zoom
-    const dy = (e.clientY - dragState.my) / zoom
+    const rawDx = e.clientX - dragState.mx
+    const rawDy = e.clientY - dragState.my
+    const hasMoved = dragState.moved || Math.hypot(rawDx, rawDy) > 4
+    if (!hasMoved) return
+    if (!dragState.moved) setDragState({ ...dragState, moved: true })
+    const dx = rawDx / zoom
+    const dy = rawDy / zoom
     if (dragState.kind === 'node' && dragState.nodeId) {
       const nid = dragState.nodeId
       setNodeOffsets((prev) => ({ ...prev, [nid]: { x: dragState.ox + dx, y: dragState.oy + dy } }))
     } else {
-      setPan({ x: dragState.ox + (e.clientX - dragState.mx), y: dragState.oy + (e.clientY - dragState.my) })
+      setPan({ x: dragState.ox + rawDx, y: dragState.oy + rawDy })
     }
   }
 
   const onCanvasMouseUp = (): void => {
-    if (dragState) setDragState(null)
+    if (dragState) {
+      if (dragState.moved) setSuppressClickUntil(Date.now() + 180)
+      setDragState(null)
+    }
   }
 
   const onCanvasWheel = (e: WheelEvent): void => {
@@ -578,6 +587,7 @@ export function GardenAtlasPane(props: {
 
   const onStarClick = (nodeId: string, e: MouseEvent): void => {
     e.stopPropagation()
+    if (Date.now() < suppressClickUntil) return
     setNotice(null)
     if (pathMode) {
       if (!pathEnds.start || (pathEnds.start && pathEnds.end)) {

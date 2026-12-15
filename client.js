@@ -207,15 +207,12 @@ window.__ModuleLoader__.load({
     }
     // ── theme.js ───────────────────────────────────────────
     /**
-     * Classical Editorial, Gilded Botanical Line-Art & «Library of Babel»
-     * Ornate Collector's Ticket + Session Book Cover Design System (`src/ui/theme.ts`).
-     *
-     * Visual anchors:
-     *  - 19th-century European literary supplement (`HEIMA ILLUSTRÉ`) double-hairline masthead
-     *  - Large asymmetrical engraved botanical background watermarks (`FLORA`) — unique per page
-     *  - Ornate scalloped-corner collector's ticket stub (`Yau & Kael Cinema` / Library of Babel)
-     *  - «One Session, One Book» gilded hardcover covers opening into tabbed reading folios
-     *  - Forking-vine 1-hop botanical relationship drawer
+     * Classical Editorial & «Library of Babel» Design System (`src/ui/theme.ts`):
+     *  - Dual theme: Midnight Gilded (`午夜鎏金`) + Warm Cotton (`暖棉纸`)
+     *  - Double-hairline editorial masthead & subtle Baroque corner filigree
+     *  - «One Session, One Book» full-bleed gilded hardcover shelf & 5-chapter reader
+     *  - Scalloped collector's tickets (clean full-width in right sidebar; dark-ground gilded postage stamps in Vault)
+     *  - Crimson-gold 1-hop relationship drawer, antique wax seal / brass key props, and Memory Constellation styling
      */
 
     /** Single-encoded `#` (%23g) fractal paper grain — NEVER double-encode (%2523). */
@@ -352,8 +349,8 @@ window.__ModuleLoader__.load({
             ...revisits.map((rev, idx) => h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim())),
         ];
         return h('article', {
-            className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
-        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), stamp
+            className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' || m.status === 'archived' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
+        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'archived' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '冷库') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), stamp
             ? h('div', { className: 'nm-ticket-stage' }, h('div', { className: 'nm-ticket-prose' }, ...proseChildren), h('div', { className: 'nm-ticket-stamp-frame', 'aria-hidden': 'true' }, h('img', {
                 className: 'nm-ticket-stamp-img',
                 src: assetUrl(stamp.file),
@@ -1183,7 +1180,6 @@ window.__ModuleLoader__.load({
       background: var(--nm-gold-soft);
     }
     .nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-    .nm-dot-origin { background: var(--nm-gold); }
     .nm-dot-sup { background: var(--nm-danger); }
     .nm-dot-dig { background: #E3B668; box-shadow: 0 0 6px rgba(227, 182, 104, 0.65); }
     .nm-dot-man { background: var(--nm-thread); }
@@ -1219,20 +1215,12 @@ window.__ModuleLoader__.load({
     .nm-atlas-svg { width: 100%; height: 490px; display: block; }
     .nm-atlas-guide { stroke: var(--nm-rule); stroke-width: 0.75; stroke-dasharray: 3 5; }
     .nm-atlas-orbit { fill: none; stroke: var(--nm-gold-rule); stroke-width: 0.85; stroke-dasharray: 2 4; }
-    .nm-atlas-tick { stroke: var(--nm-gold-rule); stroke-width: 0.9; opacity: .65; }
-    .nm-atlas-tier-label {
-      fill: var(--nm-gold);
-      font: 500 10px/1 var(--nm-serif);
-      letter-spacing: .16em;
-      opacity: .78;
-    }
 
     .nm-atlas-edge {
       fill: none;
       stroke-linecap: round;
       transition: opacity 180ms ease, stroke-width 180ms ease;
     }
-    .nm-edge-origin { stroke: color-mix(in srgb, var(--nm-gold) 52%, var(--nm-rule)); stroke-width: 1.15; opacity: .66; }
     .nm-edge-supersedes { stroke: var(--nm-danger); stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .88; }
     .nm-edge-digested { stroke: var(--nm-gold); stroke-width: 1.85; opacity: .92; }
     .nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-thread); stroke-width: 1.75; opacity: .92; }
@@ -1250,8 +1238,6 @@ window.__ModuleLoader__.load({
     }
     .nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.5; }
     .nm-node-halo { fill: none; stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
-    .nm-node-void .nm-node-disc { stroke-dasharray: 3 2; opacity: .68; }
-    .nm-node-glyph { font: 600 13px/1 var(--nm-serif); pointer-events: none; }
     .nm-node-label {
       fill: var(--nm-ink);
       font: 500 10.5px/1 var(--nm-serif);
@@ -1276,31 +1262,12 @@ window.__ModuleLoader__.load({
       padding-top: 12px;
       border-top: 1px dashed var(--nm-gold-rule);
     }
-    .nm-atlas-sess-card {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 12px 14px;
-      border-radius: 8px;
-      border: 1px solid var(--nm-gold-rule);
-      background: var(--nm-ticket);
-    }
     .nm-link-drawer {
       margin-top: 10px;
       padding: 10px 12px;
       border-radius: 7px;
       border: 1px dotted color-mix(in srgb, var(--nm-thread) 56%, var(--nm-gold-rule));
       background: color-mix(in srgb, var(--nm-surface) 88%, transparent);
-    }
-    .nm-link-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid color-mix(in srgb, var(--nm-thread) 56%, var(--nm-rule));
-      background: color-mix(in srgb, var(--nm-thread) 12%, transparent);
-      font-size: 11px;
     }
     .nm-link-jump {
       background: none;
@@ -1674,6 +1641,7 @@ window.__ModuleLoader__.load({
         const [linkTargetId, setLinkTargetId] = useState('');
         const [busy, setBusy] = useState(false);
         const [notice, setNotice] = useState(null);
+        const [suppressClickUntil, setSuppressClickUntil] = useState(0);
         const loadGraph = async (withArchived = includeArchived) => {
             setLoading(true);
             const res = await apiRequest(`/graph${withArchived ? '?includeArchived=1' : ''}`);
@@ -1831,27 +1799,37 @@ window.__ModuleLoader__.load({
             if (nodeEl) {
                 const nid = nodeEl.getAttribute('data-star-id') ?? '';
                 const cur = nodeOffsets[nid] ?? { x: 0, y: 0 };
-                setDragState({ kind: 'node', nodeId: nid, mx: e.clientX, my: e.clientY, ox: cur.x, oy: cur.y });
+                setDragState({ kind: 'node', nodeId: nid, mx: e.clientX, my: e.clientY, ox: cur.x, oy: cur.y, moved: false });
                 return;
             }
-            setDragState({ kind: 'pan', mx: e.clientX, my: e.clientY, ox: pan.x, oy: pan.y });
+            setDragState({ kind: 'pan', mx: e.clientX, my: e.clientY, ox: pan.x, oy: pan.y, moved: false });
         };
         const onCanvasMouseMove = (e) => {
             if (!dragState)
                 return;
-            const dx = (e.clientX - dragState.mx) / zoom;
-            const dy = (e.clientY - dragState.my) / zoom;
+            const rawDx = e.clientX - dragState.mx;
+            const rawDy = e.clientY - dragState.my;
+            const hasMoved = dragState.moved || Math.hypot(rawDx, rawDy) > 4;
+            if (!hasMoved)
+                return;
+            if (!dragState.moved)
+                setDragState({ ...dragState, moved: true });
+            const dx = rawDx / zoom;
+            const dy = rawDy / zoom;
             if (dragState.kind === 'node' && dragState.nodeId) {
                 const nid = dragState.nodeId;
                 setNodeOffsets((prev) => ({ ...prev, [nid]: { x: dragState.ox + dx, y: dragState.oy + dy } }));
             }
             else {
-                setPan({ x: dragState.ox + (e.clientX - dragState.mx), y: dragState.oy + (e.clientY - dragState.my) });
+                setPan({ x: dragState.ox + rawDx, y: dragState.oy + rawDy });
             }
         };
         const onCanvasMouseUp = () => {
-            if (dragState)
+            if (dragState) {
+                if (dragState.moved)
+                    setSuppressClickUntil(Date.now() + 180);
                 setDragState(null);
+            }
         };
         const onCanvasWheel = (e) => {
             e.preventDefault();
@@ -1860,6 +1838,8 @@ window.__ModuleLoader__.load({
         };
         const onStarClick = (nodeId, e) => {
             e.stopPropagation();
+            if (Date.now() < suppressClickUntil)
+                return;
             setNotice(null);
             if (pathMode) {
                 if (!pathEnds.start || (pathEnds.start && pathEnds.end)) {
@@ -2458,13 +2438,14 @@ window.__ModuleLoader__.load({
     }
     // ── garden-archive.js ───────────────────────────────────────────
     /**
-     * Left Panel: «The Garden of Forking Paths» & «Library of Babel» (`src/ui/garden-archive.ts`)
-     * Five classical editorial panes:
-     *   01 工作区（气候编辑 + 历史会话名录与就地预览）
-     *   02 典藏馆（巴别图书馆：名录/票根墙切换 + 置顶 + 1 跳分岔小径）
-     *   03 视界（Horizon 底盘可写 + 本季只读 + 近 6 代快照对比）
-     *   04 我们（Us 底盘可写 + 陪伴近况只读）
-     *   05 花园（全局叙事风格与笔法标本页 + style.json 损坏只读保护）
+     * Left Panel: «Memory Garden» (`src/ui/garden-archive.ts`)
+     * Six classical editorial panes:
+     *   01 工作区（气候编辑 + 一会话即一本书精装书架与五章藏书阅读器）
+     *   02 全库（巴别典藏馆：暗底鎏金邮票卡片墙 / 折叠名录 + 置顶 + 1 跳脉络 + 冷库唤醒）
+     *   03 图谱（记忆关系星图：离线可解释推断 + 局部聚焦 + 两点寻路 + 双轨新陈代谢）
+     *   04 视界（Horizon 底盘可写 + 本季只读 + 近 6 代纯正文快照对比）
+     *   05 我们（Us 底盘可写 + 陪伴近况只读）
+     *   06 笔法（记事笔法、自定义写法参考与预设补充 + style.json 损坏只读保护）
      */
 
 
@@ -2702,9 +2683,26 @@ window.__ModuleLoader__.load({
                 setNotice({ area: 'vault', text: res.message ?? '删除失败' });
             }
         };
-        const supersededCount = vaultMemories.filter((m) => m.status === 'superseded').length;
+        const wakeArchived = async (m) => {
+            if (busy)
+                return;
+            setBusy(true);
+            const res = await apiRequest('/memory-metabolism', {
+                method: 'POST',
+                body: { id: m.id, action: 'wake' },
+            });
+            setBusy(false);
+            if (res.ok) {
+                setNotice({ area: 'vault', text: `已从冷库重新唤醒《${m.title}》。` });
+                await loadVault();
+            }
+            else {
+                setNotice({ area: 'vault', text: res.message ?? '唤醒失败' });
+            }
+        };
+        const supersededCount = vaultMemories.filter((m) => m.status === 'superseded' || m.status === 'archived').length;
         const filteredVault = vaultMemories.filter((m) => {
-            if (!showSuperseded && m.status === 'superseded')
+            if (!showSuperseded && (m.status === 'superseded' || m.status === 'archived'))
                 return false;
             if (kindFilter !== 'all' && m.kind !== kindFilter)
                 return false;
@@ -2715,6 +2713,8 @@ window.__ModuleLoader__.load({
         });
         const renderVaultActions = (m) => h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
             ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
+            : null, m.status === 'archived'
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void wakeArchived(m) }, '从冷库唤醒')
             : null, m.status === 'superseded'
             ? confirmDeleteMem === m.id
                 ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) }, '确认删除？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) }, '算了'))
@@ -2817,7 +2817,7 @@ window.__ModuleLoader__.load({
                         setShowSuperseded(!showSuperseded);
                         setConfirmDeleteMem(null);
                     },
-                }, showSuperseded ? `隐藏已作废 (${String(supersededCount)})` : `显示已作废 (${String(supersededCount)})`)
+                }, showSuperseded ? `隐藏已作废/冷库 (${String(supersededCount)})` : `显示已作废/冷库 (${String(supersededCount)})`)
                 : null), filteredVault.length === 0
                 ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
                 : viewMode === 'tickets'
@@ -2838,7 +2838,7 @@ window.__ModuleLoader__.load({
                     })))
                     : h('div', { className: 'nm-cat-list' }, ...filteredVault.map((m) => {
                         const open = Boolean(expandedIds[m.id]);
-                        return h('div', { key: m.id, className: `nm-cat-item ${m.status === 'superseded' ? 'nm-cat-void' : ''}` }, h('button', {
+                        return h('div', { key: m.id, className: `nm-cat-item ${m.status === 'superseded' || m.status === 'archived' ? 'nm-cat-void' : ''}` }, h('button', {
                             type: 'button',
                             className: 'nm-cat-row',
                             'aria-expanded': open,
@@ -2864,12 +2864,8 @@ window.__ModuleLoader__.load({
                             : null);
                     })))
             : null, 
-        // ── 03 Genealogy Atlas & Celestial Astrolabe ───────────────────────────
-        pane === 'atlas'
-            ? h(GardenAtlasPane, {
-                onJumpPane: (target) => setPane(target),
-            })
-            : null, 
+        // ── 03 Memory Constellation Atlas ──────────────────────────────────────
+        pane === 'atlas' ? h(GardenAtlasPane, {}) : null, 
         // ── 04 Horizon ─────────────────────────────────────────────────────────
         pane === 'horizon'
             ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻视界 · Horizon'), h('span', { className: 'nm-sec-sub' }, `第 ${String(horizon?.version ?? 0)} 版 · 模型上限 ${String(horizon?.seasonMaxChars ?? 300)} 字`)), h('div', { className: 'nm-muted' }, '常驻底盘（只有你能写，模型永不覆写）'), h('textarea', {

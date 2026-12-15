@@ -1,13 +1,10 @@
 /**
- * Classical Editorial, Gilded Botanical Line-Art & «Library of Babel»
- * Ornate Collector's Ticket + Session Book Cover Design System (`src/ui/theme.ts`).
- *
- * Visual anchors:
- *  - 19th-century European literary supplement (`HEIMA ILLUSTRÉ`) double-hairline masthead
- *  - Large asymmetrical engraved botanical background watermarks (`FLORA`) — unique per page
- *  - Ornate scalloped-corner collector's ticket stub (`Yau & Kael Cinema` / Library of Babel)
- *  - «One Session, One Book» gilded hardcover covers opening into tabbed reading folios
- *  - Forking-vine 1-hop botanical relationship drawer
+ * Classical Editorial & «Library of Babel» Design System (`src/ui/theme.ts`):
+ *  - Dual theme: Midnight Gilded (`午夜鎏金`) + Warm Cotton (`暖棉纸`)
+ *  - Double-hairline editorial masthead & subtle Baroque corner filigree
+ *  - «One Session, One Book» full-bleed gilded hardcover shelf & 5-chapter reader
+ *  - Scalloped collector's tickets (clean full-width in right sidebar; dark-ground gilded postage stamps in Vault)
+ *  - Crimson-gold 1-hop relationship drawer, antique wax seal / brass key props, and Memory Constellation styling
  */
 
 import './react-env.js'
@@ -251,7 +248,7 @@ export function CollectorTicket(props: {
   return h(
     'article',
     {
-      className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
+      className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' || m.status === 'archived' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
     },
     h(
       'div',
@@ -263,6 +260,7 @@ export function CollectorTicket(props: {
         h('span', { className: 'nm-ticket-title' }, m.title),
         h('span', { className: 'nm-stamp' }, kindLabel(m.kind)),
         m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null,
+        m.status === 'archived' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '冷库') : null,
         m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null,
       ),
       stamp
@@ -1224,7 +1222,6 @@ export const CLIENT_CSS = `
   background: var(--nm-gold-soft);
 }
 .nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.nm-dot-origin { background: var(--nm-gold); }
 .nm-dot-sup { background: var(--nm-danger); }
 .nm-dot-dig { background: #E3B668; box-shadow: 0 0 6px rgba(227, 182, 104, 0.65); }
 .nm-dot-man { background: var(--nm-thread); }
@@ -1260,20 +1257,12 @@ export const CLIENT_CSS = `
 .nm-atlas-svg { width: 100%; height: 490px; display: block; }
 .nm-atlas-guide { stroke: var(--nm-rule); stroke-width: 0.75; stroke-dasharray: 3 5; }
 .nm-atlas-orbit { fill: none; stroke: var(--nm-gold-rule); stroke-width: 0.85; stroke-dasharray: 2 4; }
-.nm-atlas-tick { stroke: var(--nm-gold-rule); stroke-width: 0.9; opacity: .65; }
-.nm-atlas-tier-label {
-  fill: var(--nm-gold);
-  font: 500 10px/1 var(--nm-serif);
-  letter-spacing: .16em;
-  opacity: .78;
-}
 
 .nm-atlas-edge {
   fill: none;
   stroke-linecap: round;
   transition: opacity 180ms ease, stroke-width 180ms ease;
 }
-.nm-edge-origin { stroke: color-mix(in srgb, var(--nm-gold) 52%, var(--nm-rule)); stroke-width: 1.15; opacity: .66; }
 .nm-edge-supersedes { stroke: var(--nm-danger); stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .88; }
 .nm-edge-digested { stroke: var(--nm-gold); stroke-width: 1.85; opacity: .92; }
 .nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-thread); stroke-width: 1.75; opacity: .92; }
@@ -1291,8 +1280,6 @@ export const CLIENT_CSS = `
 }
 .nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.5; }
 .nm-node-halo { fill: none; stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
-.nm-node-void .nm-node-disc { stroke-dasharray: 3 2; opacity: .68; }
-.nm-node-glyph { font: 600 13px/1 var(--nm-serif); pointer-events: none; }
 .nm-node-label {
   fill: var(--nm-ink);
   font: 500 10.5px/1 var(--nm-serif);
@@ -1317,31 +1304,12 @@ export const CLIENT_CSS = `
   padding-top: 12px;
   border-top: 1px dashed var(--nm-gold-rule);
 }
-.nm-atlas-sess-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--nm-gold-rule);
-  background: var(--nm-ticket);
-}
 .nm-link-drawer {
   margin-top: 10px;
   padding: 10px 12px;
   border-radius: 7px;
   border: 1px dotted color-mix(in srgb, var(--nm-thread) 56%, var(--nm-gold-rule));
   background: color-mix(in srgb, var(--nm-surface) 88%, transparent);
-}
-.nm-link-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--nm-thread) 56%, var(--nm-rule));
-  background: color-mix(in srgb, var(--nm-thread) 12%, transparent);
-  font-size: 11px;
 }
 .nm-link-jump {
   background: none;

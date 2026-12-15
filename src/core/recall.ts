@@ -443,6 +443,7 @@ export function rankMemoriesBm25(input: {
   includeCold?: boolean
   workRecallIncludeCompanion?: boolean
   limit?: number
+  now?: Date
   sessionNotesBySession?: ReadonlyMap<string, readonly SessionNoteEntry[]>
 }): RankedMemoryHit[] {
   const queryTokens = tokenizeForBm25(input.query)
@@ -489,6 +490,7 @@ export function rankMemoriesBm25(input: {
     df.set(qt, count)
   }
 
+  const nowMs = (input.now ?? new Date()).getTime()
   const scored: { memory: MemoryRecord; score: number }[] = []
   for (const d of docs) {
     let score = 0
@@ -504,7 +506,7 @@ export function rankMemoriesBm25(input: {
       const kindBoost = d.memory.kind === 'decision' ? 1.1 : 1.0
       const activeBoost = d.memory.status === 'active' ? 1.0 : 0.7
       const refIso = d.memory.lastRecalledAt || d.memory.updatedAt || d.memory.createdAt
-      const ageDays = refIso ? Math.max(0, (Date.now() - Date.parse(refIso)) / 86_400_000) : 0
+      const ageDays = refIso ? Math.max(0, (nowMs - Date.parse(refIso)) / 86_400_000) : 0
       const halfLife = d.memory.track === 'companion' ? 65 : 30
       const decay = Number.isFinite(ageDays) ? Math.pow(0.5, ageDays / halfLife) : 1
       const vitalityFactor = 0.84 + 0.16 * decay + Math.min(0.08, Math.log1p(d.memory.recallCount ?? 0) * 0.03)

@@ -1,11 +1,12 @@
 /**
- * Left Panel: «The Garden of Forking Paths» & «Library of Babel» (`src/ui/garden-archive.ts`)
- * Five classical editorial panes:
- *   01 工作区（气候编辑 + 历史会话名录与就地预览）
- *   02 典藏馆（巴别图书馆：名录/票根墙切换 + 置顶 + 1 跳分岔小径）
- *   03 视界（Horizon 底盘可写 + 本季只读 + 近 6 代快照对比）
- *   04 我们（Us 底盘可写 + 陪伴近况只读）
- *   05 花园（全局叙事风格与笔法标本页 + style.json 损坏只读保护）
+ * Left Panel: «Memory Garden» (`src/ui/garden-archive.ts`)
+ * Six classical editorial panes:
+ *   01 工作区（气候编辑 + 一会话即一本书精装书架与五章藏书阅读器）
+ *   02 全库（巴别典藏馆：暗底鎏金邮票卡片墙 / 折叠名录 + 置顶 + 1 跳脉络 + 冷库唤醒）
+ *   03 图谱（记忆关系星图：离线可解释推断 + 局部聚焦 + 两点寻路 + 双轨新陈代谢）
+ *   04 视界（Horizon 底盘可写 + 本季只读 + 近 6 代纯正文快照对比）
+ *   05 我们（Us 底盘可写 + 陪伴近况只读）
+ *   06 笔法（记事笔法、自定义写法参考与预设补充 + style.json 损坏只读保护）
  */
 
 import './react-env.js'
@@ -306,10 +307,26 @@ export function GardenArchivePage(): VNode {
     }
   }
 
-  const supersededCount = vaultMemories.filter((m) => m.status === 'superseded').length
+  const wakeArchived = async (m: PanelMemory): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    const res = await apiRequest('/memory-metabolism', {
+      method: 'POST',
+      body: { id: m.id, action: 'wake' },
+    })
+    setBusy(false)
+    if (res.ok) {
+      setNotice({ area: 'vault', text: `已从冷库重新唤醒《${m.title}》。` })
+      await loadVault()
+    } else {
+      setNotice({ area: 'vault', text: res.message ?? '唤醒失败' })
+    }
+  }
+
+  const supersededCount = vaultMemories.filter((m) => m.status === 'superseded' || m.status === 'archived').length
 
   const filteredVault = vaultMemories.filter((m) => {
-    if (!showSuperseded && m.status === 'superseded') return false
+    if (!showSuperseded && (m.status === 'superseded' || m.status === 'archived')) return false
     if (kindFilter !== 'all' && m.kind !== kindFilter) return false
     const q = query.trim().toLowerCase()
     if (!q) return true
@@ -330,6 +347,13 @@ export function GardenArchivePage(): VNode {
             'button',
             { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
             m.pinned ? '✦ 已置顶' : '置顶',
+          )
+        : null,
+      m.status === 'archived'
+        ? h(
+            'button',
+            { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void wakeArchived(m) },
+            '从冷库唤醒',
           )
         : null,
       m.status === 'superseded'
@@ -612,7 +636,7 @@ export function GardenArchivePage(): VNode {
                         setConfirmDeleteMem(null)
                       },
                     },
-                    showSuperseded ? `隐藏已作废 (${String(supersededCount)})` : `显示已作废 (${String(supersededCount)})`,
+                    showSuperseded ? `隐藏已作废/冷库 (${String(supersededCount)})` : `显示已作废/冷库 (${String(supersededCount)})`,
                   )
                 : null,
             ),
@@ -646,7 +670,7 @@ export function GardenArchivePage(): VNode {
                       const open = Boolean(expandedIds[m.id])
                       return h(
                         'div',
-                        { key: m.id, className: `nm-cat-item ${m.status === 'superseded' ? 'nm-cat-void' : ''}` },
+                        { key: m.id, className: `nm-cat-item ${m.status === 'superseded' || m.status === 'archived' ? 'nm-cat-void' : ''}` },
                         h(
                           'button',
                           {
@@ -694,12 +718,8 @@ export function GardenArchivePage(): VNode {
           )
         : null,
 
-      // ── 03 Genealogy Atlas & Celestial Astrolabe ───────────────────────────
-      pane === 'atlas'
-        ? h(GardenAtlasPane, {
-            onJumpPane: (target: PaneId) => setPane(target),
-          })
-        : null,
+      // ── 03 Memory Constellation Atlas ──────────────────────────────────────
+      pane === 'atlas' ? h(GardenAtlasPane, {}) : null,
 
       // ── 04 Horizon ─────────────────────────────────────────────────────────
       pane === 'horizon'
