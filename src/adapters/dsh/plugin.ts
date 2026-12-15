@@ -140,10 +140,52 @@ function deriveTitleFromText(text: string): string | null {
   return clean.length > 18 ? `${clean.slice(0, 18)}…` : clean
 }
 
+async function probeHostSessionObject(ctx: Pick<CordisLike, 'get'>, hostId: string): Promise<unknown> {
+  for (const svcName of ['sessions', 'sessionManager', 'session', 'conversation', 'conversations']) {
+    try {
+      const svc = ctx.get(svcName) as
+        | {
+            get?: (id: string) => unknown
+            getSession?: (id: string) => unknown
+            find?: (id: string) => unknown
+            list?: () => unknown
+          }
+        | undefined
+      if (!svc || typeof svc !== 'object') continue
+      for (const fn of [svc.get, svc.getSession, svc.find]) {
+        if (typeof fn !== 'function') continue
+        for (const variant of normalizeHostIdVariants(hostId)) {
+          try {
+            const found = await Promise.resolve(fn.call(svc, variant))
+            if (found !== null && found !== undefined) return found
+          } catch {
+            // try next variant
+          }
+        }
+      }
+    } catch {
+      // optional service
+    }
+  }
+  return undefined
+}
+
 async function probeHostTitle(ctx: Pick<CordisLike, 'get'>, hostSessionOrId: unknown): Promise<string | undefined> {
   const unwrapped = unwrapHostSession(hostSessionOrId)
-  const direct = readStr(unwrapped, 'title') ?? readStr(hostSessionOrId, 'title')
+  const direct =
+    readStr(unwrapped, 'title') ??
+    readStr(unwrapped, 'name') ??
+    readStr(hostSessionOrId, 'title') ??
+    readStr(hostSessionOrId, 'name')
   if (direct !== undefined && !isPlaceholderTitle(direct)) return direct
+
+  const hostId = extractHostSessionId(hostSessionOrId)
+  let resolvedObj: unknown = typeof unwrapped === 'object' && unwrapped !== null ? unwrapped : undefined
+  if (resolvedObj === undefined && hostId !== null) {
+    resolvedObj = await probeHostSessionObject(ctx, hostId)
+    const objTitle = readStr(resolvedObj, 'title') ?? readStr(resolvedObj, 'name')
+    if (objTitle !== undefined && !isPlaceholderTitle(objTitle)) return objTitle
+  }
 
   try {
     const st = ctx.get('sessionTitle') as
@@ -151,13 +193,19 @@ async function probeHostTitle(ctx: Pick<CordisLike, 'get'>, hostSessionOrId: unk
       | undefined
     const fn = st?.get ?? st?.getTitle ?? st?.titleForSession
     if (typeof fn === 'function') {
-      const hostId = extractHostSessionId(hostSessionOrId)
-      const argsToTry: unknown[] = [unwrapped]
-      if (hostId !== null && hostId !== unwrapped) argsToTry.push(hostId)
+      const argsToTry: unknown[] = []
+      if (resolvedObj !== undefined) argsToTry.push(resolvedObj)
+      if (unwrapped !== undefined && unwrapped !== resolvedObj) argsToTry.push(unwrapped)
+      if (hostId !== null) {
+        for (const v of normalizeHostIdVariants(hostId)) {
+          if (!argsToTry.includes(v)) argsToTry.push(v)
+        }
+        argsToTry.push({ id: hostId })
+      }
       for (const arg of argsToTry) {
         try {
           const r = await Promise.resolve(fn.call(st, arg))
-          const t = typeof r === 'string' ? r.trim() : readStr(r, 'title')
+          const t = typeof r === 'string' ? r.trim() : (readStr(r, 'title') ?? readStr(r, 'name'))
           if (t !== undefined && !isPlaceholderTitle(t)) return t
         } catch {
           // try next arg shape
@@ -221,6 +269,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
 
   // Thin persistent hostSessionId -> nsSessionId map + live standing text cache
   const hostToNs = new Map<string, string>()
+  const hostSessionRefByNs = new Map<string, unknown>()
   const snapshotTextByNs = new Map<string, string>()
   const accMap = new Map<string, TurnAcc>()
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -295,7 +344,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const folio = await engine.folioStore.readFolio(nsId)
     if (folio === null || folio.meta.status === 'sealed') return null
 
-    const probeArg = hostSessionOrId ?? lookupHostIdForNs(nsId)
+    if (typeof hostSessionOrId === 'object' && hostSessionOrId !== null) {
+      hostSessionRefByNs.set(nsId, hostSessionOrId)
+    }
+    const probeArg = hostSessionOrId ?? hostSessionRefByNs.get(nsId) ?? lookupHostIdForNs(nsId)
     const liveTitle = probeArg !== null && probeArg !== undefined ? await probeHostTitle(ctx, probeArg) : undefined
     if (liveTitle !== undefined && liveTitle !== folio.meta.title) {
       await engine.folioStore.updateMeta(nsId, { title: liveTitle })
@@ -356,6 +408,9 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       await engine.livingDocs.ensureWorkspaceClimate(workspace, style.userReferenceLabel)
     }
     for (const v of normalizeHostIdVariants(hostId)) hostToNs.set(v, folio.meta.id)
+    if (typeof hostSessionOrId === 'object' && hostSessionOrId !== null) {
+      hostSessionRefByNs.set(folio.meta.id, hostSessionOrId)
+    }
     await saveHostMap()
     await warmSnapshot(folio.meta.id)
     return folio.meta.id
@@ -532,6 +587,19 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       if (type === 'session/start') {
         enqueue(hostId, async () => {
           await ensureMappedSession(hostSession)
+        })
+        return
+      }
+      if (type === 'session/title' || type === 'session/updated' || type === 'session/renamed') {
+        enqueue(hostId, async () => {
+          const nsId = lookupNsId(hostId)
+          if (nsId === null) return
+          const eventTitle = readStr(readField(event, 'data'), 'title') ?? readStr(event, 'title')
+          if (eventTitle !== undefined && !isPlaceholderTitle(eventTitle)) {
+            await engine.folioStore.updateMeta(nsId, { title: eventTitle })
+          } else {
+            await syncSessionTitle(nsId, hostSession)
+          }
         })
         return
       }

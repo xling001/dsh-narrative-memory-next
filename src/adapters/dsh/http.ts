@@ -244,6 +244,18 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         return ok(res, { sealed: true, id: nsId })
       }
 
+      if (route === '/session-title' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
+        const title = typeof body['title'] === 'string' ? body['title'].trim() : ''
+        if (title.length === 0) return fail(res, 400, 'invalid_input', '会话标题不能为空')
+        if (title.length > 80) return fail(res, 400, 'invalid_input', '会话标题请控制在 80 字以内')
+        const updated = await engine.folioStore.updateMeta(nsId, { title })
+        if (updated === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
+        return ok(res, { id: nsId, title: updated.title })
+      }
+
       // ── 2. Workspaces & Historical Session List ────────────────────────────
       if (route === '/workspaces' && method === 'GET') {
         const [sessions, climateSlugs, styleRes] = await Promise.all([

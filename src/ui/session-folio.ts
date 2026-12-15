@@ -57,6 +57,8 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const [notice, setNotice] = useState<{ area: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
+  const [titleEditing, setTitleEditing] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
 
   const refresh = async (): Promise<void> => {
     if (!hostId) return
@@ -68,6 +70,23 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     }
   }
 
+  const saveSessionTitle = async (): Promise<void> => {
+    const clean = titleDraft.trim()
+    if (!clean || !hostId || busy) return
+    setBusy(true)
+    const res = await apiRequest('/session-title', {
+      method: 'POST',
+      body: { hostId, title: clean },
+    })
+    setBusy(false)
+    if (res.ok) {
+      setTitleEditing(false)
+      await refresh()
+    } else {
+      setNotice({ area: 'notes', text: res.message ?? '修改会话标题失败' })
+    }
+  }
+
   useEffect(() => {
     setConfirmDel(-1)
     setConfirmDeleteMem(null)
@@ -76,6 +95,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     setNoteTarget('')
     setSealOpen(false)
     setSealInput('')
+    setTitleEditing(false)
     setNotice(null)
     void refresh()
   }, [hostId])
@@ -380,7 +400,43 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
         h('span', null, 'SESSION FOLIO'),
         h('span', null, `${d.workspace} · ${formatCnDate()}`),
       ),
-      h('div', { className: 'nm-mast-title', style: { fontSize: '17px' } }, d.title),
+      titleEditing
+        ? h(
+            'div',
+            { className: 'nm-row', style: { justifyContent: 'center', margin: '10px 0 4px' } },
+            h('input', {
+              className: 'nm-input',
+              style: { maxWidth: '220px', textAlign: 'center', padding: '4px 8px' },
+              value: titleDraft,
+              onInput: (e: Event) => setTitleDraft((e.target as HTMLInputElement).value),
+              onKeyDown: (e: KeyboardEvent) => {
+                if (e.key === 'Enter') void saveSessionTitle()
+                if (e.key === 'Escape') setTitleEditing(false)
+              },
+            }),
+            h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void saveSessionTitle() }, '保存'),
+            h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setTitleEditing(false) }, '取消'),
+          )
+        : h(
+            'div',
+            { className: 'nm-mast-title-row' },
+            h('div', { className: 'nm-mast-title', style: { fontSize: '17px', margin: 0 } }, d.title),
+            d.status !== 'sealed'
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'nm-title-edit-btn',
+                    title: '修改本场记忆库标题',
+                    onClick: () => {
+                      setTitleDraft(d.title)
+                      setTitleEditing(true)
+                    },
+                  },
+                  '✎',
+                )
+              : null,
+          ),
       h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` }),
     ),
     h(

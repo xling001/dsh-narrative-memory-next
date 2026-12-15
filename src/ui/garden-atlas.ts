@@ -13,7 +13,6 @@
 import './react-env.js'
 import {
   apiRequest,
-  assetUrl,
   kindLabel,
   trackLabel,
   type GraphEdgeItem,
@@ -21,7 +20,6 @@ import {
   type GraphPayload,
   type PanelMemory,
 } from './api.js'
-import { pickStampPlate } from './artwork.js'
 import type { Child, VNode } from './react-env.js'
 import { CollectorTicket, FrameCorners } from './theme.js'
 
@@ -164,7 +162,7 @@ function computeConstellationLayout(input: {
     const hop2 = nodes.filter((n) => localHops.get(n.id) === 2).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
     const centerNode = nodes.find((n) => n.id === focusId)
     if (centerNode) {
-      raw.set(centerNode.id, { node: centerNode, x: CENTER_X, y: CENTER_Y, vx: 0, vy: 0, r: 24 })
+      raw.set(centerNode.id, { node: centerNode, x: CENTER_X, y: CENTER_Y, vx: 0, vy: 0, r: 16 })
     }
     hop1.forEach((n, i) => {
       const ang = -Math.PI / 2 + (i / Math.max(1, hop1.length)) * Math.PI * 2
@@ -175,7 +173,7 @@ function computeConstellationLayout(input: {
         y: CENTER_Y + Math.sin(ang) * rad,
         vx: 0,
         vy: 0,
-        r: Math.min(22, 15 + n.degree * 1.6),
+        r: Math.min(15, 10 + n.degree * 1.1),
       })
     })
     hop2.forEach((n, i) => {
@@ -186,7 +184,7 @@ function computeConstellationLayout(input: {
         y: CENTER_Y + Math.sin(ang) * 232,
         vx: 0,
         vy: 0,
-        r: Math.min(19, 14 + n.degree * 1.1),
+        r: Math.min(13, 9 + n.degree * 0.8),
       })
     })
   } else {
@@ -201,7 +199,7 @@ function computeConstellationLayout(input: {
       const ang = i * GOLDEN_ANGLE
       // Subtle horizontal bias by track when viewing all tracks so Work & Companion subtly breathe apart
       const trackBias = n.track === 'companion' ? 36 : -36
-      const r = Math.min(23, 14.5 + Math.min(5, n.degree) * 1.7 + (n.pinned ? 1.5 : 0))
+      const r = Math.min(16, 9.5 + Math.min(5, n.degree) * 1.2 + (n.pinned ? 1.5 : 0))
       raw.set(n.id, {
         node: n,
         x: CENTER_X + Math.cos(ang) * rad + (connected.length > 1 ? trackBias : 0),
@@ -288,7 +286,7 @@ function computeConstellationLayout(input: {
         const ang = Math.PI * 0.16 + ratio * Math.PI * 0.68
         const x = CENTER_X + Math.cos(ang) * 355
         const y = Math.min(CANVAS_H - 54, CENTER_Y + 62 + Math.sin(ang) * 185)
-        raw.set(n.id, { node: n, x, y, vx: 0, vy: 0, r: 14 })
+        raw.set(n.id, { node: n, x, y, vx: 0, vy: 0, r: 9.5 })
       })
     }
   }
@@ -603,14 +601,27 @@ export function GardenAtlasPane(props: {
     setLinkTargetId('')
   }
 
-  // Build SVG clip-path defs for miniature gilded-stamp medallions
-  const clipDefs: Child[] = []
-  for (const star of placed.values()) {
-    const cid = `nm-sclip-${star.node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
-    clipDefs.push(
-      h('clipPath', { key: cid, id: cid }, h('circle', { cx: star.x, cy: star.y, r: Math.max(8, star.r - 2.4) })),
+  // Build directional SVG arrowhead markers for directed lineage curves (`supersedes` / `digested`)
+  const arrowMarker = (id: string, color: string): Child =>
+    h(
+      'marker',
+      {
+        key: id,
+        id,
+        viewBox: '0 0 10 10',
+        refX: 8,
+        refY: 5,
+        markerWidth: 6,
+        markerHeight: 6,
+        orient: 'auto-start-reverse',
+      },
+      h('path', { d: 'M 1.5 1.8 L 8.5 5 L 1.5 8.2 z', fill: color }),
     )
-  }
+  const svgDefs: Child[] = [
+    arrowMarker('nm-arr-sup', 'var(--nm-danger)'),
+    arrowMarker('nm-arr-dig', 'var(--nm-gold)'),
+    arrowMarker('nm-arr-man', 'var(--nm-thread)'),
+  ]
 
   return h(
     'section',
@@ -797,7 +808,7 @@ export function GardenAtlasPane(props: {
                 }
               },
             },
-            h('defs', null, ...clipDefs),
+            h('defs', null, ...svgDefs),
             h(
               'g',
               {
@@ -809,34 +820,49 @@ export function GardenAtlasPane(props: {
               h('line', { x1: CENTER_X - 280, y1: CENTER_Y, x2: CENTER_X + 280, y2: CENTER_Y, className: 'nm-atlas-guide' }),
               h('line', { x1: CENTER_X, y1: CENTER_Y - 245, x2: CENTER_X, y2: CENTER_Y + 245, className: 'nm-atlas-guide' }),
 
-              // Edges Layer
+              // Edges Layer (trimmed cleanly to orb rim so arrowheads kiss the node boundary)
               ...visibleEdges.map((edge) => {
                 const a = placed.get(edge.source)
                 const b = placed.get(edge.target)
                 if (!a || !b) return null
                 const lit = spotlightEdges.has(edge.id)
                 const dimmed = (hasSpotlight && !lit) || (metabolismLens && !lit)
-                const mx = (a.x + b.x) / 2
-                const my = (a.y + b.y) / 2
                 const dx = b.x - a.x
                 const dy = b.y - a.y
-                const curveOffset = edge.kind === 'supersedes' ? 24 : edge.kind === 'inferred' ? -14 : 12
                 const len = Math.sqrt(dx * dx + dy * dy) || 1
-                const qx = mx - (dy / len) * curveOffset
-                const qy = my + (dx / len) * curveOffset
-                const d = `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
+                const ux = dx / len
+                const uy = dy / len
+                const sx = a.x + ux * (a.r + 2)
+                const sy = a.y + uy * (a.r + 2)
+                const ex = b.x - ux * (b.r + 4)
+                const ey = b.y - uy * (b.r + 4)
+                const mx = (sx + ex) / 2
+                const my = (sy + ey) / 2
+                const curveOffset = edge.kind === 'supersedes' ? 24 : edge.kind === 'inferred' ? -15 : 14
+                const qx = mx - uy * curveOffset
+                const qy = my + ux * curveOffset
+                const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`
+                const markerEnd =
+                  edge.kind === 'supersedes'
+                    ? 'url(#nm-arr-sup)'
+                    : edge.kind === 'digested'
+                      ? 'url(#nm-arr-dig)'
+                      : edge.kind === 'wikilink'
+                        ? 'url(#nm-arr-man)'
+                        : undefined
                 return h(
                   'path',
                   {
                     key: edge.id,
                     d,
+                    markerEnd,
                     className: `nm-atlas-edge nm-edge-${edge.kind} ${lit ? 'nm-edge-lit' : ''} ${dimmed ? 'nm-atlas-dim' : ''}`,
                   },
                   h('title', null, `${edge.label}${edge.reason ? `：${edge.reason}` : ''}`),
                 )
               }),
 
-              // Memory Star Nodes
+              // Memory Jewel-Glass Orbs (clean luminous spheres with soft aura halo)
               ...[...placed.values()].map((star) => {
                 const n = star.node
                 const isSelected = effectiveSelectedId === n.id || pathEnds.start === n.id || pathEnds.end === n.id
@@ -846,15 +872,13 @@ export function GardenAtlasPane(props: {
                   (hasSpotlight && !isLit) ||
                   (metabolismLens && !isFaded && !isSelected)
                 const tone = jewelColorForMemory(n)
-                const cid = `nm-sclip-${n.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
-                const stampHref = assetUrl(pickStampPlate(n.kind).file)
                 const baseOpacity =
                   dimmed
                     ? undefined
                     : metabolismLens && isFaded
                       ? 1
                       : n.vitality.phase === 'dormant'
-                        ? 0.44
+                        ? 0.42
                         : n.vitality.phase === 'faded'
                           ? 0.62
                           : n.vitality.phase === 'settling'
@@ -875,41 +899,54 @@ export function GardenAtlasPane(props: {
                     null,
                     `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`,
                   ),
-                  isSelected || n.pinned || n.degree >= 3 || (metabolismLens && isFaded)
+                  // Soft luminous outer aura
+                  h('circle', {
+                    cx: star.x,
+                    cy: star.y,
+                    r: star.r + (isSelected ? 8.5 : 5.5),
+                    className: `nm-star-aura ${isSelected ? 'nm-aura-sel' : ''}`,
+                    fill: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
+                  }),
+                  // Optional fine champagne-gold crown ring for selected / pinned / hub stars
+                  isSelected || n.pinned || (metabolismLens && isFaded)
                     ? h('circle', {
                         cx: star.x,
                         cy: star.y,
-                        r: star.r + (isSelected ? 6 : 4),
+                        r: star.r + (isSelected ? 4.2 : 3),
                         className: 'nm-node-halo',
                         stroke: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
                       })
                     : null,
+                  // Translucent jewel-glass sphere body
                   h('circle', {
                     cx: star.x,
                     cy: star.y,
                     r: star.r,
                     className: 'nm-node-disc',
-                    stroke: tone,
+                    style: {
+                      fill: tone,
+                      fillOpacity: isSelected ? 0.78 : 0.30,
+                      stroke: tone,
+                    },
                   }),
-                  h('image', {
-                    href: stampHref,
-                    x: star.x - (star.r - 2.2),
-                    y: star.y - (star.r - 2.2),
-                    width: (star.r - 2.2) * 2,
-                    height: (star.r - 2.2) * 2,
-                    preserveAspectRatio: 'xMidYMid slice',
-                    clipPath: `url(#${cid})`,
+                  // Concentrated luminous jewel core dot
+                  h('circle', {
+                    cx: star.x,
+                    cy: star.y,
+                    r: Math.max(2.4, star.r * 0.28),
+                    className: 'nm-star-core',
+                    fill: tone,
                   }),
                   star.showLabel
                     ? h(
                         'text',
                         {
                           x: star.x,
-                          y: star.y + star.r + 14,
+                          y: star.y + star.r + 15,
                           textAnchor: 'middle',
                           className: 'nm-node-label',
                         },
-                        truncateTitle(n.label, 10),
+                        truncateTitle(n.label, 11),
                       )
                     : null,
                 )

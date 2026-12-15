@@ -606,6 +606,26 @@ export const CLIENT_CSS = `
   border-bottom: 1px solid var(--nm-rule);
   font-variant-numeric: tabular-nums;
 }
+.nm-mast-title-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  max-width: 100%;
+}
+.nm-title-edit-btn {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--nm-ink2);
+  cursor: pointer;
+  padding: 1px 5px;
+  font-size: 12px;
+  opacity: .55;
+  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.nm-title-edit-btn:hover { opacity: 1; color: var(--nm-gold); border-color: var(--nm-gold-rule); }
 .nm-mast-title {
   margin: 12px 0 4px;
   font: 600 26px/1.25 var(--nm-serif);
@@ -1232,12 +1252,11 @@ export const CLIENT_CSS = `
   border: 1px solid var(--nm-gold-rule);
   border-radius: 9px;
   background:
-    radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--nm-gold) 7%, transparent), transparent 64%),
-    color-mix(in srgb, var(--nm-surface) 92%, #120E18);
+    radial-gradient(ellipse 64% 58% at 50% 48%, color-mix(in srgb, var(--nm-accent) 11%, #231C2B), #15111B 78%);
   overflow: hidden;
   cursor: grab;
   user-select: none;
-  box-shadow: inset 0 0 28px rgba(8, 5, 14, 0.24);
+  box-shadow: inset 0 0 36px rgba(6, 3, 12, 0.45);
 }
 .nm-atlas-stage.nm-dragging { cursor: grabbing; }
 @media (prefers-color-scheme: light) {
@@ -1272,14 +1291,15 @@ export const CLIENT_CSS = `
 .nm-node-faded .nm-node-disc { stroke-dasharray: 3 2; }
 
 .nm-atlas-node { cursor: pointer; transition: opacity 180ms ease; }
+.nm-star-aura { opacity: .13; pointer-events: none; transition: opacity 180ms ease; }
+.nm-atlas-node:hover .nm-star-aura, .nm-star-aura.nm-aura-sel { opacity: .28; }
 .nm-node-disc {
-  fill: var(--nm-ticket);
-  stroke-width: 1.7;
-  filter: drop-shadow(0 3px 8px rgba(8, 5, 14, 0.34));
-  transition: stroke-width 160ms ease;
+  stroke-width: 1.6;
+  transition: stroke-width 160ms ease, fill-opacity 160ms ease;
 }
-.nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.5; }
-.nm-node-halo { fill: none; stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
+.nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.3; }
+.nm-star-core { opacity: .88; pointer-events: none; }
+.nm-node-halo { fill: none; stroke-width: 0.9; stroke-dasharray: 2.5 3; opacity: .72; pointer-events: none; }
 .nm-node-label {
   fill: var(--nm-ink);
   font: 500 10.5px/1 var(--nm-serif);

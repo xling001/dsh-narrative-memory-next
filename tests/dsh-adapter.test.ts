@@ -421,6 +421,14 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const wsSessions = (wsRes.json()['value'] as { sessions: { id: string; title: string }[] }).sessions
     expect(wsSessions.find((s) => s.id === nsId)?.title).toBe('DRC 重构咨询')
     expect((await rt.engine.folioStore.readFolio(nsId))?.meta.title).toBe('DRC 重构咨询')
+
+    // 4. Manual rename via POST /session-title updates vault immediately without consolidation
+    const renameRes = await invokeRoute(httpHandler!, 'POST', '/session-title', {
+      hostId: 'session-late-title',
+      title: '-1 测试',
+    })
+    expect(renameRes.status).toBe(200)
+    expect((await rt.engine.folioStore.readFolio(nsId))?.meta.title).toBe('-1 测试')
   })
 
   it('serves bundled offline visual assets safely and blocks path traversal or non-image files', async () => {

@@ -564,6 +564,26 @@ window.__ModuleLoader__.load({
       border-bottom: 1px solid var(--nm-rule);
       font-variant-numeric: tabular-nums;
     }
+    .nm-mast-title-row {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin: 10px 0 4px;
+      max-width: 100%;
+    }
+    .nm-title-edit-btn {
+      background: none;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: var(--nm-ink2);
+      cursor: pointer;
+      padding: 1px 5px;
+      font-size: 12px;
+      opacity: .55;
+      transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+    .nm-title-edit-btn:hover { opacity: 1; color: var(--nm-gold); border-color: var(--nm-gold-rule); }
     .nm-mast-title {
       margin: 12px 0 4px;
       font: 600 26px/1.25 var(--nm-serif);
@@ -1190,12 +1210,11 @@ window.__ModuleLoader__.load({
       border: 1px solid var(--nm-gold-rule);
       border-radius: 9px;
       background:
-        radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--nm-gold) 7%, transparent), transparent 64%),
-        color-mix(in srgb, var(--nm-surface) 92%, #120E18);
+        radial-gradient(ellipse 64% 58% at 50% 48%, color-mix(in srgb, var(--nm-accent) 11%, #231C2B), #15111B 78%);
       overflow: hidden;
       cursor: grab;
       user-select: none;
-      box-shadow: inset 0 0 28px rgba(8, 5, 14, 0.24);
+      box-shadow: inset 0 0 36px rgba(6, 3, 12, 0.45);
     }
     .nm-atlas-stage.nm-dragging { cursor: grabbing; }
     @media (prefers-color-scheme: light) {
@@ -1230,14 +1249,15 @@ window.__ModuleLoader__.load({
     .nm-node-faded .nm-node-disc { stroke-dasharray: 3 2; }
 
     .nm-atlas-node { cursor: pointer; transition: opacity 180ms ease; }
+    .nm-star-aura { opacity: .13; pointer-events: none; transition: opacity 180ms ease; }
+    .nm-atlas-node:hover .nm-star-aura, .nm-star-aura.nm-aura-sel { opacity: .28; }
     .nm-node-disc {
-      fill: var(--nm-ticket);
-      stroke-width: 1.7;
-      filter: drop-shadow(0 3px 8px rgba(8, 5, 14, 0.34));
-      transition: stroke-width 160ms ease;
+      stroke-width: 1.6;
+      transition: stroke-width 160ms ease, fill-opacity 160ms ease;
     }
-    .nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.5; }
-    .nm-node-halo { fill: none; stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
+    .nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.3; }
+    .nm-star-core { opacity: .88; pointer-events: none; }
+    .nm-node-halo { fill: none; stroke-width: 0.9; stroke-dasharray: 2.5 3; opacity: .72; pointer-events: none; }
     .nm-node-label {
       fill: var(--nm-ink);
       font: 500 10.5px/1 var(--nm-serif);
@@ -1324,7 +1344,6 @@ window.__ModuleLoader__.load({
      *    individual node dragging, zoom/pan, collision-aware labels, and dual-track metabolic
      *    vitality lens (Work editorial archive/wake vs. Companion natural living fade).
      */
-
 
 
     const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -1446,7 +1465,7 @@ window.__ModuleLoader__.load({
             const hop2 = nodes.filter((n) => localHops.get(n.id) === 2).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id));
             const centerNode = nodes.find((n) => n.id === focusId);
             if (centerNode) {
-                raw.set(centerNode.id, { node: centerNode, x: CENTER_X, y: CENTER_Y, vx: 0, vy: 0, r: 24 });
+                raw.set(centerNode.id, { node: centerNode, x: CENTER_X, y: CENTER_Y, vx: 0, vy: 0, r: 16 });
             }
             hop1.forEach((n, i) => {
                 const ang = -Math.PI / 2 + (i / Math.max(1, hop1.length)) * Math.PI * 2;
@@ -1457,7 +1476,7 @@ window.__ModuleLoader__.load({
                     y: CENTER_Y + Math.sin(ang) * rad,
                     vx: 0,
                     vy: 0,
-                    r: Math.min(22, 15 + n.degree * 1.6),
+                    r: Math.min(15, 10 + n.degree * 1.1),
                 });
             });
             hop2.forEach((n, i) => {
@@ -1468,7 +1487,7 @@ window.__ModuleLoader__.load({
                     y: CENTER_Y + Math.sin(ang) * 232,
                     vx: 0,
                     vy: 0,
-                    r: Math.min(19, 14 + n.degree * 1.1),
+                    r: Math.min(13, 9 + n.degree * 0.8),
                 });
             });
         }
@@ -1483,7 +1502,7 @@ window.__ModuleLoader__.load({
                 const ang = i * GOLDEN_ANGLE;
                 // Subtle horizontal bias by track when viewing all tracks so Work & Companion subtly breathe apart
                 const trackBias = n.track === 'companion' ? 36 : -36;
-                const r = Math.min(23, 14.5 + Math.min(5, n.degree) * 1.7 + (n.pinned ? 1.5 : 0));
+                const r = Math.min(16, 9.5 + Math.min(5, n.degree) * 1.2 + (n.pinned ? 1.5 : 0));
                 raw.set(n.id, {
                     node: n,
                     x: CENTER_X + Math.cos(ang) * rad + (connected.length > 1 ? trackBias : 0),
@@ -1568,7 +1587,7 @@ window.__ModuleLoader__.load({
                     const ang = Math.PI * 0.16 + ratio * Math.PI * 0.68;
                     const x = CENTER_X + Math.cos(ang) * 355;
                     const y = Math.min(CANVAS_H - 54, CENTER_Y + 62 + Math.sin(ang) * 185);
-                    raw.set(n.id, { node: n, x, y, vx: 0, vy: 0, r: 14 });
+                    raw.set(n.id, { node: n, x, y, vx: 0, vy: 0, r: 9.5 });
                 });
             }
         }
@@ -1855,12 +1874,22 @@ window.__ModuleLoader__.load({
             setSelectedId(nodeId);
             setLinkTargetId('');
         };
-        // Build SVG clip-path defs for miniature gilded-stamp medallions
-        const clipDefs = [];
-        for (const star of placed.values()) {
-            const cid = `nm-sclip-${star.node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-            clipDefs.push(h('clipPath', { key: cid, id: cid }, h('circle', { cx: star.x, cy: star.y, r: Math.max(8, star.r - 2.4) })));
-        }
+        // Build directional SVG arrowhead markers for directed lineage curves (`supersedes` / `digested`)
+        const arrowMarker = (id, color) => h('marker', {
+            key: id,
+            id,
+            viewBox: '0 0 10 10',
+            refX: 8,
+            refY: 5,
+            markerWidth: 6,
+            markerHeight: 6,
+            orient: 'auto-start-reverse',
+        }, h('path', { d: 'M 1.5 1.8 L 8.5 5 L 1.5 8.2 z', fill: color }));
+        const svgDefs = [
+            arrowMarker('nm-arr-sup', 'var(--nm-danger)'),
+            arrowMarker('nm-arr-dig', 'var(--nm-gold)'),
+            arrowMarker('nm-arr-man', 'var(--nm-thread)'),
+        ];
         return h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记忆星图 · 条目关系与新陈代谢'), h('span', { className: 'nm-sec-sub' }, `记忆 ${String(stats.totalNodes)} · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 孤岛 ${String(stats.isolatedCount)} · 褪色 ${String(stats.fadedCount)}`)), 
         // Controls Toolbar
         h('div', { className: 'nm-atlas-bar' }, h('div', { className: 'nm-row' }, h('button', {
@@ -1950,12 +1979,12 @@ window.__ModuleLoader__.load({
                             setSelectedId(null);
                     }
                 },
-            }, h('defs', null, ...clipDefs), h('g', {
+            }, h('defs', null, ...svgDefs), h('g', {
                 transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${CENTER_X.toFixed(1)} ${CENTER_Y.toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-CENTER_X).toFixed(1)} ${(-CENTER_Y).toFixed(1)})`,
             }, 
             // Engraved subtle brass compass rings (stronger in local ego mode, whispers in global mode)
             h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 138 : 155, className: 'nm-atlas-orbit' }), h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 232 : 265, className: 'nm-atlas-orbit' }), h('line', { x1: CENTER_X - 280, y1: CENTER_Y, x2: CENTER_X + 280, y2: CENTER_Y, className: 'nm-atlas-guide' }), h('line', { x1: CENTER_X, y1: CENTER_Y - 245, x2: CENTER_X, y2: CENTER_Y + 245, className: 'nm-atlas-guide' }), 
-            // Edges Layer
+            // Edges Layer (trimmed cleanly to orb rim so arrowheads kiss the node boundary)
             ...visibleEdges.map((edge) => {
                 const a = placed.get(edge.source);
                 const b = placed.get(edge.target);
@@ -1963,22 +1992,36 @@ window.__ModuleLoader__.load({
                     return null;
                 const lit = spotlightEdges.has(edge.id);
                 const dimmed = (hasSpotlight && !lit) || (metabolismLens && !lit);
-                const mx = (a.x + b.x) / 2;
-                const my = (a.y + b.y) / 2;
                 const dx = b.x - a.x;
                 const dy = b.y - a.y;
-                const curveOffset = edge.kind === 'supersedes' ? 24 : edge.kind === 'inferred' ? -14 : 12;
                 const len = Math.sqrt(dx * dx + dy * dy) || 1;
-                const qx = mx - (dy / len) * curveOffset;
-                const qy = my + (dx / len) * curveOffset;
-                const d = `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+                const ux = dx / len;
+                const uy = dy / len;
+                const sx = a.x + ux * (a.r + 2);
+                const sy = a.y + uy * (a.r + 2);
+                const ex = b.x - ux * (b.r + 4);
+                const ey = b.y - uy * (b.r + 4);
+                const mx = (sx + ex) / 2;
+                const my = (sy + ey) / 2;
+                const curveOffset = edge.kind === 'supersedes' ? 24 : edge.kind === 'inferred' ? -15 : 14;
+                const qx = mx - uy * curveOffset;
+                const qy = my + ux * curveOffset;
+                const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+                const markerEnd = edge.kind === 'supersedes'
+                    ? 'url(#nm-arr-sup)'
+                    : edge.kind === 'digested'
+                        ? 'url(#nm-arr-dig)'
+                        : edge.kind === 'wikilink'
+                            ? 'url(#nm-arr-man)'
+                            : undefined;
                 return h('path', {
                     key: edge.id,
                     d,
+                    markerEnd,
                     className: `nm-atlas-edge nm-edge-${edge.kind} ${lit ? 'nm-edge-lit' : ''} ${dimmed ? 'nm-atlas-dim' : ''}`,
                 }, h('title', null, `${edge.label}${edge.reason ? `：${edge.reason}` : ''}`));
             }), 
-            // Memory Star Nodes
+            // Memory Jewel-Glass Orbs (clean luminous spheres with soft aura halo)
             ...[...placed.values()].map((star) => {
                 const n = star.node;
                 const isSelected = effectiveSelectedId === n.id || pathEnds.start === n.id || pathEnds.end === n.id;
@@ -1987,14 +2030,12 @@ window.__ModuleLoader__.load({
                 const dimmed = (hasSpotlight && !isLit) ||
                     (metabolismLens && !isFaded && !isSelected);
                 const tone = jewelColorForMemory(n);
-                const cid = `nm-sclip-${n.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-                const stampHref = assetUrl(pickStampPlate(n.kind).file);
                 const baseOpacity = dimmed
                     ? undefined
                     : metabolismLens && isFaded
                         ? 1
                         : n.vitality.phase === 'dormant'
-                            ? 0.44
+                            ? 0.42
                             : n.vitality.phase === 'faded'
                                 ? 0.62
                                 : n.vitality.phase === 'settling'
@@ -2006,35 +2047,51 @@ window.__ModuleLoader__.load({
                     className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
                     style: baseOpacity !== undefined ? { opacity: baseOpacity } : undefined,
                     onClick: (e) => onStarClick(n.id, e),
-                }, h('title', null, `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`), isSelected || n.pinned || n.degree >= 3 || (metabolismLens && isFaded)
+                }, h('title', null, `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`), 
+                // Soft luminous outer aura
+                h('circle', {
+                    cx: star.x,
+                    cy: star.y,
+                    r: star.r + (isSelected ? 8.5 : 5.5),
+                    className: `nm-star-aura ${isSelected ? 'nm-aura-sel' : ''}`,
+                    fill: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
+                }), 
+                // Optional fine champagne-gold crown ring for selected / pinned / hub stars
+                isSelected || n.pinned || (metabolismLens && isFaded)
                     ? h('circle', {
                         cx: star.x,
                         cy: star.y,
-                        r: star.r + (isSelected ? 6 : 4),
+                        r: star.r + (isSelected ? 4.2 : 3),
                         className: 'nm-node-halo',
                         stroke: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
                     })
-                    : null, h('circle', {
+                    : null, 
+                // Translucent jewel-glass sphere body
+                h('circle', {
                     cx: star.x,
                     cy: star.y,
                     r: star.r,
                     className: 'nm-node-disc',
-                    stroke: tone,
-                }), h('image', {
-                    href: stampHref,
-                    x: star.x - (star.r - 2.2),
-                    y: star.y - (star.r - 2.2),
-                    width: (star.r - 2.2) * 2,
-                    height: (star.r - 2.2) * 2,
-                    preserveAspectRatio: 'xMidYMid slice',
-                    clipPath: `url(#${cid})`,
+                    style: {
+                        fill: tone,
+                        fillOpacity: isSelected ? 0.78 : 0.30,
+                        stroke: tone,
+                    },
+                }), 
+                // Concentrated luminous jewel core dot
+                h('circle', {
+                    cx: star.x,
+                    cy: star.y,
+                    r: Math.max(2.4, star.r * 0.28),
+                    className: 'nm-star-core',
+                    fill: tone,
                 }), star.showLabel
                     ? h('text', {
                         x: star.x,
-                        y: star.y + star.r + 14,
+                        y: star.y + star.r + 15,
                         textAnchor: 'middle',
                         className: 'nm-node-label',
-                    }, truncateTitle(n.label, 10))
+                    }, truncateTitle(n.label, 11))
                     : null);
             }))), h('div', { className: 'nm-atlas-hint' }, metabolismLens
                 ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远星或织合'
@@ -2132,6 +2189,8 @@ window.__ModuleLoader__.load({
         const [notice, setNotice] = useState(null);
         const [busy, setBusy] = useState(false);
         const [confirmDeleteMem, setConfirmDeleteMem] = useState(null);
+        const [titleEditing, setTitleEditing] = useState(false);
+        const [titleDraft, setTitleDraft] = useState('');
         const refresh = async () => {
             if (!hostId)
                 return;
@@ -2143,6 +2202,24 @@ window.__ModuleLoader__.load({
                 setState({ phase: 'err', data: null, msg: res.message ?? '未能读取本场会话本' });
             }
         };
+        const saveSessionTitle = async () => {
+            const clean = titleDraft.trim();
+            if (!clean || !hostId || busy)
+                return;
+            setBusy(true);
+            const res = await apiRequest('/session-title', {
+                method: 'POST',
+                body: { hostId, title: clean },
+            });
+            setBusy(false);
+            if (res.ok) {
+                setTitleEditing(false);
+                await refresh();
+            }
+            else {
+                setNotice({ area: 'notes', text: res.message ?? '修改会话标题失败' });
+            }
+        };
         useEffect(() => {
             setConfirmDel(-1);
             setConfirmDeleteMem(null);
@@ -2151,6 +2228,7 @@ window.__ModuleLoader__.load({
             setNoteTarget('');
             setSealOpen(false);
             setSealInput('');
+            setTitleEditing(false);
             setNotice(null);
             void refresh();
         }, [hostId]);
@@ -2357,7 +2435,30 @@ window.__ModuleLoader__.load({
                 },
             }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', onClick: () => void submitVerdict(m.id, 'supersede') }, '确认标作废'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setVoidTarget(null) }, '取消')))
             : null);
-        return h('div', { className: 'nm-tab' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), h('div', { className: 'nm-mast-title', style: { fontSize: '17px' } }, d.title), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
+        return h('div', { className: 'nm-tab' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), titleEditing
+            ? h('div', { className: 'nm-row', style: { justifyContent: 'center', margin: '10px 0 4px' } }, h('input', {
+                className: 'nm-input',
+                style: { maxWidth: '220px', textAlign: 'center', padding: '4px 8px' },
+                value: titleDraft,
+                onInput: (e) => setTitleDraft(e.target.value),
+                onKeyDown: (e) => {
+                    if (e.key === 'Enter')
+                        void saveSessionTitle();
+                    if (e.key === 'Escape')
+                        setTitleEditing(false);
+                },
+            }), h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void saveSessionTitle() }, '保存'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setTitleEditing(false) }, '取消'))
+            : h('div', { className: 'nm-mast-title-row' }, h('div', { className: 'nm-mast-title', style: { fontSize: '17px', margin: 0 } }, d.title), d.status !== 'sealed'
+                ? h('button', {
+                    type: 'button',
+                    className: 'nm-title-edit-btn',
+                    title: '修改本场记忆库标题',
+                    onClick: () => {
+                        setTitleDraft(d.title);
+                        setTitleEditing(true);
+                    },
+                }, '✎')
+                : null), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
         // 1. Interweaving Marginalia (工作记录)
         h('section', { id: 'nm-sec-notes', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
             ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `r-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
