@@ -199,6 +199,7 @@ export interface MemoryRecord {
   readonly supersedes: readonly string[]
   readonly digestedIds: readonly string[]
   readonly digestedInto?: string
+  readonly relatedIds?: readonly string[]
   readonly model?: string
   readonly createdAt: string
   readonly updatedAt: string
@@ -236,11 +237,59 @@ export interface LlmClient {
 }
 
 export interface NeighborhoodEdge {
-  readonly relation: 'supersedes' | 'superseded_by' | 'digested_from' | 'digested_into' | 'origin_session' | 'user_note'
+  readonly relation:
+    | 'supersedes'
+    | 'superseded_by'
+    | 'digested_from'
+    | 'digested_into'
+    | 'origin_session'
+    | 'user_note'
+    | 'manual_link'
   readonly targetId: string
   readonly label: string
   readonly excerpt: string
   readonly status?: string
+}
+
+export type GraphNodeTier = 'crown' | 'session' | 'leaf' | 'pattern'
+export type GraphNodeType = 'horizon' | 'us' | 'workspace' | 'session' | 'memory'
+export type GraphEdgeKind = 'origin' | 'supersedes' | 'digested' | 'manual'
+
+export interface GardenGraphNode {
+  readonly id: string
+  readonly tier: GraphNodeTier
+  readonly nodeType: GraphNodeType
+  readonly label: string
+  readonly subtitle: string
+  readonly track: MemoryTrack | 'both'
+  readonly kind?: MemoryKind
+  readonly status?: string
+  readonly workspace?: string
+  readonly dateStamp?: string
+  readonly pinned?: boolean
+  readonly turnCount?: number
+  readonly sessionId?: string
+  readonly memoryId?: string
+}
+
+export interface GardenGraphEdge {
+  readonly id: string
+  readonly source: string
+  readonly target: string
+  readonly kind: GraphEdgeKind
+  readonly label: string
+}
+
+export interface GardenGraphSnapshot {
+  readonly nodes: readonly GardenGraphNode[]
+  readonly edges: readonly GardenGraphEdge[]
+  readonly stats: {
+    readonly crowns: number
+    readonly sessions: number
+    readonly leaves: number
+    readonly patterns: number
+    readonly manualLinks: number
+  }
 }
 
 export interface MemoryNeighborhood {

@@ -710,4 +710,66 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(cleared.contrastExamples).toHaveLength(0)
     expect(renderStyleGuidance(cleared)).not.toContain('写法参考：')
   })
+
+  it('builds 4-tier genealogy graph and persists symmetric manual links in Obsidian frontmatter', async () => {
+    const s = await engine.folioStore.createSession({ title: '谱系星图测试场', workspace: 'garden', preset: 'engineering' })
+    const oldDec = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '旧决定',
+      body: '原本打算用纯清单。',
+      provenance: 'original',
+      workspace: 'garden',
+      originSessionId: s.meta.id,
+    })
+    const newDec = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '新决定',
+      body: '改为四层谱系树加星轨同心图。',
+      provenance: 'original',
+      workspace: 'garden',
+      originSessionId: s.meta.id,
+      supersedes: [oldDec.id],
+    })
+    const motif = await engine.memoryStore.createMemory({
+      kind: 'motif',
+      track: 'work',
+      title: '古典星图美学织线',
+      body: '跨会话沉淀出的审美脉络。',
+      provenance: 'derived',
+      workspace: 'garden',
+      originSessionId: s.meta.id,
+      digestedIds: [newDec.id],
+    })
+    const note = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '偶然灵感手记',
+      body: '后来发现可以手动牵红线。',
+      provenance: 'derived',
+      workspace: 'garden',
+      originSessionId: s.meta.id,
+    })
+
+    await engine.linkMemories(newDec.id, note.id)
+    const { graph } = await engine.buildGardenGraph()
+    expect(graph.stats.crowns).toBeGreaterThanOrEqual(2)
+    expect(graph.stats.sessions).toBe(1)
+    expect(graph.stats.leaves).toBe(3)
+    expect(graph.stats.patterns).toBe(1)
+    expect(graph.stats.manualLinks).toBe(1)
+
+    expect(graph.edges.some((e) => e.kind === 'supersedes' && e.source === `mem:${oldDec.id}` && e.target === `mem:${newDec.id}`)).toBe(true)
+    expect(graph.edges.some((e) => e.kind === 'digested' && e.source === `mem:${newDec.id}` && e.target === `mem:${motif.id}`)).toBe(true)
+    expect(graph.edges.some((e) => e.kind === 'manual')).toBe(true)
+
+    const hood = await engine.getMemoryNeighborhood(note.id)
+    expect(hood?.edges.some((e) => e.relation === 'manual_link' && e.targetId === newDec.id)).toBe(true)
+
+    const unlinked = await engine.unlinkMemories(newDec.id, note.id)
+    expect(unlinked).toBe(true)
+    const { graph: afterUnlink } = await engine.buildGardenGraph()
+    expect(afterUnlink.stats.manualLinks).toBe(0)
+  })
 })

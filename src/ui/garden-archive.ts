@@ -28,6 +28,7 @@ import {
   type WorkspaceSummary,
 } from './api.js'
 import type { VNode } from './react-env.js'
+import { GardenAtlasPane } from './garden-atlas.js'
 import {
   BotanicalFlourish,
   CollectorTicket,
@@ -39,7 +40,7 @@ import {
   type BookChapterKey,
 } from './theme.js'
 
-type PaneId = 'workspaces' | 'vault' | 'horizon' | 'us' | 'garden'
+type PaneId = 'workspaces' | 'vault' | 'atlas' | 'horizon' | 'us' | 'garden'
 type NoticeState = { area: 'global' | 'climate' | 'vault' | 'horizon' | 'us' | 'style'; text: string } | null
 
 export function GardenArchivePage(): VNode {
@@ -385,9 +386,10 @@ export function GardenArchivePage(): VNode {
         { className: 'nm-nav' },
         navItem('workspaces', '01', '工作区'),
         navItem('vault', '02', '全库'),
-        navItem('horizon', '03', '视界'),
-        navItem('us', '04', '我们'),
-        navItem('garden', '05', '笔法'),
+        navItem('atlas', '03', '图谱'),
+        navItem('horizon', '04', '视界'),
+        navItem('us', '05', '我们'),
+        navItem('garden', '06', '笔法'),
       ),
       notice && (notice.area === 'global' || notice.area === 'vault')
         ? h('div', { className: 'nm-notice' }, notice.text)
@@ -692,7 +694,14 @@ export function GardenArchivePage(): VNode {
           )
         : null,
 
-      // ── 03 Horizon ─────────────────────────────────────────────────────────
+      // ── 03 Genealogy Atlas & Celestial Astrolabe ───────────────────────────
+      pane === 'atlas'
+        ? h(GardenAtlasPane, {
+            onJumpPane: (target: PaneId) => setPane(target),
+          })
+        : null,
+
+      // ── 04 Horizon ─────────────────────────────────────────────────────────
       pane === 'horizon'
         ? h(
             'section',

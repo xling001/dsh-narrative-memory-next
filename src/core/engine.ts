@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { DigestRunner } from './digest.js'
 import { extractSealedSnippets, FolioStore, getOpenNotes } from './folio-store.js'
 import { readTextIfExists, writeFileAtomic } from './fs-atomic.js'
+import { buildGardenGraph } from './graph.js'
 import { LivingDocStore } from './living-doc.js'
 import { MemoryStore } from './memory-store.js'
 import { createVaultPaths, resolveVaultRoot, trackForPreset, type VaultPaths } from './paths.js'
@@ -22,8 +23,10 @@ import {
 } from './recall.js'
 import type {
   DigestResult,
+  GardenGraphSnapshot,
   LlmClient,
   MemoryNeighborhood,
+  MemoryRecord,
   MemoryTrack,
   NarrativeStyle,
   ScenePreset,
@@ -322,6 +325,59 @@ export class NarrativeEngine {
       if (notes.length > 0) notesBySession.set(meta.id, notes)
     }
     return buildMemoryNeighborhood(target, all, notesBySession)
+  }
+
+  async buildGardenGraph(options?: { liveTitles?: ReadonlyMap<string, string> }): Promise<{
+    graph: GardenGraphSnapshot
+    memories: readonly MemoryRecord[]
+  }> {
+    const [horizon, us, workspaceSlugs, sessions, memories] = await Promise.all([
+      this.livingDocs.readHorizon(),
+      this.livingDocs.readUs(),
+      this.livingDocs.listWorkspaceSlugs(),
+      this.folioStore.listSessions(),
+      this.memoryStore.listMemories(),
+    ])
+    const graph = buildGardenGraph({
+      horizon,
+      us,
+      workspaceSlugs,
+      sessions,
+      memories,
+      ...(options?.liveTitles === undefined ? {} : { liveTitles: options.liveTitles }),
+    })
+    return { graph, memories }
+  }
+
+  async linkMemories(sourceId: string, targetId: string, now: Date = new Date()): Promise<{
+    source: MemoryRecord
+    target: MemoryRecord
+  }> {
+    const res = await this.memoryStore.linkMemories(sourceId, targetId, now)
+    await this.livingDocs.appendJournal({
+      target: 'memory',
+      targetId: res.source.id,
+      actor: 'human',
+      reason: '在谱系图谱中手动牵线关联',
+      diffSummary: `将《${res.source.title}》与《${res.target.title}》连为人工关联线`,
+      now,
+    })
+    return res
+  }
+
+  async unlinkMemories(sourceId: string, targetId: string, now: Date = new Date()): Promise<boolean> {
+    const changed = await this.memoryStore.unlinkMemories(sourceId, targetId, now)
+    if (changed) {
+      await this.livingDocs.appendJournal({
+        target: 'memory',
+        targetId: sourceId,
+        actor: 'human',
+        reason: '在谱系图谱中解除手动关联线',
+        diffSummary: `解除 ${sourceId} 与 ${targetId} 之间的人工关联线`,
+        now,
+      })
+    }
+    return changed
   }
 
   async digestSession(input: {

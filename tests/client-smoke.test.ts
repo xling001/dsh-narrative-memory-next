@@ -516,4 +516,23 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/prop-brass-key.png')
     expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/stamp-decision.jpg')
   })
+
+  it('renders 03 Atlas pane with Tree/Astrolabe mode switch and genealogy legend', async () => {
+    const atlasSeed: unknown[] = [
+      'atlas', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now',
+    ]
+    const { registrations, styleText, resetHooks } = await loadBuiltClient(atlasSeed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('03')
+    expect(text).toContain('图谱')
+    expect(text).toContain('正在铺展记忆花园四层谱系图')
+    expect(styleText).toContain('.nm-atlas-svg')
+    expect(styleText).toContain('.nm-edge-manual')
+  })
 })

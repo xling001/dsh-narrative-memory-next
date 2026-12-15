@@ -65,6 +65,7 @@ const KNOWN_FM_KEYS = new Set([
   'supersededReason',
   'digested',
   'digestedInto',
+  'related',
   'model',
 ])
 
@@ -108,6 +109,9 @@ function serializeMemoryDoc(mem: MemoryRecord): string {
     ...(mem.digestedInto !== undefined && mem.digestedInto.length > 0
       ? { digestedInto: wrapWikiLink(mem.digestedInto) }
       : {}),
+    ...(mem.relatedIds !== undefined && mem.relatedIds.length > 0
+      ? { related: mem.relatedIds.map(wrapWikiLink) }
+      : {}),
     ...(mem.model !== undefined && mem.model.length > 0 ? { model: mem.model } : {}),
   }
 
@@ -140,7 +144,8 @@ function parseMemoryDoc(filePath: string, track: MemoryTrack, raw: string): Memo
   const pinnedAt = readFmString(frontmatter, 'pinnedAt', '')
   const supersededByRaw = readFmString(frontmatter, 'supersededBy', '')
   const supersededReason = readFmString(frontmatter, 'supersededReason', '')
-  const digestedIntoRaw = readFmString(frontmatter, 'digestedInto', '')
+    const digestedIntoRaw = readFmString(frontmatter, 'digestedInto', '')
+  const relatedIds = readFmStringArray(frontmatter, 'related').map(unwrapWikiLinkId)
   const model = readFmString(frontmatter, 'model', '')
 
   return {
@@ -166,6 +171,7 @@ function parseMemoryDoc(filePath: string, track: MemoryTrack, raw: string): Memo
     supersedes: readFmStringArray(frontmatter, 'supersedes').map(unwrapWikiLinkId),
     digestedIds: readFmStringArray(frontmatter, 'digested').map(unwrapWikiLinkId),
     ...(digestedIntoRaw.length > 0 ? { digestedInto: unwrapWikiLinkId(digestedIntoRaw) } : {}),
+    ...(relatedIds.length > 0 ? { relatedIds } : {}),
     ...(model.length > 0 ? { model } : {}),
     createdAt,
     updatedAt,
@@ -458,6 +464,63 @@ export class MemoryStore {
     const block = `${prefix}## 后来再看 · ${formatLocalDate(now)} · 来自 ${wrapWikiLink(input.fromSessionId)}\n\n${redactSecrets(input.text.trim())}\n`
     await appendFile(mem.filePath, block, 'utf8')
     return this.getMemory(input.memoryId)
+  }
+
+  /** Creates a symmetric human-authored manual thread (`related: [[id]]`) between two memories. */
+  async linkMemories(
+    sourceId: string,
+    targetId: string,
+    now: Date = new Date(),
+  ): Promise<{ source: MemoryRecord; target: MemoryRecord }> {
+    const cleanA = sourceId.trim()
+    const cleanB = targetId.trim()
+    if (cleanA.length === 0 || cleanB.length === 0) {
+      throw new Error('牵线需要两条有效的记忆 ID')
+    }
+    if (cleanA === cleanB) {
+      throw new Error('不能把一条记忆连向它自己')
+    }
+    const [a, b] = await Promise.all([this.getMemory(cleanA), this.getMemory(cleanB)])
+    if (a === null) throw new Error(`未找到起始记忆：${cleanA}`)
+    if (b === null) throw new Error(`未找到目标记忆：${cleanB}`)
+
+    const iso = now.toISOString()
+    const addLink = (rec: MemoryRecord, peerId: string): MemoryRecord => {
+      const existing = rec.relatedIds ?? []
+      if (existing.includes(peerId)) return rec
+      return { ...rec, relatedIds: [...existing, peerId], updatedAt: iso }
+    }
+
+    const nextA = addLink(a, b.id)
+    const nextB = addLink(b, a.id)
+    if (nextA !== a) await writeFileAtomic(nextA.filePath, serializeMemoryDoc(nextA))
+    if (nextB !== b) await writeFileAtomic(nextB.filePath, serializeMemoryDoc(nextB))
+    return { source: nextA, target: nextB }
+  }
+
+  /** Removes a human-authored manual thread between two memories. */
+  async unlinkMemories(sourceId: string, targetId: string, now: Date = new Date()): Promise<boolean> {
+    const cleanA = sourceId.trim()
+    const cleanB = targetId.trim()
+    const [a, b] = await Promise.all([this.getMemory(cleanA), this.getMemory(cleanB)])
+    const iso = now.toISOString()
+    let changed = false
+
+    const dropLink = async (rec: MemoryRecord | null, peerId: string): Promise<void> => {
+      if (rec === null || rec.relatedIds === undefined || !rec.relatedIds.includes(peerId)) return
+      const nextList = rec.relatedIds.filter((x) => x !== peerId)
+      const { relatedIds: _omit, ...rest } = rec
+      const nextRec: MemoryRecord =
+        nextList.length > 0
+          ? { ...rest, relatedIds: nextList, updatedAt: iso }
+          : { ...rest, updatedAt: iso }
+      await writeFileAtomic(nextRec.filePath, serializeMemoryDoc(nextRec))
+      changed = true
+    }
+
+    await dropLink(a, cleanB)
+    await dropLink(b, cleanA)
+    return changed
   }
 
   async restoreRawFile(filePath: string, raw: string): Promise<void> {

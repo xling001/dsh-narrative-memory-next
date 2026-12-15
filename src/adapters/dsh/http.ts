@@ -92,6 +92,7 @@ function toPanelMemory(m: MemoryRecord) {
     supersededReason: m.supersededReason,
     digestedIds: m.digestedIds,
     digestedInto: m.digestedInto,
+    relatedIds: m.relatedIds ?? [],
   }
 }
 
@@ -328,6 +329,51 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
           maxPinnedItems: MAX_PINNED_ITEMS,
           activePinnedCount: pinnedList.length,
         })
+      }
+
+      if (route === '/graph' && method === 'GET') {
+        const sessions = await engine.folioStore.listSessions()
+        const liveTitles = new Map<string, string>()
+        if (deps.getLiveHostTitle !== undefined) {
+          await Promise.all(
+            sessions
+              .filter((s) => s.status !== 'sealed')
+              .map(async (s) => {
+                const live = await deps.getLiveHostTitle!(s.id).catch(() => null)
+                if (live !== null && live.trim().length > 0) liveTitles.set(s.id, live)
+              }),
+          )
+        }
+        const { graph, memories } = await engine.buildGardenGraph({ liveTitles })
+        const memoriesById: Record<string, ReturnType<typeof toPanelMemory>> = {}
+        for (const m of memories) {
+          if (m.status !== 'archived') memoriesById[m.id] = toPanelMemory(m)
+        }
+        return ok(res, { graph, memoriesById })
+      }
+
+      if (route === '/memory-link' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const sourceId = typeof body['sourceId'] === 'string' ? body['sourceId'].trim() : ''
+        const targetId = typeof body['targetId'] === 'string' ? body['targetId'].trim() : ''
+        const action = typeof body['action'] === 'string' ? body['action'].trim() : 'link'
+        if (sourceId.length === 0 || targetId.length === 0) {
+          return fail(res, 400, 'invalid_input', '需要指定起始与目标两条记忆')
+        }
+        try {
+          if (action === 'unlink') {
+            const unlinked = await engine.unlinkMemories(sourceId, targetId)
+            return ok(res, { unlinked, sourceId, targetId })
+          }
+          const linked = await engine.linkMemories(sourceId, targetId)
+          return ok(res, {
+            linked: true,
+            source: toPanelMemory(linked.source),
+            target: toPanelMemory(linked.target),
+          })
+        } catch (err) {
+          return fail(res, 400, 'link_failed', err instanceof Error ? err.message : String(err))
+        }
       }
 
       if (route === '/memory-neighborhood' && method === 'GET') {

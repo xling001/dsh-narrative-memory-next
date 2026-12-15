@@ -1193,7 +1193,172 @@ export const CLIENT_CSS = `
   user-select: none;
 }
 
+/* «03 图谱» Four-Tier Genealogy Tree & Celestial Astrolabe */
+.nm-atlas-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--nm-rule);
+}
+.nm-atlas-sep { width: 1px; height: 14px; background: var(--nm-rule-strong); margin: 0 2px; }
+.nm-atlas-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--nm-rule);
+  background: transparent;
+  color: var(--nm-ink2);
+  cursor: pointer;
+  font: 400 10.5px/1.5 var(--nm-body);
+  opacity: .56;
+  transition: opacity 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+.nm-atlas-legend-btn.nm-on {
+  opacity: 1;
+  color: var(--nm-ink);
+  border-color: var(--nm-gold-rule);
+  background: var(--nm-gold-soft);
+}
+.nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.nm-dot-origin { background: var(--nm-gold); }
+.nm-dot-sup { background: var(--nm-danger); }
+.nm-dot-dig { background: #E3B668; box-shadow: 0 0 6px rgba(227, 182, 104, 0.65); }
+.nm-dot-man { background: var(--nm-thread); }
+
+.nm-atlas-stage {
+  position: relative;
+  border: 1px solid var(--nm-gold-rule);
+  border-radius: 9px;
+  background:
+    radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--nm-gold) 7%, transparent), transparent 64%),
+    color-mix(in srgb, var(--nm-surface) 92%, #120E18);
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  box-shadow: inset 0 0 28px rgba(8, 5, 14, 0.24);
+}
+.nm-atlas-stage.nm-dragging { cursor: grabbing; }
+@media (prefers-color-scheme: light) {
+  .nm-atlas-stage {
+    background:
+      radial-gradient(circle at 50% 48%, rgba(138, 100, 41, 0.07), transparent 64%),
+      #FBF8F1;
+    box-shadow: inset 0 0 24px rgba(80, 56, 28, 0.07);
+  }
+}
+:root[data-theme="light"] .nm-atlas-stage, .light .nm-atlas-stage {
+  background:
+    radial-gradient(circle at 50% 48%, rgba(138, 100, 41, 0.07), transparent 64%),
+    #FBF8F1;
+  box-shadow: inset 0 0 24px rgba(80, 56, 28, 0.07);
+}
+.nm-atlas-svg { width: 100%; height: 490px; display: block; }
+.nm-atlas-guide { stroke: var(--nm-rule); stroke-width: 0.75; stroke-dasharray: 3 5; }
+.nm-atlas-orbit { fill: none; stroke: var(--nm-gold-rule); stroke-width: 0.85; stroke-dasharray: 2 4; }
+.nm-atlas-tick { stroke: var(--nm-gold-rule); stroke-width: 0.9; opacity: .65; }
+.nm-atlas-tier-label {
+  fill: var(--nm-gold);
+  font: 500 10px/1 var(--nm-serif);
+  letter-spacing: .16em;
+  opacity: .78;
+}
+
+.nm-atlas-edge {
+  fill: none;
+  stroke-linecap: round;
+  transition: opacity 180ms ease, stroke-width 180ms ease;
+}
+.nm-edge-origin { stroke: color-mix(in srgb, var(--nm-gold) 52%, var(--nm-rule)); stroke-width: 1.15; opacity: .66; }
+.nm-edge-supersedes { stroke: var(--nm-danger); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: .86; }
+.nm-edge-digested { stroke: var(--nm-gold); stroke-width: 1.75; opacity: .9; }
+.nm-edge-manual { stroke: var(--nm-thread); stroke-width: 1.7; stroke-dasharray: 2 3; opacity: .92; }
+.nm-edge-lit { stroke-width: 2.35; opacity: 1 !important; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--nm-gold) 50%, transparent)); }
+.nm-atlas-dim { opacity: .16 !important; }
+
+.nm-atlas-node { cursor: pointer; transition: opacity 180ms ease; }
+.nm-node-disc {
+  fill: var(--nm-ticket);
+  stroke-width: 1.7;
+  filter: drop-shadow(0 3px 8px rgba(8, 5, 14, 0.34));
+  transition: stroke-width 160ms ease;
+}
+.nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.5; }
+.nm-node-halo { fill: none; stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
+.nm-node-void .nm-node-disc { stroke-dasharray: 3 2; opacity: .68; }
+.nm-node-glyph { font: 600 13px/1 var(--nm-serif); pointer-events: none; }
+.nm-node-label {
+  fill: var(--nm-ink);
+  font: 500 10.5px/1 var(--nm-serif);
+  paint-order: stroke;
+  stroke: var(--nm-surface);
+  stroke-width: 3.6px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.nm-atlas-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 8px;
+  font: 400 10px/1.4 var(--nm-body);
+  color: var(--nm-ink2);
+  opacity: .78;
+  pointer-events: none;
+}
+
+.nm-atlas-inspector {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--nm-gold-rule);
+}
+.nm-atlas-sess-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--nm-gold-rule);
+  background: var(--nm-ticket);
+}
+.nm-link-drawer {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px dotted color-mix(in srgb, var(--nm-thread) 56%, var(--nm-gold-rule));
+  background: color-mix(in srgb, var(--nm-surface) 88%, transparent);
+}
+.nm-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--nm-thread) 56%, var(--nm-rule));
+  background: color-mix(in srgb, var(--nm-thread) 12%, transparent);
+  font-size: 11px;
+}
+.nm-link-jump {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--nm-ink);
+  cursor: pointer;
+  font: inherit;
+}
+.nm-link-jump:hover { color: var(--nm-gold); }
+.nm-link-del {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: var(--nm-thread);
+  cursor: pointer;
+  font-size: 10px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
+  .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-atlas-edge, .nm-atlas-node { transition: none !important; transform: none !important; }
 }
 `

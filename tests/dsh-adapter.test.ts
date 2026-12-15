@@ -447,4 +447,47 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const missing = await invokeRoute(handler, 'GET', '/assets/does-not-exist.png')
     expect(missing.status).toBe(404)
   })
+
+  it('serves /graph 4-tier genealogy snapshot and supports /memory-link link & unlink', async () => {
+    const folio = await engine.folioStore.createSession({ title: '图谱接口场', workspace: 'atlas', preset: 'engineering' })
+    const mA = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '决定 A',
+      body: '正文 A',
+      provenance: 'original',
+      workspace: 'atlas',
+      originSessionId: folio.meta.id,
+    })
+    const mB = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '手记 B',
+      body: '正文 B',
+      provenance: 'derived',
+      workspace: 'atlas',
+      originSessionId: folio.meta.id,
+    })
+    const handler = createNarrativeHttpHandler({ engine, resolveSessionId: () => null })
+
+    const linkRes = await invokeRoute(handler, 'POST', '/memory-link', { sourceId: mA.id, targetId: mB.id, action: 'link' })
+    expect(linkRes.status).toBe(200)
+
+    const graphRes = await invokeRoute(handler, 'GET', '/graph')
+    expect(graphRes.status).toBe(200)
+    const val = graphRes.json()['value'] as {
+      graph: { edges: { kind: string }[]; stats: { manualLinks: number } }
+      memoriesById: Record<string, { relatedIds?: string[] }>
+    }
+    expect(val.graph.stats.manualLinks).toBe(1)
+    expect(val.graph.edges.some((e) => e.kind === 'manual')).toBe(true)
+    expect(val.memoriesById[mA.id]?.relatedIds).toContain(mB.id)
+
+    const unlinkRes = await invokeRoute(handler, 'POST', '/memory-link', { sourceId: mA.id, targetId: mB.id, action: 'unlink' })
+    expect(unlinkRes.status).toBe(200)
+
+    const graphAfter = await invokeRoute(handler, 'GET', '/graph')
+    const valAfter = graphAfter.json()['value'] as { graph: { stats: { manualLinks: number } } }
+    expect(valAfter.graph.stats.manualLinks).toBe(0)
+  })
 })

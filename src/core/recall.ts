@@ -384,6 +384,25 @@ export function buildMemoryNeighborhood(
     })
   }
 
+  // 3b. Manual human-authored threads (`related: [[id]]`, outgoing or incoming)
+  const manualPeers = new Set<string>(target.relatedIds ?? [])
+  for (const other of allMemories) {
+    if (other.id !== target.id && other.relatedIds?.includes(target.id)) {
+      manualPeers.add(other.id)
+    }
+  }
+  for (const peerId of manualPeers) {
+    const peer = byId.get(peerId)
+    if (peer === undefined) continue
+    edges.push({
+      relation: 'manual_link',
+      targetId: peer.id,
+      label: peer.title,
+      excerpt: peer.body.replace(/\s+/g, ' ').slice(0, 80),
+      status: peer.status,
+    })
+  }
+
   // 4. Origin session pointer
   if (target.originSessionId.length > 0) {
     edges.push({

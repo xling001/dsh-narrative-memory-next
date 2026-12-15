@@ -47,6 +47,47 @@ export interface PanelMemory {
   readonly supersededReason?: string
   readonly digestedIds?: readonly string[]
   readonly digestedInto?: string
+  readonly relatedIds?: readonly string[]
+}
+
+export interface GraphNodeItem {
+  readonly id: string
+  readonly tier: 'crown' | 'session' | 'leaf' | 'pattern'
+  readonly nodeType: 'horizon' | 'us' | 'workspace' | 'session' | 'memory'
+  readonly label: string
+  readonly subtitle: string
+  readonly track: 'work' | 'companion' | 'both'
+  readonly kind?: string
+  readonly status?: string
+  readonly workspace?: string
+  readonly dateStamp?: string
+  readonly pinned?: boolean
+  readonly turnCount?: number
+  readonly sessionId?: string
+  readonly memoryId?: string
+}
+
+export interface GraphEdgeItem {
+  readonly id: string
+  readonly source: string
+  readonly target: string
+  readonly kind: 'origin' | 'supersedes' | 'digested' | 'manual'
+  readonly label: string
+}
+
+export interface GraphPayload {
+  readonly graph: {
+    readonly nodes: readonly GraphNodeItem[]
+    readonly edges: readonly GraphEdgeItem[]
+    readonly stats: {
+      readonly crowns: number
+      readonly sessions: number
+      readonly leaves: number
+      readonly patterns: number
+      readonly manualLinks: number
+    }
+  }
+  readonly memoriesById: Readonly<Record<string, PanelMemory>>
 }
 
 export interface PanelClimate {
@@ -229,6 +270,7 @@ export function relationLabel(rel: string): string {
   if (rel === 'digested_into') return '已归入织线'
   if (rel === 'origin_session') return '出自会话'
   if (rel === 'user_note') return '她的页边批注'
+  if (rel === 'manual_link') return '手牵关联'
   return rel
 }
 
