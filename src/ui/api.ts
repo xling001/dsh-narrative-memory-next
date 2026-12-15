@@ -48,43 +48,62 @@ export interface PanelMemory {
   readonly digestedIds?: readonly string[]
   readonly digestedInto?: string
   readonly relatedIds?: readonly string[]
+  readonly recallCount?: number
+  readonly lastRecalledAt?: string
+}
+
+export interface GraphVitality {
+  readonly score: number
+  readonly phase: 'vivid' | 'settling' | 'faded' | 'dormant'
+  readonly ageDays: number
+  readonly reason: string
 }
 
 export interface GraphNodeItem {
   readonly id: string
-  readonly tier: 'crown' | 'session' | 'leaf' | 'pattern'
-  readonly nodeType: 'horizon' | 'us' | 'workspace' | 'session' | 'memory'
+  readonly memoryId: string
   readonly label: string
   readonly subtitle: string
-  readonly track: 'work' | 'companion' | 'both'
-  readonly kind?: string
-  readonly status?: string
-  readonly workspace?: string
-  readonly dateStamp?: string
-  readonly pinned?: boolean
-  readonly turnCount?: number
-  readonly sessionId?: string
-  readonly memoryId?: string
+  readonly track: 'work' | 'companion'
+  readonly kind: string
+  readonly status: string
+  readonly workspace: string
+  readonly originSessionId: string
+  readonly dateStamp: string
+  readonly pinned: boolean
+  readonly degree: number
+  readonly community: number
+  readonly vitality: GraphVitality
+  readonly recallCount: number
+  readonly lastRecalledAt?: string
 }
 
 export interface GraphEdgeItem {
   readonly id: string
   readonly source: string
   readonly target: string
-  readonly kind: 'origin' | 'supersedes' | 'digested' | 'manual'
+  readonly kind: 'supersedes' | 'digested' | 'manual' | 'wikilink' | 'inferred'
   readonly label: string
+  readonly reason?: string
+  readonly score?: number
 }
 
 export interface GraphPayload {
   readonly graph: {
     readonly nodes: readonly GraphNodeItem[]
     readonly edges: readonly GraphEdgeItem[]
+    readonly hubIds: readonly string[]
+    readonly isolatedIds: readonly string[]
     readonly stats: {
-      readonly crowns: number
-      readonly sessions: number
-      readonly leaves: number
-      readonly patterns: number
-      readonly manualLinks: number
+      readonly totalNodes: number
+      readonly workNodes: number
+      readonly companionNodes: number
+      readonly hardEdges: number
+      readonly inferredEdges: number
+      readonly manualEdges: number
+      readonly isolatedCount: number
+      readonly fadedCount: number
+      readonly communityCount: number
     }
   }
   readonly memoriesById: Readonly<Record<string, PanelMemory>>

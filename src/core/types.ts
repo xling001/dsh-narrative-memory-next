@@ -200,6 +200,8 @@ export interface MemoryRecord {
   readonly digestedIds: readonly string[]
   readonly digestedInto?: string
   readonly relatedIds?: readonly string[]
+  readonly recallCount?: number
+  readonly lastRecalledAt?: string
   readonly model?: string
   readonly createdAt: string
   readonly updatedAt: string
@@ -251,25 +253,34 @@ export interface NeighborhoodEdge {
   readonly status?: string
 }
 
-export type GraphNodeTier = 'crown' | 'session' | 'leaf' | 'pattern'
-export type GraphNodeType = 'horizon' | 'us' | 'workspace' | 'session' | 'memory'
-export type GraphEdgeKind = 'origin' | 'supersedes' | 'digested' | 'manual'
+export type MemoryVitalityPhase = 'vivid' | 'settling' | 'faded' | 'dormant'
+
+export interface MemoryVitality {
+  readonly score: number
+  readonly phase: MemoryVitalityPhase
+  readonly ageDays: number
+  readonly reason: string
+}
+
+export type GraphEdgeKind = 'supersedes' | 'digested' | 'manual' | 'wikilink' | 'inferred'
 
 export interface GardenGraphNode {
   readonly id: string
-  readonly tier: GraphNodeTier
-  readonly nodeType: GraphNodeType
+  readonly memoryId: string
   readonly label: string
   readonly subtitle: string
-  readonly track: MemoryTrack | 'both'
-  readonly kind?: MemoryKind
-  readonly status?: string
-  readonly workspace?: string
-  readonly dateStamp?: string
-  readonly pinned?: boolean
-  readonly turnCount?: number
-  readonly sessionId?: string
-  readonly memoryId?: string
+  readonly track: MemoryTrack
+  readonly kind: MemoryKind
+  readonly status: MemoryStatus
+  readonly workspace: string
+  readonly originSessionId: string
+  readonly dateStamp: string
+  readonly pinned: boolean
+  readonly degree: number
+  readonly community: number
+  readonly vitality: MemoryVitality
+  readonly recallCount: number
+  readonly lastRecalledAt?: string
 }
 
 export interface GardenGraphEdge {
@@ -278,17 +289,25 @@ export interface GardenGraphEdge {
   readonly target: string
   readonly kind: GraphEdgeKind
   readonly label: string
+  readonly reason?: string
+  readonly score?: number
 }
 
 export interface GardenGraphSnapshot {
   readonly nodes: readonly GardenGraphNode[]
   readonly edges: readonly GardenGraphEdge[]
+  readonly hubIds: readonly string[]
+  readonly isolatedIds: readonly string[]
   readonly stats: {
-    readonly crowns: number
-    readonly sessions: number
-    readonly leaves: number
-    readonly patterns: number
-    readonly manualLinks: number
+    readonly totalNodes: number
+    readonly workNodes: number
+    readonly companionNodes: number
+    readonly hardEdges: number
+    readonly inferredEdges: number
+    readonly manualEdges: number
+    readonly isolatedCount: number
+    readonly fadedCount: number
+    readonly communityCount: number
   }
 }
 

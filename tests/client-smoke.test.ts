@@ -517,7 +517,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/stamp-decision.jpg')
   })
 
-  it('renders 03 Atlas pane with Tree/Astrolabe mode switch and genealogy legend', async () => {
+  it('renders 03 Atlas memory constellation workbench with inferred edges, path finder, and metabolism lens', async () => {
     const atlasSeed: unknown[] = [
       'atlas', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
       [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
@@ -531,8 +531,9 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const text = textOf({ type: main.component, props: {}, children: [] })
     expect(text).toContain('03')
     expect(text).toContain('图谱')
-    expect(text).toContain('正在铺展记忆花园四层谱系图')
+    expect(text).toContain('正在计算记忆之间的关联与星图坐标')
     expect(styleText).toContain('.nm-atlas-svg')
-    expect(styleText).toContain('.nm-edge-manual')
+    expect(styleText).toContain('.nm-edge-inferred')
+    expect(styleText).toContain('.nm-metab-card')
   })
 })

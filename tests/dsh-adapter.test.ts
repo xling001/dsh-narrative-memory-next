@@ -448,7 +448,7 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(missing.status).toBe(404)
   })
 
-  it('serves /graph 4-tier genealogy snapshot and supports /memory-link link & unlink', async () => {
+  it('serves /graph memory relation constellation, /memory-link, and /memory-metabolism archive/wake', async () => {
     const folio = await engine.folioStore.createSession({ title: '图谱接口场', workspace: 'atlas', preset: 'engineering' })
     const mA = await engine.memoryStore.createMemory({
       kind: 'decision',
@@ -476,18 +476,27 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const graphRes = await invokeRoute(handler, 'GET', '/graph')
     expect(graphRes.status).toBe(200)
     const val = graphRes.json()['value'] as {
-      graph: { edges: { kind: string }[]; stats: { manualLinks: number } }
+      graph: { edges: { kind: string }[]; stats: { manualEdges: number; totalNodes: number } }
       memoriesById: Record<string, { relatedIds?: string[] }>
     }
-    expect(val.graph.stats.manualLinks).toBe(1)
+    expect(val.graph.stats.totalNodes).toBe(2)
+    expect(val.graph.stats.manualEdges).toBe(1)
     expect(val.graph.edges.some((e) => e.kind === 'manual')).toBe(true)
     expect(val.memoriesById[mA.id]?.relatedIds).toContain(mB.id)
+
+    const archRes = await invokeRoute(handler, 'POST', '/memory-metabolism', { id: mB.id, action: 'archive' })
+    expect(archRes.status).toBe(200)
+    const graphCold = await invokeRoute(handler, 'GET', '/graph')
+    expect((graphCold.json()['value'] as { graph: { stats: { totalNodes: number } } }).graph.stats.totalNodes).toBe(1)
+
+    const wakeRes = await invokeRoute(handler, 'POST', '/memory-metabolism', { id: mB.id, action: 'wake' })
+    expect(wakeRes.status).toBe(200)
 
     const unlinkRes = await invokeRoute(handler, 'POST', '/memory-link', { sourceId: mA.id, targetId: mB.id, action: 'unlink' })
     expect(unlinkRes.status).toBe(200)
 
     const graphAfter = await invokeRoute(handler, 'GET', '/graph')
-    const valAfter = graphAfter.json()['value'] as { graph: { stats: { manualLinks: number } } }
-    expect(valAfter.graph.stats.manualLinks).toBe(0)
+    const valAfter = graphAfter.json()['value'] as { graph: { stats: { manualEdges: number } } }
+    expect(valAfter.graph.stats.manualEdges).toBe(0)
   })
 })

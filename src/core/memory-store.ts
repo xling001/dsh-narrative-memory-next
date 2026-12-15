@@ -66,6 +66,8 @@ const KNOWN_FM_KEYS = new Set([
   'digested',
   'digestedInto',
   'related',
+  'recallCount',
+  'lastRecalledAt',
   'model',
 ])
 
@@ -112,6 +114,10 @@ function serializeMemoryDoc(mem: MemoryRecord): string {
     ...(mem.relatedIds !== undefined && mem.relatedIds.length > 0
       ? { related: mem.relatedIds.map(wrapWikiLink) }
       : {}),
+    ...(mem.recallCount !== undefined && mem.recallCount > 0 ? { recallCount: mem.recallCount } : {}),
+    ...(mem.lastRecalledAt !== undefined && mem.lastRecalledAt.length > 0
+      ? { lastRecalledAt: mem.lastRecalledAt }
+      : {}),
     ...(mem.model !== undefined && mem.model.length > 0 ? { model: mem.model } : {}),
   }
 
@@ -146,6 +152,11 @@ function parseMemoryDoc(filePath: string, track: MemoryTrack, raw: string): Memo
   const supersededReason = readFmString(frontmatter, 'supersededReason', '')
     const digestedIntoRaw = readFmString(frontmatter, 'digestedInto', '')
   const relatedIds = readFmStringArray(frontmatter, 'related').map(unwrapWikiLinkId)
+  const recallCountRaw = frontmatter['recallCount']
+  const recallCount = typeof recallCountRaw === 'number' && Number.isFinite(recallCountRaw) && recallCountRaw > 0
+    ? Math.floor(recallCountRaw)
+    : 0
+  const lastRecalledAt = readFmString(frontmatter, 'lastRecalledAt', '')
   const model = readFmString(frontmatter, 'model', '')
 
   return {
@@ -172,6 +183,8 @@ function parseMemoryDoc(filePath: string, track: MemoryTrack, raw: string): Memo
     digestedIds: readFmStringArray(frontmatter, 'digested').map(unwrapWikiLinkId),
     ...(digestedIntoRaw.length > 0 ? { digestedInto: unwrapWikiLinkId(digestedIntoRaw) } : {}),
     ...(relatedIds.length > 0 ? { relatedIds } : {}),
+    ...(recallCount > 0 ? { recallCount } : {}),
+    ...(lastRecalledAt.length > 0 ? { lastRecalledAt } : {}),
     ...(model.length > 0 ? { model } : {}),
     createdAt,
     updatedAt,
@@ -521,6 +534,39 @@ export class MemoryStore {
     await dropLink(a, cleanB)
     await dropLink(b, cleanA)
     return changed
+  }
+
+  /** Records lightweight recall footprints so vitality & metabolic forgetting stay grounded in real usage. */
+  async touchRecalled(ids: readonly string[], now: Date = new Date()): Promise<void> {
+    if (ids.length === 0) return
+    const iso = now.toISOString()
+    for (const id of new Set(ids)) {
+      const mem = await this.getMemory(id)
+      if (mem === null) continue
+      const next: MemoryRecord = {
+        ...mem,
+        recallCount: (mem.recallCount ?? 0) + 1,
+        lastRecalledAt: iso,
+      }
+      await writeFileAtomic(next.filePath, serializeMemoryDoc(next))
+    }
+  }
+
+  /** Editorial metabolism: send a stale memory to cold archive or wake an archived memory back to active. */
+  async setArchived(memoryId: string, archived: boolean, now: Date = new Date()): Promise<MemoryRecord | null> {
+    const mem = await this.getMemory(memoryId)
+    if (mem === null) return null
+    if (mem.status === 'superseded') return mem
+    const nextStatus: MemoryStatus = archived ? 'archived' : 'active'
+    if (mem.status === nextStatus) return mem
+    const next: MemoryRecord = {
+      ...mem,
+      status: nextStatus,
+      ...(archived ? { pinned: false } : {}),
+      updatedAt: now.toISOString(),
+    }
+    await writeFileAtomic(next.filePath, serializeMemoryDoc(next))
+    return next
   }
 
   async restoreRawFile(filePath: string, raw: string): Promise<void> {

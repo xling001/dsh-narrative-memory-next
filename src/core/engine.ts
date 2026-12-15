@@ -308,10 +308,14 @@ export class NarrativeEngine {
       workRecallIncludeCompanion: this.workRecallIncludeCompanion,
       sessionNotesBySession: notesBySession,
     })
-    return renderRecallPayload({
+    const payload = renderRecallPayload({
       hits,
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })
+    if (hits.length > 0) {
+      await this.memoryStore.touchRecalled(hits.slice(0, payload.includedCount).map((h) => h.memory.id)).catch(() => undefined)
+    }
+    return payload
   }
 
   async getMemoryNeighborhood(memoryId: string): Promise<MemoryNeighborhood | null> {
@@ -327,26 +331,31 @@ export class NarrativeEngine {
     return buildMemoryNeighborhood(target, all, notesBySession)
   }
 
-  async buildGardenGraph(options?: { liveTitles?: ReadonlyMap<string, string> }): Promise<{
+  async buildGardenGraph(options?: { includeArchived?: boolean; now?: Date }): Promise<{
     graph: GardenGraphSnapshot
     memories: readonly MemoryRecord[]
   }> {
-    const [horizon, us, workspaceSlugs, sessions, memories] = await Promise.all([
-      this.livingDocs.readHorizon(),
-      this.livingDocs.readUs(),
-      this.livingDocs.listWorkspaceSlugs(),
-      this.folioStore.listSessions(),
-      this.memoryStore.listMemories(),
-    ])
+    const memories = await this.memoryStore.listMemories()
     const graph = buildGardenGraph({
-      horizon,
-      us,
-      workspaceSlugs,
-      sessions,
       memories,
-      ...(options?.liveTitles === undefined ? {} : { liveTitles: options.liveTitles }),
+      ...(options?.includeArchived === undefined ? {} : { includeArchived: options.includeArchived }),
+      ...(options?.now === undefined ? {} : { now: options.now }),
     })
     return { graph, memories }
+  }
+
+  async setMemoryArchived(memoryId: string, archived: boolean, reason?: string, now: Date = new Date()): Promise<MemoryRecord | null> {
+    const updated = await this.memoryStore.setArchived(memoryId, archived, now)
+    if (updated === null) return null
+    await this.livingDocs.appendJournal({
+      target: 'memory',
+      targetId: updated.id,
+      actor: 'human',
+      reason: reason ?? (archived ? '编辑式代谢：将陈旧条目沉入冷库' : '从冷库重新唤醒记忆'),
+      diffSummary: archived ? `将《${updated.title}》沉入冷库` : `将《${updated.title}》从冷库唤醒`,
+      now,
+    })
+    return updated
   }
 
   async linkMemories(sourceId: string, targetId: string, now: Date = new Date()): Promise<{

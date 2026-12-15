@@ -500,10 +500,15 @@ export function rankMemoriesBm25(input: {
       score += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (d.length / avgLen))))
     }
     if (score > 0) {
-      // Slight freshness & decision-kind preference without overpowering relevance
+      // Gentle freshness, recall-vitality & decision-kind preference without overpowering relevance
       const kindBoost = d.memory.kind === 'decision' ? 1.1 : 1.0
       const activeBoost = d.memory.status === 'active' ? 1.0 : 0.7
-      scored.push({ memory: d.memory, score: score * kindBoost * activeBoost })
+      const refIso = d.memory.lastRecalledAt || d.memory.updatedAt || d.memory.createdAt
+      const ageDays = refIso ? Math.max(0, (Date.now() - Date.parse(refIso)) / 86_400_000) : 0
+      const halfLife = d.memory.track === 'companion' ? 65 : 30
+      const decay = Number.isFinite(ageDays) ? Math.pow(0.5, ageDays / halfLife) : 1
+      const vitalityFactor = 0.84 + 0.16 * decay + Math.min(0.08, Math.log1p(d.memory.recallCount ?? 0) * 0.03)
+      scored.push({ memory: d.memory, score: score * kindBoost * activeBoost * vitalityFactor })
     }
   }
 

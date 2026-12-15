@@ -711,65 +711,98 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(renderStyleGuidance(cleared)).not.toContain('写法参考：')
   })
 
-  it('builds 4-tier genealogy graph and persists symmetric manual links in Obsidian frontmatter', async () => {
-    const s = await engine.folioStore.createSession({ title: '谱系星图测试场', workspace: 'garden', preset: 'engineering' })
+  it('builds true memory-to-memory graph with offline explainable auto-linking, track isolation, and dual-track vitality', async () => {
+    const s = await engine.folioStore.createSession({ title: '关系星图测试场', workspace: 'garden', preset: 'engineering' })
     const oldDec = await engine.memoryStore.createMemory({
       kind: 'decision',
       track: 'work',
-      title: '旧决定',
-      body: '原本打算用纯清单。',
+      title: '旧单文件路由方案',
+      body: '原本打算把全部路由塞进一个大文件里。',
       provenance: 'original',
       workspace: 'garden',
       originSessionId: s.meta.id,
+      now: new Date('2026-09-01T00:00:00Z'),
     })
     const newDec = await engine.memoryStore.createMemory({
       kind: 'decision',
       track: 'work',
-      title: '新决定',
-      body: '改为四层谱系树加星轨同心图。',
+      title: '拆成纯核心与薄适配层',
+      body: '采用零宿主依赖的核心层，参考旧单文件路由方案的教训做清晰分层。',
       provenance: 'original',
       workspace: 'garden',
       originSessionId: s.meta.id,
       supersedes: [oldDec.id],
+      now: new Date('2026-12-14T00:00:00Z'),
+    })
+    const relatedNote = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '核心层移植边界手记',
+      body: '关于拆成纯核心与薄适配层这件事，核心层零宿主依赖方便日后移植到其他平台。',
+      provenance: 'derived',
+      workspace: 'garden',
+      originSessionId: s.meta.id,
+      now: new Date('2026-12-14T12:00:00Z'),
+    })
+    const compNote = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '深夜散步后的情绪留白',
+      body: '关于拆成纯核心与薄适配层只是她顺口提了一句，更多是深夜散步后的安静。',
+      provenance: 'derived',
+      originSessionId: s.meta.id,
+      now: new Date('2026-09-01T00:00:00Z'),
     })
     const motif = await engine.memoryStore.createMemory({
       kind: 'motif',
       track: 'work',
-      title: '古典星图美学织线',
-      body: '跨会话沉淀出的审美脉络。',
+      title: '轻量可移植架构织线',
+      body: '跨会话沉淀出的轻量架构原则。',
       provenance: 'derived',
       workspace: 'garden',
       originSessionId: s.meta.id,
       digestedIds: [newDec.id],
-    })
-    const note = await engine.memoryStore.createMemory({
-      kind: 'note',
-      track: 'work',
-      title: '偶然灵感手记',
-      body: '后来发现可以手动牵红线。',
-      provenance: 'derived',
-      workspace: 'garden',
-      originSessionId: s.meta.id,
+      now: new Date('2026-12-15T00:00:00Z'),
     })
 
-    await engine.linkMemories(newDec.id, note.id)
-    const { graph } = await engine.buildGardenGraph()
-    expect(graph.stats.crowns).toBeGreaterThanOrEqual(2)
-    expect(graph.stats.sessions).toBe(1)
-    expect(graph.stats.leaves).toBe(3)
-    expect(graph.stats.patterns).toBe(1)
-    expect(graph.stats.manualLinks).toBe(1)
+    // 1. Offline auto-linking connects work memories with human-readable reasons, NEVER crossing work <-> companion
+    const { graph } = await engine.buildGardenGraph({ now: new Date('2026-12-15T12:00:00Z') })
+    expect(graph.stats.totalNodes).toBe(5)
+    expect(graph.edges.some((e) => e.kind === 'supersedes' && e.source === oldDec.id && e.target === newDec.id)).toBe(true)
+    expect(graph.edges.some((e) => e.kind === 'digested' && e.source === newDec.id && e.target === motif.id)).toBe(true)
+    const autoEdge = graph.edges.find(
+      (e) =>
+        e.kind === 'inferred' &&
+        ((e.source === newDec.id && e.target === relatedNote.id) || (e.source === relatedNote.id && e.target === newDec.id)),
+    )
+    expect(autoEdge).toBeDefined()
+    expect(autoEdge?.reason).toContain('正文提及')
+    expect(graph.edges.some((e) => e.kind === 'inferred' && (e.source === compNote.id || e.target === compNote.id))).toBe(false)
 
-    expect(graph.edges.some((e) => e.kind === 'supersedes' && e.source === `mem:${oldDec.id}` && e.target === `mem:${newDec.id}`)).toBe(true)
-    expect(graph.edges.some((e) => e.kind === 'digested' && e.source === `mem:${newDec.id}` && e.target === `mem:${motif.id}`)).toBe(true)
-    expect(graph.edges.some((e) => e.kind === 'manual')).toBe(true)
+    // 2. Dual-track metabolic vitality: old companion memory gently fades (`faded`), vivid new work memory stays `vivid`
+    const compNode = graph.nodes.find((n) => n.id === compNote.id)!
+    const newNode = graph.nodes.find((n) => n.id === newDec.id)!
+    expect(compNode.vitality.phase).toBe('faded')
+    expect(compNode.vitality.score).toBeGreaterThanOrEqual(0.3)
+    expect(newNode.vitality.phase).toBe('vivid')
 
-    const hood = await engine.getMemoryNeighborhood(note.id)
+    // 3. Manual link works across any pair & shows up in neighborhood, and unlinks cleanly
+    await engine.linkMemories(newDec.id, compNote.id)
+    const { graph: linkedGraph } = await engine.buildGardenGraph({ now: new Date('2026-12-15T12:00:00Z') })
+    expect(linkedGraph.stats.manualEdges).toBe(1)
+    const hood = await engine.getMemoryNeighborhood(compNote.id)
     expect(hood?.edges.some((e) => e.relation === 'manual_link' && e.targetId === newDec.id)).toBe(true)
 
-    const unlinked = await engine.unlinkMemories(newDec.id, note.id)
-    expect(unlinked).toBe(true)
-    const { graph: afterUnlink } = await engine.buildGardenGraph()
-    expect(afterUnlink.stats.manualLinks).toBe(0)
+    await engine.unlinkMemories(newDec.id, compNote.id)
+    const { graph: unlinkedGraph } = await engine.buildGardenGraph({ now: new Date('2026-12-15T12:00:00Z') })
+    expect(unlinkedGraph.stats.manualEdges).toBe(0)
+
+    // 4. Editorial archive & wake metabolism
+    await engine.setMemoryArchived(relatedNote.id, true)
+    const { graph: afterArchive } = await engine.buildGardenGraph({ now: new Date('2026-12-15T12:00:00Z') })
+    expect(afterArchive.stats.totalNodes).toBe(4)
+    await engine.setMemoryArchived(relatedNote.id, false)
+    const { graph: afterWake } = await engine.buildGardenGraph({ now: new Date('2026-12-15T12:00:00Z') })
+    expect(afterWake.stats.totalNodes).toBe(5)
   })
 })

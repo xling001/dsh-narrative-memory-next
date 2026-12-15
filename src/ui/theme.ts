@@ -1228,6 +1228,7 @@ export const CLIENT_CSS = `
 .nm-dot-sup { background: var(--nm-danger); }
 .nm-dot-dig { background: #E3B668; box-shadow: 0 0 6px rgba(227, 182, 104, 0.65); }
 .nm-dot-man { background: var(--nm-thread); }
+.nm-dot-inf { background: color-mix(in srgb, var(--nm-gold) 70%, var(--nm-accent)); border: 1px dashed var(--nm-ink2); }
 
 .nm-atlas-stage {
   position: relative;
@@ -1273,11 +1274,13 @@ export const CLIENT_CSS = `
   transition: opacity 180ms ease, stroke-width 180ms ease;
 }
 .nm-edge-origin { stroke: color-mix(in srgb, var(--nm-gold) 52%, var(--nm-rule)); stroke-width: 1.15; opacity: .66; }
-.nm-edge-supersedes { stroke: var(--nm-danger); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: .86; }
-.nm-edge-digested { stroke: var(--nm-gold); stroke-width: 1.75; opacity: .9; }
-.nm-edge-manual { stroke: var(--nm-thread); stroke-width: 1.7; stroke-dasharray: 2 3; opacity: .92; }
-.nm-edge-lit { stroke-width: 2.35; opacity: 1 !important; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--nm-gold) 50%, transparent)); }
+.nm-edge-supersedes { stroke: var(--nm-danger); stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .88; }
+.nm-edge-digested { stroke: var(--nm-gold); stroke-width: 1.85; opacity: .92; }
+.nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-thread); stroke-width: 1.75; opacity: .92; }
+.nm-edge-inferred { stroke: color-mix(in srgb, var(--nm-gold) 62%, var(--nm-accent)); stroke-width: 1.2; stroke-dasharray: 2 4; opacity: .72; }
+.nm-edge-lit { stroke-width: 2.4; opacity: 1 !important; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--nm-gold) 50%, transparent)); }
 .nm-atlas-dim { opacity: .16 !important; }
+.nm-node-faded .nm-node-disc { stroke-dasharray: 3 2; }
 
 .nm-atlas-node { cursor: pointer; transition: opacity 180ms ease; }
 .nm-node-disc {
@@ -1357,6 +1360,27 @@ export const CLIENT_CSS = `
   cursor: pointer;
   font-size: 10px;
 }
+.nm-metab-card {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--nm-gold-rule);
+  background: color-mix(in srgb, var(--nm-gold) 6%, var(--nm-ticket));
+}
+.nm-rel-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.nm-rel-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--nm-rule);
+  background: var(--nm-card);
+  font-size: 12px;
+}
+.nm-rel-kind { font: 500 10px/1 var(--nm-mono); color: var(--nm-gold); }
+.nm-rel-reason { font-size: 11px; color: var(--nm-ink2); }
 
 @media (prefers-reduced-motion: reduce) {
   .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-atlas-edge, .nm-atlas-node { transition: none !important; transform: none !important; }

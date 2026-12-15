@@ -1,11 +1,13 @@
 /**
- * «03 图谱» Four-Tier Genealogy Atlas & Celestial Astrolabe (`src/ui/garden-atlas.ts`):
- *  - Zero external charting dependencies; pure deterministic SVG + smooth Bézier curves.
- *  - Two switchable classical views:
- *      1. 「谱系树」 (4-tier descending botanical/genealogy chart with barycenter ordering)
- *      2. 「星轨盘」 (19th-century concentric brass armillary celestial chart)
- *  - Interactive pan/zoom, track & edge-layer filters, full lineage spotlight tracing,
- *    in-place detail card (gilded ticket / session book folio), and manual crimson-gold linking.
+ * «03 图谱» True Memory-to-Memory Constellation Workbench (`src/ui/garden-atlas.ts`):
+ *  - Obsidian-style relational graph over real memories ONLY (no directory/folder shell nodes).
+ *  - Frozen deterministic force-directed constellation layout (Golden-angle phyllotaxis seed +
+ *    community cohesion + 120 synchronous ticks, then frozen — zero perpetual animation).
+ *  - Four truthful relation layers: `supersedes` (翻案), `digested` (织合),
+ *    `manual`/`wikilink` (手牵/双链), and offline explainable `inferred` (语义推断 + 理由).
+ *  - Interactive global / 1–2 hop local focus, two-node shortest-path exploration,
+ *    individual node dragging, zoom/pan, collision-aware labels, and dual-track metabolic
+ *    vitality lens (Work editorial archive/wake vs. Companion natural living fade).
  */
 
 import './react-env.js'
@@ -18,41 +20,34 @@ import {
   type GraphNodeItem,
   type GraphPayload,
   type PanelMemory,
-  type SessionPagePayload,
 } from './api.js'
-import { pickBookEdition, pickStampPlate } from './artwork.js'
+import { pickStampPlate } from './artwork.js'
 import type { Child, VNode } from './react-env.js'
-import { CollectorTicket, FrameCorners, OpenBookFolio, type BookChapterKey } from './theme.js'
+import { CollectorTicket, FrameCorners } from './theme.js'
 
-type AtlasLayoutMode = 'tree' | 'astrolabe'
+type AtlasScope = 'global' | 'local'
 type AtlasTrackFilter = 'all' | 'work' | 'companion'
 
-interface PositionedNode {
+interface PlacedStar {
   readonly node: GraphNodeItem
   readonly x: number
   readonly y: number
   readonly r: number
-  readonly angle?: number
+  readonly showLabel: boolean
 }
 
-const TIER_ORDER: readonly GraphNodeItem['tier'][] = ['crown', 'session', 'leaf', 'pattern']
-const TIER_LABELS: Readonly<Record<GraphNodeItem['tier'], string>> = {
-  crown: 'I · 冠层',
-  session: 'II · 藏书',
-  leaf: 'III · 票根',
-  pattern: 'IV · 规律',
-}
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
+const CANVAS_W = 880
+const CANVAS_H = 540
+const CENTER_X = CANVAS_W / 2
+const CENTER_Y = CANVAS_H / 2
 
-function truncateLabel(text: string, max = 9): string {
+function truncateTitle(text: string, max = 10): string {
   const clean = text.trim()
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
 }
 
-function jewelColorForNode(n: GraphNodeItem): string {
-  if (n.nodeType === 'horizon') return 'var(--nm-gold)'
-  if (n.nodeType === 'us') return 'var(--nm-thread)'
-  if (n.nodeType === 'workspace') return 'var(--nm-accent)'
-  if (n.nodeType === 'session') return n.track === 'companion' ? 'var(--nm-jewel-motif)' : 'var(--nm-gold)'
+function jewelColorForMemory(n: GraphNodeItem): string {
   if (n.kind === 'decision') return 'var(--nm-jewel-decision)'
   if (n.kind === 'verbatim') return 'var(--nm-jewel-verbatim)'
   if (n.kind === 'note') return 'var(--nm-jewel-note)'
@@ -61,279 +56,348 @@ function jewelColorForNode(n: GraphNodeItem): string {
   return 'var(--nm-gold)'
 }
 
-function nodeRadius(n: GraphNodeItem): number {
-  if (n.tier === 'crown') return n.nodeType === 'workspace' ? 20 : 22
-  if (n.tier === 'session') return 20
-  if (n.tier === 'pattern') return 18
-  return n.pinned ? 17 : 15
+function vitalityLabel(phase: GraphNodeItem['vitality']['phase'], track: GraphNodeItem['track']): string {
+  if (phase === 'vivid') return '鲜活'
+  if (phase === 'settling') return '沉淀中'
+  if (phase === 'faded') return track === 'companion' ? '褪色远星' : '待修剪'
+  return '休眠 / 冷库'
 }
 
-/** Computes barycenter-ordered 4-tier classical genealogy tree positions. */
-function layoutTree(
+function edgeKindLabel(kind: GraphEdgeItem['kind']): string {
+  if (kind === 'supersedes') return '翻案'
+  if (kind === 'digested') return '织合'
+  if (kind === 'manual') return '手牵'
+  if (kind === 'wikilink') return '双链'
+  return '推断'
+}
+
+/** Extracts the 1..depth-hop ego neighborhood around `focusId`. */
+function selectLocalSubgraph(
+  focusId: string,
+  depth: 1 | 2,
   nodes: readonly GraphNodeItem[],
   edges: readonly GraphEdgeItem[],
-): { width: number; height: number; positions: Map<string, PositionedNode>; tierYs: Map<GraphNodeItem['tier'], number> } {
-  const byTier = new Map<GraphNodeItem['tier'], GraphNodeItem[]>()
-  for (const t of TIER_ORDER) byTier.set(t, [])
-  for (const n of nodes) byTier.get(n.tier)?.push(n)
+): { nodes: GraphNodeItem[]; edges: GraphEdgeItem[]; hops: Map<string, number> } {
+  const hops = new Map<string, number>([[focusId, 0]])
+  let frontier = [focusId]
+  for (let d = 1; d <= depth; d += 1) {
+    const next: string[] = []
+    for (const cur of frontier) {
+      for (const e of edges) {
+        const peer = e.source === cur ? e.target : e.target === cur ? e.source : null
+        if (peer !== null && !hops.has(peer)) {
+          hops.set(peer, d)
+          next.push(peer)
+        }
+      }
+    }
+    frontier = next
+    if (frontier.length === 0) break
+  }
+  const subNodes = nodes.filter((n) => hops.has(n.id))
+  const subEdges = edges.filter((e) => hops.has(e.source) && hops.has(e.target))
+  return { nodes: subNodes, edges: subEdges, hops }
+}
 
-  const activeTiers = TIER_ORDER.filter((t) => (byTier.get(t)?.length ?? 0) > 0)
-  const maxRowCount = Math.max(1, ...activeTiers.map((t) => byTier.get(t)?.length ?? 0))
-  const width = Math.max(820, maxRowCount * 116 + 150)
-  const rowGap = activeTiers.length <= 3 ? 156 : 132
-  const topPad = 76
-  const height = Math.max(460, topPad + Math.max(0, activeTiers.length - 1) * rowGap + 94)
+/** BFS shortest path between two memory nodes over currently visible edges. */
+function findShortestPath(
+  startId: string,
+  endId: string,
+  edges: readonly GraphEdgeItem[],
+): { nodeIds: string[]; edgeIds: string[] } | null {
+  if (startId === endId) return { nodeIds: [startId], edgeIds: [] }
+  const prevNode = new Map<string, string>()
+  const prevEdge = new Map<string, string>()
+  const visited = new Set<string>([startId])
+  const queue = [startId]
 
-  const parentMap = new Map<string, string[]>()
-  for (const e of edges) {
-    if (e.kind === 'origin' || e.kind === 'digested') {
-      const list = parentMap.get(e.target) ?? []
-      list.push(e.source)
-      parentMap.set(e.target, list)
+  while (queue.length > 0) {
+    const cur = queue.shift()!
+    for (const e of edges) {
+      const peer = e.source === cur ? e.target : e.target === cur ? e.source : null
+      if (peer === null || visited.has(peer)) continue
+      visited.add(peer)
+      prevNode.set(peer, cur)
+      prevEdge.set(peer, e.id)
+      if (peer === endId) {
+        const nodeIds: string[] = [endId]
+        const edgeIds: string[] = []
+        let walk = endId
+        while (walk !== startId) {
+          const eid = prevEdge.get(walk)
+          const p = prevNode.get(walk)
+          if (!p || !eid) break
+          edgeIds.unshift(eid)
+          nodeIds.unshift(p)
+          walk = p
+        }
+        return { nodeIds, edgeIds }
+      }
+      queue.push(peer)
+    }
+  }
+  return null
+}
+
+/**
+ * Deterministic frozen constellation layout:
+ *  - Global mode: Golden-angle seed + 120 synchronous force iterations (community & edge attraction,
+ *    node repulsion, soft outer-ring placement for isolated stars).
+ *  - Local ego mode: Pins focus star to center and places 1-hop & 2-hop neighbors on engraved brass rings.
+ */
+function computeConstellationLayout(input: {
+  nodes: readonly GraphNodeItem[]
+  edges: readonly GraphEdgeItem[]
+  scope: AtlasScope
+  focusId: string | null
+  localHops: ReadonlyMap<string, number> | null
+  offsets: Readonly<Record<string, { x: number; y: number }>>
+  priorityIds: ReadonlySet<string>
+}): Map<string, PlacedStar> {
+  const { nodes, edges, scope, focusId, localHops, offsets, priorityIds } = input
+  const raw = new Map<string, { node: GraphNodeItem; x: number; y: number; vx: number; vy: number; r: number }>()
+  if (nodes.length === 0) return new Map()
+
+  // Local Ego Astrolabe Mode
+  if (scope === 'local' && focusId && localHops) {
+    const hop1 = nodes.filter((n) => localHops.get(n.id) === 1).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    const hop2 = nodes.filter((n) => localHops.get(n.id) === 2).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    const centerNode = nodes.find((n) => n.id === focusId)
+    if (centerNode) {
+      raw.set(centerNode.id, { node: centerNode, x: CENTER_X, y: CENTER_Y, vx: 0, vy: 0, r: 24 })
+    }
+    hop1.forEach((n, i) => {
+      const ang = -Math.PI / 2 + (i / Math.max(1, hop1.length)) * Math.PI * 2
+      const rad = hop2.length > 0 ? 138 : 168
+      raw.set(n.id, {
+        node: n,
+        x: CENTER_X + Math.cos(ang) * rad,
+        y: CENTER_Y + Math.sin(ang) * rad,
+        vx: 0,
+        vy: 0,
+        r: Math.min(22, 15 + n.degree * 1.6),
+      })
+    })
+    hop2.forEach((n, i) => {
+      const ang = -Math.PI / 2 + Math.PI / Math.max(4, hop2.length) + (i / Math.max(1, hop2.length)) * Math.PI * 2
+      raw.set(n.id, {
+        node: n,
+        x: CENTER_X + Math.cos(ang) * 232,
+        y: CENTER_Y + Math.sin(ang) * 232,
+        vx: 0,
+        vy: 0,
+        r: Math.min(19, 14 + n.degree * 1.1),
+      })
+    })
+  } else {
+    // Global Organic Constellation: separate connected vs isolated so isolated stars never crush clusters
+    const sorted = [...nodes].sort((a, b) => b.degree - a.degree || a.community - b.community || a.id.localeCompare(b.id))
+    const connected = sorted.filter((n) => n.degree > 0)
+    const isolated = sorted.filter((n) => n.degree === 0)
+
+    const seedList = connected.length > 0 ? connected : sorted
+    seedList.forEach((n, i) => {
+      const rad = seedList.length === 1 ? 0 : 48 + Math.sqrt(i + 1) * (connected.length > 14 ? 46 : 58)
+      const ang = i * GOLDEN_ANGLE
+      // Subtle horizontal bias by track when viewing all tracks so Work & Companion subtly breathe apart
+      const trackBias = n.track === 'companion' ? 36 : -36
+      const r = Math.min(23, 14.5 + Math.min(5, n.degree) * 1.7 + (n.pinned ? 1.5 : 0))
+      raw.set(n.id, {
+        node: n,
+        x: CENTER_X + Math.cos(ang) * rad + (connected.length > 1 ? trackBias : 0),
+        y: CENTER_Y + Math.sin(ang) * rad * 0.78,
+        vx: 0,
+        vy: 0,
+        r,
+      })
+    })
+
+    // 120 synchronous deterministic force ticks on connected subgraph
+    const simNodes = [...raw.values()]
+    const simEdges = edges.filter((e) => raw.has(e.source) && raw.has(e.target))
+    const repulseK = simNodes.length > 20 ? 8400 : 12500
+    const idealLen = simNodes.length > 20 ? 132 : 168
+
+    for (let iter = 0; iter < 120; iter += 1) {
+      const cooling = 1 - iter / 135
+      // Pairwise repulsion + gentle same-community cohesion
+      for (let i = 0; i < simNodes.length; i += 1) {
+        const a = simNodes[i]!
+        for (let j = i + 1; j < simNodes.length; j += 1) {
+          const b = simNodes[j]!
+          let dx = b.x - a.x
+          let dy = b.y - a.y
+          const distSq = dx * dx + dy * dy + 0.01
+          const dist = Math.sqrt(distSq)
+          const minSep = a.r + b.r + 54
+          const rep = repulseK / distSq + (dist < minSep ? (minSep - dist) * 0.45 : 0)
+          dx /= dist
+          dy /= dist
+          a.vx -= dx * rep
+          a.vy -= dy * rep
+          b.vx += dx * rep
+          b.vy += dy * rep
+          if (a.node.community === b.node.community && dist > idealLen * 1.15) {
+            const coh = 0.012 * (dist - idealLen)
+            a.vx += dx * coh
+            a.vy += dy * coh
+            b.vx -= dx * coh
+            b.vy -= dy * coh
+          }
+        }
+      }
+      // Edge spring attraction (hard edges pull slightly tighter than inferred edges)
+      for (const e of simEdges) {
+        const a = raw.get(e.source)
+        const b = raw.get(e.target)
+        if (!a || !b) continue
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const dist = Math.sqrt(dx * dx + dy * dy) + 0.01
+        const targetLen = e.kind === 'inferred' ? idealLen * 1.18 : idealLen * 0.88
+        const stiffness = e.kind === 'inferred' ? 0.024 : 0.048
+        const force = (dist - targetLen) * stiffness
+        const fx = (dx / dist) * force
+        const fy = (dy / dist) * force
+        a.vx += fx
+        a.vy += fy
+        b.vx -= fx
+        b.vy -= fy
+      }
+      // Mild centering gravity & damping
+      for (const p of simNodes) {
+        p.vx += (CENTER_X - p.x) * 0.014
+        p.vy += (CENTER_Y - p.y) * 0.016
+        p.vx *= 0.72
+        p.vy *= 0.72
+        const maxStep = 14 * cooling + 1.5
+        const step = Math.sqrt(p.vx * p.vx + p.vy * p.vy)
+        if (step > maxStep) {
+          p.vx = (p.vx / step) * maxStep
+          p.vy = (p.vy / step) * maxStep
+        }
+        p.x = Math.max(66, Math.min(CANVAS_W - 66, p.x + p.vx))
+        p.y = Math.max(58, Math.min(CANVAS_H - 64, p.y + p.vy))
+      }
+    }
+
+    // Place isolated stars gracefully along the quiet lower/outer margin arc so they never scatter randomly
+    if (connected.length > 0 && isolated.length > 0) {
+      isolated.forEach((n, idx) => {
+        const ratio = isolated.length === 1 ? 0.5 : idx / (isolated.length - 1)
+        const ang = Math.PI * 0.16 + ratio * Math.PI * 0.68
+        const x = CENTER_X + Math.cos(ang) * 355
+        const y = Math.min(CANVAS_H - 54, CENTER_Y + 62 + Math.sin(ang) * 185)
+        raw.set(n.id, { node: n, x, y, vx: 0, vy: 0, r: 14 })
+      })
     }
   }
 
-  const positions = new Map<string, PositionedNode>()
-  const tierYs = new Map<GraphNodeItem['tier'], number>()
-  const usableLeft = 108
-  const usableRight = width - 48
-  const usableSpan = Math.max(240, usableRight - usableLeft)
-
-  activeTiers.forEach((tier, tierIdx) => {
-    const y = topPad + tierIdx * rowGap
-    tierYs.set(tier, y)
-    const list = [...(byTier.get(tier) ?? [])]
-
-    // Barycenter sort by already-placed parent X coordinates to minimize crossing curves
-    if (tierIdx > 0) {
-      const avgParentX = (id: string): number => {
-        const ps = parentMap.get(id) ?? []
-        const xs = ps.map((pid) => positions.get(pid)?.x).filter((v): v is number => v !== undefined)
-        if (xs.length === 0) return usableLeft + usableSpan / 2
-        return xs.reduce((a, b) => a + b, 0) / xs.length
-      }
-      list.sort((a, b) => avgParentX(a.id) - avgParentX(b.id) || a.label.localeCompare(b.label, 'zh-CN'))
+  // Apply user-dragged node offsets
+  const positioned = [...raw.values()].map((p) => {
+    const off = offsets[p.node.id]
+    return {
+      node: p.node,
+      x: p.x + (off?.x ?? 0),
+      y: p.y + (off?.y ?? 0),
+      r: p.r,
     }
-
-    const count = list.length
-    list.forEach((node, i) => {
-      const ratio = count === 1 ? 0.5 : (i + 0.5) / count
-      const x = usableLeft + ratio * usableSpan
-      positions.set(node.id, { node, x, y, r: nodeRadius(node) })
-    })
   })
 
-  return { width, height, positions, tierYs }
-}
+  // Collision-aware label visibility (priority nodes always shown; lower-priority skipped on overlap)
+  const labelOrder = [...positioned].sort((a, b) => {
+    const pa = priorityIds.has(a.node.id) ? 1 : 0
+    const pb = priorityIds.has(b.node.id) ? 1 : 0
+    if (pa !== pb) return pb - pa
+    if (a.node.pinned !== b.node.pinned) return a.node.pinned ? -1 : 1
+    if (a.node.degree !== b.node.degree) return b.node.degree - a.node.degree
+    return b.node.vitality.score - a.node.vitality.score
+  })
 
-/** Computes 19th-century concentric brass armillary astrolabe coordinates. */
-function layoutAstrolabe(
-  nodes: readonly GraphNodeItem[],
-  edges: readonly GraphEdgeItem[],
-): {
-  width: number
-  height: number
-  cx: number
-  cy: number
-  rings: readonly { tier: GraphNodeItem['tier']; r: number }[]
-  positions: Map<string, PositionedNode>
-} {
-  const width = 860
-  const height = 640
-  const cx = width / 2
-  const cy = height / 2
-  const ringRadii: Record<GraphNodeItem['tier'], number> = {
-    crown: 62,
-    session: 146,
-    leaf: 226,
-    pattern: 282,
-  }
-
-  const byTier = new Map<GraphNodeItem['tier'], GraphNodeItem[]>()
-  for (const t of TIER_ORDER) byTier.set(t, [])
-  for (const n of nodes) byTier.get(n.tier)?.push(n)
-
-  const parentMap = new Map<string, string[]>()
-  for (const e of edges) {
-    if (e.kind === 'origin' || e.kind === 'digested') {
-      const list = parentMap.get(e.target) ?? []
-      list.push(e.source)
-      parentMap.set(e.target, list)
+  const occupied: { x0: number; y0: number; x1: number; y1: number }[] = []
+  const showLabelSet = new Set<string>()
+  for (const item of labelOrder) {
+    const textW = Math.min(10, item.node.label.length) * 10.5 + 10
+    const box = {
+      x0: item.x - textW / 2,
+      y0: item.y + item.r + 3,
+      x1: item.x + textW / 2,
+      y1: item.y + item.r + 19,
+    }
+    const mustShow = priorityIds.has(item.node.id)
+    const collides = occupied.some(
+      (b) => !(box.x1 < b.x0 || box.x0 > b.x1 || box.y1 < b.y0 || box.y0 > b.y1),
+    )
+    if (mustShow || !collides) {
+      showLabelSet.add(item.node.id)
+      occupied.push(box)
     }
   }
 
-  const positions = new Map<string, PositionedNode>()
-  for (const tier of TIER_ORDER) {
-    const list = [...(byTier.get(tier) ?? [])]
-    if (list.length === 0) continue
-    const ringR = tier === 'crown' && list.length === 1 ? 0 : ringRadii[tier]
-
-    if (tier !== 'crown') {
-      const avgParentAngle = (id: string): number => {
-        const ps = parentMap.get(id) ?? []
-        const angs = ps.map((pid) => positions.get(pid)?.angle).filter((v): v is number => v !== undefined)
-        if (angs.length === 0) return -Math.PI / 2
-        const sx = angs.reduce((acc, a) => acc + Math.cos(a), 0)
-        const sy = angs.reduce((acc, a) => acc + Math.sin(a), 0)
-        return Math.atan2(sy, sx)
-      }
-      list.sort((a, b) => avgParentAngle(a.id) - avgParentAngle(b.id) || a.label.localeCompare(b.label, 'zh-CN'))
-    }
-
-    const count = list.length
-    const startOffset = tier === 'crown' ? -Math.PI / 2 : -Math.PI / 2 + Math.PI / Math.max(4, count * 2)
-    list.forEach((node, i) => {
-      const angle = startOffset + (i / count) * Math.PI * 2
-      const x = cx + Math.cos(angle) * ringR
-      const y = cy + Math.sin(angle) * ringR
-      positions.set(node.id, { node, x, y, r: nodeRadius(node), angle })
-    })
+  const out = new Map<string, PlacedStar>()
+  for (const item of positioned) {
+    out.set(item.node.id, { ...item, showLabel: showLabelSet.has(item.node.id) })
   }
-
-  const rings = TIER_ORDER.map((tier) => ({ tier, r: ringRadii[tier] }))
-  return { width, height, cx, cy, rings, positions }
-}
-
-/** Traces complete upstream + downstream genealogy lineage + 1-hop manual peers from a selected node. */
-function computeLineageHighlight(
-  selectedId: string | null,
-  edges: readonly GraphEdgeItem[],
-): { nodes: Set<string>; edges: Set<string> } {
-  const hlNodes = new Set<string>()
-  const hlEdges = new Set<string>()
-  if (selectedId === null) return { nodes: hlNodes, edges: hlEdges }
-
-  hlNodes.add(selectedId)
-  // Upstream BFS (origin, digested, supersedes)
-  const upQueue = [selectedId]
-  const upVisited = new Set<string>([selectedId])
-  while (upQueue.length > 0) {
-    const cur = upQueue.shift()!
-    for (const e of edges) {
-      if (e.kind === 'manual') continue
-      if (e.target === cur) {
-        hlEdges.add(e.id)
-        hlNodes.add(e.source)
-        if (!upVisited.has(e.source)) {
-          upVisited.add(e.source)
-          upQueue.push(e.source)
-        }
-      }
-    }
-  }
-  // Downstream BFS (origin, digested, supersedes)
-  const downQueue = [selectedId]
-  const downVisited = new Set<string>([selectedId])
-  while (downQueue.length > 0) {
-    const cur = downQueue.shift()!
-    for (const e of edges) {
-      if (e.kind === 'manual') continue
-      if (e.source === cur) {
-        hlEdges.add(e.id)
-        hlNodes.add(e.target)
-        if (!downVisited.has(e.target)) {
-          downVisited.add(e.target)
-          downQueue.push(e.target)
-        }
-      }
-    }
-  }
-  // 1-hop manual threads attached to any node on the lineage or the selected node
-  for (const e of edges) {
-    if (e.kind === 'manual' && (e.source === selectedId || e.target === selectedId)) {
-      hlEdges.add(e.id)
-      hlNodes.add(e.source)
-      hlNodes.add(e.target)
-    }
-  }
-  return { nodes: hlNodes, edges: hlEdges }
-}
-
-function buildEdgePath(
-  mode: AtlasLayoutMode,
-  src: PositionedNode,
-  dst: PositionedNode,
-  kind: GraphEdgeItem['kind'],
-  cx: number,
-  cy: number,
-): string {
-  if (mode === 'tree') {
-    const sameRow = Math.abs(src.y - dst.y) < 12
-    if (sameRow) {
-      const mx = (src.x + dst.x) / 2
-      const span = Math.abs(dst.x - src.x)
-      const lift = Math.min(76, Math.max(30, span * 0.24))
-      const ctrlY = kind === 'supersedes' ? src.y - lift : src.y + lift
-      return `M ${src.x.toFixed(1)} ${src.y.toFixed(1)} Q ${mx.toFixed(1)} ${ctrlY.toFixed(1)}, ${dst.x.toFixed(1)} ${dst.y.toFixed(1)}`
-    }
-    const midY = (src.y + dst.y) / 2
-    return `M ${src.x.toFixed(1)} ${src.y.toFixed(1)} C ${src.x.toFixed(1)} ${midY.toFixed(1)}, ${dst.x.toFixed(1)} ${midY.toFixed(1)}, ${dst.x.toFixed(1)} ${dst.y.toFixed(1)}`
-  }
-
-  // Astrolabe mode: gentle curve pulled slightly toward or away from center
-  const mx = (src.x + dst.x) / 2
-  const my = (src.y + dst.y) / 2
-  const pull = kind === 'manual' || kind === 'supersedes' ? 0.32 : 0.14
-  const qx = mx + (cx - mx) * pull
-  const qy = my + (cy - my) * pull
-  return `M ${src.x.toFixed(1)} ${src.y.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${dst.x.toFixed(1)} ${dst.y.toFixed(1)}`
+  return out
 }
 
 export function GardenAtlasPane(props: {
   initialData?: GraphPayload | null
-  initialLayout?: AtlasLayoutMode
   initialSelectedId?: string | null
   onJumpPane?: (pane: 'workspaces' | 'vault' | 'horizon' | 'us') => void
 }): VNode {
   const [data, setData] = useState<GraphPayload | null>(props.initialData ?? null)
   const [loading, setLoading] = useState(props.initialData === undefined)
-  const [layoutMode, setLayoutMode] = useState<AtlasLayoutMode>(props.initialLayout ?? 'tree')
+  const [scope, setScope] = useState<AtlasScope>('global')
+  const [localDepth, setLocalDepth] = useState<1 | 2>(1)
   const [trackFilter, setTrackFilter] = useState<AtlasTrackFilter>('all')
-  const [edgeFilter, setEdgeFilter] = useState<{ origin: boolean; supersedes: boolean; digested: boolean; manual: boolean }>({
-    origin: true,
+  const [edgeFilter, setEdgeFilter] = useState<{
+    supersedes: boolean
+    digested: boolean
+    manual: boolean
+    inferred: boolean
+  }>({
     supersedes: true,
     digested: true,
     manual: true,
+    inferred: true,
   })
-  const [showSuperseded, setShowSuperseded] = useState(true)
+  const [metabolismLens, setMetabolismLens] = useState(false)
+  const [includeArchived, setIncludeArchived] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(props.initialSelectedId ?? null)
+  const [pathMode, setPathMode] = useState(false)
+  const [pathEnds, setPathEnds] = useState<{ start: string | null; end: string | null }>({ start: null, end: null })
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
-  const [dragOrigin, setDragOrigin] = useState<{ mx: number; my: number; px: number; py: number } | null>(null)
+  const [nodeOffsets, setNodeOffsets] = useState<Record<string, { x: number; y: number }>>({})
+  const [dragState, setDragState] = useState<{
+    kind: 'pan' | 'node'
+    nodeId?: string
+    mx: number
+    my: number
+    ox: number
+    oy: number
+  } | null>(null)
   const [linkTargetId, setLinkTargetId] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [openedBook, setOpenedBook] = useState<SessionPagePayload | null>(null)
-  const [bookChapter, setBookChapter] = useState<BookChapterKey>('now')
 
-  const loadGraph = async (): Promise<void> => {
+  const loadGraph = async (withArchived = includeArchived): Promise<void> => {
     setLoading(true)
-    const res = await apiRequest<GraphPayload>('/graph')
+    const res = await apiRequest<GraphPayload>(`/graph${withArchived ? '?includeArchived=1' : ''}`)
     setLoading(false)
     if (res.ok && res.value) {
       setData(res.value)
     } else {
-      setNotice(res.message ?? '未能读取谱系图谱')
+      setNotice(res.message ?? '未能读取记忆关系图谱')
     }
   }
 
   useEffect(() => {
     if (props.initialData === undefined) {
-      void loadGraph()
+      void loadGraph(includeArchived)
     }
-  }, [])
-
-  const openSessionBook = async (sessionId: string): Promise<void> => {
-    setBusy(true)
-    const res = await apiRequest<SessionPagePayload>(`/session-page?hostId=${encodeURIComponent(sessionId)}`)
-    setBusy(false)
-    if (res.ok && res.value) {
-      setOpenedBook(res.value)
-      setBookChapter('now')
-    } else {
-      setNotice(res.message ?? '无法翻开该场会话本')
-    }
-  }
+  }, [includeArchived])
 
   const handleLink = async (sourceId: string, targetId: string, action: 'link' | 'unlink'): Promise<void> => {
     if (!sourceId || !targetId || busy) return
@@ -345,10 +409,26 @@ export function GardenAtlasPane(props: {
     setBusy(false)
     if (res.ok) {
       setLinkTargetId('')
-      setNotice(action === 'link' ? '已亲手牵起一条绯金关联线，并写入 Markdown frontmatter。' : '已解开这条人工关联线。')
-      await loadGraph()
+      setNotice(action === 'link' ? '已写入永久人工关联线（Obsidian frontmatter related）。' : '已解开这条人工关联线。')
+      await loadGraph(includeArchived)
     } else {
-      setNotice(res.message ?? '牵线操作失败')
+      setNotice(res.message ?? '关联操作失败')
+    }
+  }
+
+  const handleMetabolism = async (id: string, action: 'archive' | 'wake'): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    const res = await apiRequest('/memory-metabolism', {
+      method: 'POST',
+      body: { id, action },
+    })
+    setBusy(false)
+    if (res.ok) {
+      setNotice(action === 'archive' ? '已将该条记忆沉入冷库（常规开场不注入，按需检索仍可找回）。' : '已从冷库重新唤醒该条记忆。')
+      await loadGraph(includeArchived)
+    } else {
+      setNotice(res.message ?? '代谢状态更新失败')
     }
   }
 
@@ -357,163 +437,169 @@ export function GardenAtlasPane(props: {
       'section',
       { className: 'nm-frame' },
       h(FrameCorners, null),
-      h('div', { className: 'nm-muted' }, '正在铺展记忆花园四层谱系图…'),
+      h('div', { className: 'nm-muted' }, '正在计算记忆之间的关联与星图坐标…'),
     )
   }
 
   const allNodes = data?.graph.nodes ?? []
   const allEdges = data?.graph.edges ?? []
   const memoriesById = data?.memoriesById ?? {}
+  const stats = data?.graph.stats ?? {
+    totalNodes: 0,
+    workNodes: 0,
+    companionNodes: 0,
+    hardEdges: 0,
+    inferredEdges: 0,
+    manualEdges: 0,
+    isolatedCount: 0,
+    fadedCount: 0,
+    communityCount: 0,
+  }
 
-  const filteredNodes = allNodes.filter((n) => {
-    if (!showSuperseded && n.status === 'superseded') return false
-    if (trackFilter === 'all') return true
-    return n.track === 'both' || n.track === trackFilter
-  })
-  const visibleNodeIds = new Set(filteredNodes.map((n) => n.id))
-  const filteredEdges = allEdges.filter((e) => {
-    if (!visibleNodeIds.has(e.source) || !visibleNodeIds.has(e.target)) return false
+  // Filter by track and relation layers
+  const trackNodes = allNodes.filter((n) => trackFilter === 'all' || n.track === trackFilter)
+  const trackNodeIds = new Set(trackNodes.map((n) => n.id))
+  const trackEdges = allEdges.filter((e) => {
+    if (!trackNodeIds.has(e.source) || !trackNodeIds.has(e.target)) return false
+    if (e.kind === 'wikilink') return edgeFilter.manual
     return edgeFilter[e.kind]
   })
 
-  const treeLayout = layoutMode === 'tree' ? layoutTree(filteredNodes, filteredEdges) : null
-  const astroLayout = layoutMode === 'astrolabe' ? layoutAstrolabe(filteredNodes, filteredEdges) : null
-  const vbW = treeLayout ? treeLayout.width : astroLayout!.width
-  const vbH = treeLayout ? treeLayout.height : astroLayout!.height
-  const positions = treeLayout ? treeLayout.positions : astroLayout!.positions
-  const centerX = astroLayout ? astroLayout.cx : vbW / 2
-  const centerY = astroLayout ? astroLayout.cy : vbH / 2
+  const effectiveSelectedId = selectedId !== null && trackNodeIds.has(selectedId) ? selectedId : null
+  const localFocusId = scope === 'local' ? (effectiveSelectedId ?? data?.graph.hubIds.find((id) => trackNodeIds.has(id)) ?? trackNodes[0]?.id ?? null) : null
+  const localSub = scope === 'local' && localFocusId !== null
+    ? selectLocalSubgraph(localFocusId, localDepth, trackNodes, trackEdges)
+    : null
 
-  const activeSelectedId = selectedId !== null && visibleNodeIds.has(selectedId) ? selectedId : null
-  const highlight = computeLineageHighlight(activeSelectedId, filteredEdges)
-  const selectedNode = activeSelectedId !== null ? (filteredNodes.find((n) => n.id === activeSelectedId) ?? null) : null
-  const selectedMemory: PanelMemory | null =
-    selectedNode?.memoryId !== undefined ? (memoriesById[selectedNode.memoryId] ?? null) : null
+  const visibleNodes = localSub ? localSub.nodes : trackNodes
+  const visibleEdges = localSub ? localSub.edges : trackEdges
+  const visibleNodeMap = new Map<string, GraphNodeItem>(visibleNodes.map((n) => [n.id, n]))
 
-  const supersededTotal = allNodes.filter((n) => n.status === 'superseded').length
-  const stats = data?.graph.stats ?? { crowns: 0, sessions: 0, leaves: 0, patterns: 0, manualLinks: 0 }
+  // Path finder calculation
+  const activePath =
+    pathMode && pathEnds.start && pathEnds.end && visibleNodeMap.has(pathEnds.start) && visibleNodeMap.has(pathEnds.end)
+      ? findShortestPath(pathEnds.start, pathEnds.end, visibleEdges)
+      : null
+  const pathNodeSet = new Set(activePath?.nodeIds ?? [])
+  const pathEdgeSet = new Set(activePath?.edgeIds ?? [])
 
-  // Candidate memories for manual linking from the selected memory
-  const existingPeers = new Set<string>(selectedMemory?.relatedIds ?? [])
-  if (selectedMemory) {
-    for (const e of allEdges) {
-      if (e.kind === 'manual') {
-        if (e.source === `mem:${selectedMemory.id}`) existingPeers.add(e.target.replace(/^mem:/, ''))
-        if (e.target === `mem:${selectedMemory.id}`) existingPeers.add(e.source.replace(/^mem:/, ''))
+  // Neighbor spotlight for selected node (when not in path result mode)
+  const spotlightNodes = new Set<string>()
+  const spotlightEdges = new Set<string>()
+  if (activePath) {
+    for (const id of pathNodeSet) spotlightNodes.add(id)
+    for (const eid of pathEdgeSet) spotlightEdges.add(eid)
+  } else if (effectiveSelectedId && visibleNodeMap.has(effectiveSelectedId)) {
+    spotlightNodes.add(effectiveSelectedId)
+    for (const e of visibleEdges) {
+      if (e.source === effectiveSelectedId || e.target === effectiveSelectedId) {
+        spotlightEdges.add(e.id)
+        spotlightNodes.add(e.source)
+        spotlightNodes.add(e.target)
       }
     }
   }
-  const linkCandidates = selectedMemory
-    ? Object.values(memoriesById).filter((m) => m.id !== selectedMemory.id && !existingPeers.has(m.id))
-    : []
-  const linkedPeers = selectedMemory
-    ? [...existingPeers].map((id) => memoriesById[id]).filter((m): m is PanelMemory => m !== undefined)
+  const hasSpotlight = spotlightNodes.size > 0
+
+  const priorityLabels = new Set<string>([
+    ...spotlightNodes,
+    ...(data?.graph.hubIds.slice(0, 4) ?? []),
+  ])
+  if (pathEnds.start) priorityLabels.add(pathEnds.start)
+
+  const placed = computeConstellationLayout({
+    nodes: visibleNodes,
+    edges: visibleEdges,
+    scope,
+    focusId: localFocusId,
+    localHops: localSub?.hops ?? null,
+    offsets: nodeOffsets,
+    priorityIds: priorityLabels,
+  })
+
+  const selectedNode = effectiveSelectedId ? (visibleNodeMap.get(effectiveSelectedId) ?? allNodes.find((n) => n.id === effectiveSelectedId) ?? null) : null
+  const selectedMemory: PanelMemory | null = selectedNode ? (memoriesById[selectedNode.memoryId] ?? null) : null
+
+  // All edges incident to selected node (both hard and inferred, with human-readable reasons!)
+  const incidentEdges = selectedNode
+    ? trackEdges
+        .filter((e) => e.source === selectedNode.id || e.target === selectedNode.id)
+        .map((e) => {
+          const peerId = e.source === selectedNode.id ? e.target : e.source
+          const peer = visibleNodeMap.get(peerId) ?? allNodes.find((n) => n.id === peerId)
+          return { edge: e, peerId, peer }
+        })
+        .filter((x) => x.peer !== undefined)
     : []
 
-  const toggleEdgeKind = (k: 'origin' | 'supersedes' | 'digested' | 'manual'): void => {
-    setEdgeFilter((prev) => ({ ...prev, [k]: !prev[k] }))
+  const manualPeerIds = new Set<string>(selectedMemory?.relatedIds ?? [])
+  for (const e of allEdges) {
+    if (e.kind === 'manual' && selectedNode) {
+      if (e.source === selectedNode.id) manualPeerIds.add(e.target)
+      if (e.target === selectedNode.id) manualPeerIds.add(e.source)
+    }
   }
+  const linkCandidates = selectedMemory
+    ? Object.values(memoriesById).filter((m) => m.id !== selectedMemory.id && !manualPeerIds.has(m.id))
+    : []
 
   const onCanvasMouseDown = (e: MouseEvent): void => {
-    const target = e.target as HTMLElement | null
-    if (target?.closest('[data-node-id]')) return
-    setDragOrigin({ mx: e.clientX, my: e.clientY, px: pan.x, py: pan.y })
+    const nodeEl = (e.target as HTMLElement | null)?.closest('[data-star-id]') as HTMLElement | null
+    if (nodeEl) {
+      const nid = nodeEl.getAttribute('data-star-id') ?? ''
+      const cur = nodeOffsets[nid] ?? { x: 0, y: 0 }
+      setDragState({ kind: 'node', nodeId: nid, mx: e.clientX, my: e.clientY, ox: cur.x, oy: cur.y })
+      return
+    }
+    setDragState({ kind: 'pan', mx: e.clientX, my: e.clientY, ox: pan.x, oy: pan.y })
   }
+
   const onCanvasMouseMove = (e: MouseEvent): void => {
-    if (!dragOrigin) return
-    setPan({ x: dragOrigin.px + (e.clientX - dragOrigin.mx), y: dragOrigin.py + (e.clientY - dragOrigin.my) })
+    if (!dragState) return
+    const dx = (e.clientX - dragState.mx) / zoom
+    const dy = (e.clientY - dragState.my) / zoom
+    if (dragState.kind === 'node' && dragState.nodeId) {
+      const nid = dragState.nodeId
+      setNodeOffsets((prev) => ({ ...prev, [nid]: { x: dragState.ox + dx, y: dragState.oy + dy } }))
+    } else {
+      setPan({ x: dragState.ox + (e.clientX - dragState.mx), y: dragState.oy + (e.clientY - dragState.my) })
+    }
   }
+
   const onCanvasMouseUp = (): void => {
-    if (dragOrigin) setDragOrigin(null)
+    if (dragState) setDragState(null)
   }
+
   const onCanvasWheel = (e: WheelEvent): void => {
     e.preventDefault()
     const delta = e.deltaY > 0 ? -0.12 : 0.12
-    setZoom((z) => Math.max(0.55, Math.min(2.2, Number((z + delta).toFixed(2)))))
+    setZoom((z) => Math.max(0.5, Math.min(2.4, Number((z + delta).toFixed(2)))))
   }
 
-  // Build SVG clip-path defs for book-cover & gilded-stamp circular medallions
+  const onStarClick = (nodeId: string, e: MouseEvent): void => {
+    e.stopPropagation()
+    setNotice(null)
+    if (pathMode) {
+      if (!pathEnds.start || (pathEnds.start && pathEnds.end)) {
+        setPathEnds({ start: nodeId, end: null })
+        setSelectedId(nodeId)
+      } else if (pathEnds.start !== nodeId) {
+        setPathEnds({ start: pathEnds.start, end: nodeId })
+        setSelectedId(nodeId)
+      }
+      return
+    }
+    setSelectedId(nodeId)
+    setLinkTargetId('')
+  }
+
+  // Build SVG clip-path defs for miniature gilded-stamp medallions
   const clipDefs: Child[] = []
-  for (const pos of positions.values()) {
-    if (pos.node.nodeType === 'session' || pos.node.nodeType === 'memory') {
-      const clipId = `nm-clip-${pos.node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
-      clipDefs.push(
-        h(
-          'clipPath',
-          { key: clipId, id: clipId },
-          h('circle', { cx: pos.x, cy: pos.y, r: Math.max(8, pos.r - 2.2) }),
-        ),
-      )
-    }
-  }
-
-  // Decorative background guides (Tree tier bands OR Astrolabe brass rings)
-  const backdropElements: Child[] = []
-  if (treeLayout) {
-    for (const [tier, y] of treeLayout.tierYs.entries()) {
-      backdropElements.push(
-        h('line', {
-          key: `tier-line-${tier}`,
-          x1: 20,
-          y1: y,
-          x2: vbW - 20,
-          y2: y,
-          className: 'nm-atlas-guide',
-        }),
-        h(
-          'text',
-          {
-            key: `tier-lbl-${tier}`,
-            x: 18,
-            y: y - 10,
-            className: 'nm-atlas-tier-label',
-          },
-          TIER_LABELS[tier],
-        ),
-      )
-    }
-  } else if (astroLayout) {
-    // Astrolabe cardinal crosshairs & engraved orbital rings
-    const outerR = 294
-    backdropElements.push(
-      h('line', { key: 'ax-h', x1: centerX - outerR, y1: centerY, x2: centerX + outerR, y2: centerY, className: 'nm-atlas-guide' }),
-      h('line', { key: 'ax-v', x1: centerX, y1: centerY - outerR, x2: centerX, y2: centerY + outerR, className: 'nm-atlas-guide' }),
+  for (const star of placed.values()) {
+    const cid = `nm-sclip-${star.node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+    clipDefs.push(
+      h('clipPath', { key: cid, id: cid }, h('circle', { cx: star.x, cy: star.y, r: Math.max(8, star.r - 2.4) })),
     )
-    for (let deg = 0; deg < 360; deg += 15) {
-      const rad = (deg * Math.PI) / 180
-      const r1 = deg % 45 === 0 ? outerR - 10 : outerR - 5
-      backdropElements.push(
-        h('line', {
-          key: `tk-${String(deg)}`,
-          x1: centerX + Math.cos(rad) * r1,
-          y1: centerY + Math.sin(rad) * r1,
-          x2: centerX + Math.cos(rad) * outerR,
-          y2: centerY + Math.sin(rad) * outerR,
-          className: 'nm-atlas-tick',
-        }),
-      )
-    }
-    for (const ring of astroLayout.rings) {
-      backdropElements.push(
-        h('circle', {
-          key: `ring-${ring.tier}`,
-          cx: centerX,
-          cy: centerY,
-          r: ring.r,
-          className: 'nm-atlas-orbit',
-        }),
-        h(
-          'text',
-          {
-            key: `ring-lbl-${ring.tier}`,
-            x: centerX + 8,
-            y: centerY - ring.r + 12,
-            className: 'nm-atlas-tier-label',
-          },
-          TIER_LABELS[ring.tier],
-        ),
-      )
-    }
   }
 
   return h(
@@ -523,11 +609,11 @@ export function GardenAtlasPane(props: {
     h(
       'div',
       { className: 'nm-sec-head' },
-      h('span', { className: 'nm-sec-title' }, '谱系星图 · 四层记忆脉络'),
+      h('span', { className: 'nm-sec-title' }, '记忆星图 · 条目关系与新陈代谢'),
       h(
         'span',
         { className: 'nm-sec-sub' },
-        `冠层 ${String(stats.crowns)} · 藏书 ${String(stats.sessions)} · 票根 ${String(stats.leaves)} · 规律 ${String(stats.patterns)} · 手牵 ${String(stats.manualLinks)}`,
+        `记忆 ${String(stats.totalNodes)} · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 孤岛 ${String(stats.isolatedCount)} · 褪色 ${String(stats.fadedCount)}`,
       ),
     ),
 
@@ -542,28 +628,31 @@ export function GardenAtlasPane(props: {
           'button',
           {
             type: 'button',
-            className: `nm-btn nm-btn-sm ${layoutMode === 'tree' ? '' : 'nm-btn-ghost'}`,
-            onClick: () => {
-              setLayoutMode('tree')
-              setPan({ x: 0, y: 0 })
-              setZoom(1)
-            },
+            className: `nm-btn nm-btn-sm ${scope === 'global' ? '' : 'nm-btn-ghost'}`,
+            onClick: () => { setScope('global'); setZoom(1); setPan({ x: 0, y: 0 }) },
           },
-          '谱系树',
+          '全馆星图',
         ),
         h(
           'button',
           {
             type: 'button',
-            className: `nm-btn nm-btn-sm ${layoutMode === 'astrolabe' ? '' : 'nm-btn-ghost'}`,
-            onClick: () => {
-              setLayoutMode('astrolabe')
-              setPan({ x: 0, y: 0 })
-              setZoom(1)
-            },
+            className: `nm-btn nm-btn-sm ${scope === 'local' ? '' : 'nm-btn-ghost'}`,
+            onClick: () => { setScope('local'); setZoom(1); setPan({ x: 0, y: 0 }) },
           },
-          '星轨盘',
+          `局部聚焦 (${String(localDepth)}跳)`,
         ),
+        scope === 'local'
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                onClick: () => setLocalDepth(localDepth === 1 ? 2 : 1),
+              },
+              localDepth === 1 ? '扩至 2 跳' : '收至 1 跳',
+            )
+          : null,
         h('span', { className: 'nm-atlas-sep' }),
         ...(['all', 'work', 'companion'] as const).map((tr) =>
           h(
@@ -577,16 +666,39 @@ export function GardenAtlasPane(props: {
             tr === 'all' ? '全馆' : trackLabel(tr),
           ),
         ),
+        h('span', { className: 'nm-atlas-sep' }),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${pathMode ? '' : 'nm-btn-ghost'}`,
+            onClick: () => {
+              const next = !pathMode
+              setPathMode(next)
+              setPathEnds({ start: next ? effectiveSelectedId : null, end: null })
+            },
+          },
+          pathMode ? '✦ 寻路中' : '两点寻路',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${metabolismLens ? '' : 'nm-btn-ghost'}`,
+            onClick: () => setMetabolismLens(!metabolismLens),
+          },
+          metabolismLens ? '✦ 代谢透视' : '代谢透视',
+        ),
       ),
       h(
         'div',
         { className: 'nm-row' },
         ...(
           [
-            { k: 'origin', label: '归属', cls: 'nm-dot-origin' },
             { k: 'supersedes', label: '翻案', cls: 'nm-dot-sup' },
             { k: 'digested', label: '织合', cls: 'nm-dot-dig' },
-            { k: 'manual', label: '手牵', cls: 'nm-dot-man' },
+            { k: 'manual', label: '手牵/双链', cls: 'nm-dot-man' },
+            { k: 'inferred', label: '自动推断', cls: 'nm-dot-inf' },
           ] as const
         ).map((item) =>
           h(
@@ -595,27 +707,25 @@ export function GardenAtlasPane(props: {
               key: item.k,
               type: 'button',
               className: `nm-atlas-legend-btn ${edgeFilter[item.k] ? 'nm-on' : ''}`,
-              onClick: () => toggleEdgeKind(item.k),
+              onClick: () => setEdgeFilter((prev) => ({ ...prev, [item.k]: !prev[item.k] })),
             },
             h('span', { className: `nm-atlas-dot ${item.cls}` }),
             item.label,
           ),
         ),
-        supersededTotal > 0
-          ? h(
-              'button',
-              {
-                type: 'button',
-                className: `nm-btn nm-btn-sm ${showSuperseded ? '' : 'nm-btn-ghost'}`,
-                onClick: () => setShowSuperseded(!showSuperseded),
-              },
-              showSuperseded ? '含已作废' : '隐已作废',
-            )
-          : null,
+        h(
+          'button',
+          {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${includeArchived ? '' : 'nm-btn-ghost'}`,
+            onClick: () => setIncludeArchived(!includeArchived),
+          },
+          includeArchived ? '含冷库' : '隐冷库',
+        ),
         h('span', { className: 'nm-spacer' }),
-        h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2)))) }, '−'),
+        h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2)))) }, '−'),
         h('span', { className: 'nm-sec-sub' }, `${String(Math.round(zoom * 100))}%`),
-        h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2)))) }, '+'),
+        h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setZoom((z) => Math.min(2.4, Number((z + 0.15).toFixed(2)))) }, '+'),
         h(
           'button',
           {
@@ -624,24 +734,40 @@ export function GardenAtlasPane(props: {
             onClick: () => {
               setZoom(1)
               setPan({ x: 0, y: 0 })
+              setNodeOffsets({})
               setSelectedId(null)
-              setOpenedBook(null)
+              setPathEnds({ start: null, end: null })
             },
           },
-          '居中',
+          '重置',
         ),
       ),
     ),
 
+    // Path Exploration Strip
+    pathMode
+      ? h(
+          'div',
+          { className: 'nm-notice' },
+          !pathEnds.start
+            ? '两点寻路：请先在星图上点选【起点】记忆，再点选【终点】记忆。'
+            : !pathEnds.end
+              ? `起点已选「${visibleNodeMap.get(pathEnds.start)?.label ?? pathEnds.start}」，请再点选【终点】记忆…`
+              : activePath
+                ? `找到最短路径（共 ${String(activePath.edgeIds.length)} 跳）：${activePath.nodeIds.map((id) => visibleNodeMap.get(id)?.label ?? id).join('  →  ')}`
+                : `「${visibleNodeMap.get(pathEnds.start)?.label ?? ''}」与「${visibleNodeMap.get(pathEnds.end)?.label ?? ''}」之间目前没有连通路径，可以给它们亲手牵一条线！`,
+        )
+      : null,
+
     notice ? h('div', { className: 'nm-notice' }, notice) : null,
 
-    // Interactive SVG Stage
-    filteredNodes.length === 0
-      ? h('div', { className: 'nm-muted', style: { padding: '28px 0', textAlign: 'center' } }, '当前筛选下尚无谱系节点，开启对话沉淀后这里会自然长出星图。')
+    // Interactive SVG Constellation Stage
+    visibleNodes.length === 0
+      ? h('div', { className: 'nm-muted', style: { padding: '28px 0', textAlign: 'center' } }, '当前筛选下尚无记忆星点。沉淀几条记忆后，它们会自动在这里聚成关系星图。')
       : h(
           'div',
           {
-            className: `nm-atlas-stage ${dragOrigin ? 'nm-dragging' : ''}`,
+            className: `nm-atlas-stage ${dragState ? 'nm-dragging' : ''}`,
             onMouseDown: onCanvasMouseDown,
             onMouseMove: onCanvasMouseMove,
             onMouseUp: onCanvasMouseUp,
@@ -652,14 +778,12 @@ export function GardenAtlasPane(props: {
             'svg',
             {
               className: 'nm-atlas-svg',
-              viewBox: `0 0 ${String(vbW)} ${String(vbH)}`,
+              viewBox: `0 0 ${String(CANVAS_W)} ${String(CANVAS_H)}`,
               role: 'img',
-              'aria-label': '记忆花园四层谱系关系图谱',
+              'aria-label': '记忆关系星图',
               onClick: (e: MouseEvent) => {
-                const target = e.target as HTMLElement | null
-                if (!target?.closest('[data-node-id]')) {
-                  setSelectedId(null)
-                  setOpenedBook(null)
+                if (!(e.target as HTMLElement | null)?.closest('[data-star-id]')) {
+                  if (!pathMode) setSelectedId(null)
                 }
               },
             },
@@ -667,102 +791,117 @@ export function GardenAtlasPane(props: {
             h(
               'g',
               {
-                transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${centerX.toFixed(1)} ${centerY.toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-centerX).toFixed(1)} ${(-centerY).toFixed(1)})`,
+                transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${CENTER_X.toFixed(1)} ${CENTER_Y.toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-CENTER_X).toFixed(1)} ${(-CENTER_Y).toFixed(1)})`,
               },
-              ...backdropElements,
+              // Engraved subtle brass compass rings (stronger in local ego mode, whispers in global mode)
+              h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 138 : 155, className: 'nm-atlas-orbit' }),
+              h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 232 : 265, className: 'nm-atlas-orbit' }),
+              h('line', { x1: CENTER_X - 280, y1: CENTER_Y, x2: CENTER_X + 280, y2: CENTER_Y, className: 'nm-atlas-guide' }),
+              h('line', { x1: CENTER_X, y1: CENTER_Y - 245, x2: CENTER_X, y2: CENTER_Y + 245, className: 'nm-atlas-guide' }),
+
               // Edges Layer
-              ...filteredEdges.map((edge) => {
-                const src = positions.get(edge.source)
-                const dst = positions.get(edge.target)
-                if (!src || !dst) return null
-                const dimmed = activeSelectedId !== null && !highlight.edges.has(edge.id)
-                const lit = activeSelectedId !== null && highlight.edges.has(edge.id)
+              ...visibleEdges.map((edge) => {
+                const a = placed.get(edge.source)
+                const b = placed.get(edge.target)
+                if (!a || !b) return null
+                const lit = spotlightEdges.has(edge.id)
+                const dimmed = (hasSpotlight && !lit) || (metabolismLens && !lit)
+                const mx = (a.x + b.x) / 2
+                const my = (a.y + b.y) / 2
+                const dx = b.x - a.x
+                const dy = b.y - a.y
+                const curveOffset = edge.kind === 'supersedes' ? 24 : edge.kind === 'inferred' ? -14 : 12
+                const len = Math.sqrt(dx * dx + dy * dy) || 1
+                const qx = mx - (dy / len) * curveOffset
+                const qy = my + (dx / len) * curveOffset
+                const d = `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
                 return h(
                   'path',
                   {
                     key: edge.id,
-                    d: buildEdgePath(layoutMode, src, dst, edge.kind, centerX, centerY),
+                    d,
                     className: `nm-atlas-edge nm-edge-${edge.kind} ${lit ? 'nm-edge-lit' : ''} ${dimmed ? 'nm-atlas-dim' : ''}`,
                   },
-                  h('title', null, `${edge.label}：${src.node.label} → ${dst.node.label}`),
+                  h('title', null, `${edge.label}${edge.reason ? `：${edge.reason}` : ''}`),
                 )
               }),
-              // Nodes Layer
-              ...[...positions.values()].map((pos) => {
-                const n = pos.node
-                const isSelected = activeSelectedId === n.id
-                const isDimmed = activeSelectedId !== null && !highlight.nodes.has(n.id)
-                const tone = jewelColorForNode(n)
-                const clipId = `nm-clip-${n.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
-                const imgHref =
-                  n.nodeType === 'session'
-                    ? assetUrl(pickBookEdition(n.sessionId ?? n.id).coverFile)
-                    : n.nodeType === 'memory'
-                      ? assetUrl(pickStampPlate(n.kind ?? 'note').file)
-                      : null
+
+              // Memory Star Nodes
+              ...[...placed.values()].map((star) => {
+                const n = star.node
+                const isSelected = effectiveSelectedId === n.id || pathEnds.start === n.id || pathEnds.end === n.id
+                const isLit = spotlightNodes.has(n.id)
+                const isFaded = n.vitality.phase === 'faded' || n.vitality.phase === 'dormant'
+                const dimmed =
+                  (hasSpotlight && !isLit) ||
+                  (metabolismLens && !isFaded && !isSelected)
+                const tone = jewelColorForMemory(n)
+                const cid = `nm-sclip-${n.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+                const stampHref = assetUrl(pickStampPlate(n.kind).file)
+                const baseOpacity =
+                  dimmed
+                    ? undefined
+                    : metabolismLens && isFaded
+                      ? 1
+                      : n.vitality.phase === 'dormant'
+                        ? 0.44
+                        : n.vitality.phase === 'faded'
+                          ? 0.62
+                          : n.vitality.phase === 'settling'
+                            ? 0.88
+                            : 1
 
                 return h(
                   'g',
                   {
                     key: n.id,
-                    'data-node-id': n.id,
-                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${isDimmed ? 'nm-atlas-dim' : ''} ${n.status === 'superseded' ? 'nm-node-void' : ''}`,
-                    onClick: (e: MouseEvent) => {
-                      e.stopPropagation()
-                      setSelectedId(n.id)
-                      setOpenedBook(null)
-                      setLinkTargetId('')
-                      setNotice(null)
-                    },
+                    'data-star-id': n.id,
+                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
+                    style: baseOpacity !== undefined ? { opacity: baseOpacity } : undefined,
+                    onClick: (e: MouseEvent) => onStarClick(n.id, e),
                   },
-                  h('title', null, `${n.label}（${n.subtitle}）`),
-                  isSelected || n.tier === 'pattern' || n.pinned
+                  h(
+                    'title',
+                    null,
+                    `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`,
+                  ),
+                  isSelected || n.pinned || n.degree >= 3 || (metabolismLens && isFaded)
                     ? h('circle', {
-                        cx: pos.x,
-                        cy: pos.y,
-                        r: pos.r + (isSelected ? 6 : 3.5),
+                        cx: star.x,
+                        cy: star.y,
+                        r: star.r + (isSelected ? 6 : 4),
                         className: 'nm-node-halo',
-                        stroke: tone,
+                        stroke: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
                       })
                     : null,
                   h('circle', {
-                    cx: pos.x,
-                    cy: pos.y,
-                    r: pos.r,
+                    cx: star.x,
+                    cy: star.y,
+                    r: star.r,
                     className: 'nm-node-disc',
                     stroke: tone,
                   }),
-                  imgHref
-                    ? h('image', {
-                        href: imgHref,
-                        x: pos.x - (pos.r - 2),
-                        y: pos.y - (pos.r - 2),
-                        width: (pos.r - 2) * 2,
-                        height: (pos.r - 2) * 2,
-                        preserveAspectRatio: 'xMidYMid slice',
-                        clipPath: `url(#${clipId})`,
-                      })
-                    : h(
+                  h('image', {
+                    href: stampHref,
+                    x: star.x - (star.r - 2.2),
+                    y: star.y - (star.r - 2.2),
+                    width: (star.r - 2.2) * 2,
+                    height: (star.r - 2.2) * 2,
+                    preserveAspectRatio: 'xMidYMid slice',
+                    clipPath: `url(#${cid})`,
+                  }),
+                  star.showLabel
+                    ? h(
                         'text',
                         {
-                          x: pos.x,
-                          y: pos.y + 4.5,
+                          x: star.x,
+                          y: star.y + star.r + 14,
                           textAnchor: 'middle',
-                          className: 'nm-node-glyph',
-                          fill: tone,
+                          className: 'nm-node-label',
                         },
-                        n.nodeType === 'horizon' ? '✦' : n.nodeType === 'us' ? '❖' : '⌘',
-                      ),
-                  h(
-                    'text',
-                    {
-                      x: pos.x,
-                      y: pos.y + pos.r + 14,
-                      textAnchor: 'middle',
-                      className: 'nm-node-label',
-                    },
-                    truncateLabel(n.label, n.tier === 'crown' ? 11 : 9),
-                  ),
+                        truncateTitle(n.label, 10),
+                      )
+                    : null,
                 )
               }),
             ),
@@ -770,172 +909,134 @@ export function GardenAtlasPane(props: {
           h(
             'div',
             { className: 'nm-atlas-hint' },
-            activeSelectedId
-              ? '已点亮完整前世今生路径 · 点空白处收起聚光灯 · 滚轮缩放 / 拖拽平移'
-              : '点击任意星点查看详情与前世今生脉络 · 滚轮缩放 / 拖拽平移',
+            metabolismLens
+              ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远星或织合'
+              : '虚线为纯离线内容推断关联（悬停或点选看理由）· 可拖拽单个星点微调 · 滚轮缩放',
           ),
         ),
 
-    // Selected Node Inspector Drawer
-    selectedNode
+    // Selected Memory Inspector + Relations + Metabolism + Manual Link
+    selectedNode && selectedMemory
       ? h(
           'div',
           { className: 'nm-atlas-inspector' },
-          selectedMemory
-            ? h(
-                'div',
-                null,
-                h(CollectorTicket, {
-                  memory: selectedMemory,
-                  showStamp: true,
-                }),
-                h(
+          h(CollectorTicket, {
+            memory: selectedMemory,
+            showStamp: true,
+          }),
+
+          // Dual-Track Metabolic Vitality Strip
+          h(
+            'div',
+            { className: 'nm-metab-card' },
+            h(
+              'div',
+              { className: 'nm-row', style: { marginBottom: '4px' } },
+              h('span', { className: 'nm-stamp' }, `${trackLabel(selectedNode.track)}轨 · ${vitalityLabel(selectedNode.vitality.phase, selectedNode.track)}`),
+              h('span', { className: 'nm-sec-sub' }, `鲜活度 ${String(Math.round(selectedNode.vitality.score * 100))}% · 已唤起 ${String(selectedNode.recallCount)} 次`),
+              h('span', { className: 'nm-spacer' }),
+              selectedNode.status !== 'superseded'
+                ? selectedNode.status === 'archived'
+                  ? h(
+                      'button',
+                      { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void handleMetabolism(selectedNode.id, 'wake') },
+                      '从冷库唤醒',
+                    )
+                  : h(
+                      'button',
+                      { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void handleMetabolism(selectedNode.id, 'archive') },
+                      selectedNode.track === 'work' ? '修剪沉入冷库' : '静置入冷库',
+                    )
+                : null,
+            ),
+            h('div', { className: 'nm-muted' }, selectedNode.vitality.reason),
+          ),
+
+          // Explainable Incident Edges (Hard + Inferred with Reasons + Promote button)
+          h(
+            'div',
+            { className: 'nm-link-drawer' },
+            h('div', { className: 'nm-sec-sub', style: { marginBottom: '6px' } }, `✦ 本条关联（${String(incidentEdges.length)} 条，点击跳转）`),
+            incidentEdges.length === 0
+              ? h('div', { className: 'nm-muted', style: { marginBottom: '8px' } }, '这条记忆目前是孤岛星点，可以在下方亲手为它牵一条关联线。')
+              : h(
                   'div',
-                  { className: 'nm-link-drawer' },
-                  h('div', { className: 'nm-sec-sub', style: { marginBottom: '6px' } }, '✦ 手动牵线（写入 Obsidian frontmatter related，立即可见）'),
-                  linkedPeers.length > 0
-                    ? h(
-                        'div',
-                        { className: 'nm-row', style: { marginBottom: '8px' } },
-                        ...linkedPeers.map((peer) =>
-                          h(
-                            'span',
-                            { key: peer.id, className: 'nm-link-chip' },
-                            h(
-                              'button',
-                              {
-                                type: 'button',
-                                className: 'nm-link-jump',
-                                onClick: () => setSelectedId(`mem:${peer.id}`),
-                              },
-                              `↔ ${peer.title}`,
-                            ),
-                            h(
+                  { className: 'nm-rel-list' },
+                  ...incidentEdges.map(({ edge, peerId, peer }) =>
+                    h(
+                      'div',
+                      { key: edge.id, className: 'nm-rel-row' },
+                      h('span', { className: `nm-atlas-dot nm-dot-${edge.kind === 'supersedes' ? 'sup' : edge.kind === 'digested' ? 'dig' : edge.kind === 'inferred' ? 'inf' : 'man'}` }),
+                      h('span', { className: 'nm-rel-kind' }, edgeKindLabel(edge.kind)),
+                      h(
+                        'button',
+                        { type: 'button', className: 'nm-link-jump', onClick: () => setSelectedId(peerId) },
+                        peer!.label,
+                      ),
+                      edge.reason ? h('span', { className: 'nm-rel-reason' }, edge.reason) : null,
+                      h('span', { className: 'nm-spacer' }),
+                      edge.kind === 'inferred'
+                        ? h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                              disabled: busy,
+                              onClick: () => void handleLink(selectedMemory.id, peerId, 'link'),
+                            },
+                            '收为手牵',
+                          )
+                        : edge.kind === 'manual'
+                          ? h(
                               'button',
                               {
                                 type: 'button',
                                 className: 'nm-link-del',
                                 disabled: busy,
-                                onClick: () => void handleLink(selectedMemory.id, peer.id, 'unlink'),
+                                onClick: () => void handleLink(selectedMemory.id, peerId, 'unlink'),
                               },
                               '解开',
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
-                  linkCandidates.length > 0
-                    ? h(
-                        'div',
-                        { className: 'nm-row' },
-                        h(
-                          'select',
-                          {
-                            className: 'nm-input',
-                            style: { flex: '1 1 240px' },
-                            value: linkTargetId,
-                            onChange: (e: Event) => setLinkTargetId((e.target as HTMLSelectElement).value),
-                          },
-                          h('option', { value: '' }, '选择另一条记忆牵起绯金线…'),
-                          ...linkCandidates.map((cand) =>
-                            h(
-                              'option',
-                              { key: cand.id, value: cand.id },
-                              `[${kindLabel(cand.kind)} · ${trackLabel(cand.track)}] ${cand.title}`,
-                            ),
-                          ),
-                        ),
-                        h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: 'nm-btn nm-btn-sm',
-                            disabled: busy || !linkTargetId,
-                            onClick: () => void handleLink(selectedMemory.id, linkTargetId, 'link'),
-                          },
-                          '牵起关联线',
-                        ),
-                      )
-                    : h('div', { className: 'nm-muted' }, '库中其他条目均已与本条相连，或暂无更多可牵线条目。'),
+                            )
+                          : null,
+                    ),
+                  ),
                 ),
-              )
-            : selectedNode.nodeType === 'session'
+
+            // Manual Thread Selector
+            linkCandidates.length > 0
               ? h(
                   'div',
-                  null,
+                  { className: 'nm-row', style: { marginTop: '8px' } },
                   h(
-                    'div',
-                    { className: 'nm-atlas-sess-card' },
-                    h(
-                      'div',
-                      { className: 'nm-open-book-cover' },
-                      h('img', {
-                        className: 'nm-open-book-thumb',
-                        src: assetUrl(pickBookEdition(selectedNode.sessionId ?? selectedNode.id).coverFile),
-                        alt: '',
-                      }),
-                    ),
-                    h(
-                      'div',
-                      { style: { flex: '1', minWidth: '0' } },
-                      h('div', { className: 'nm-sec-sub' }, `${selectedNode.sessionId ?? ''} · ${trackLabel(selectedNode.track)} · ${selectedNode.subtitle}`),
-                      h('div', { className: 'nm-open-book-title' }, selectedNode.label),
-                    ),
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'nm-btn nm-btn-sm',
-                        disabled: busy,
-                        onClick: () => {
-                          if (selectedNode.sessionId) void openSessionBook(selectedNode.sessionId)
-                        },
-                      },
-                      openedBook?.id === selectedNode.sessionId ? '已展开此书' : '就地翻开此书',
+                    'select',
+                    {
+                      className: 'nm-input',
+                      style: { flex: '1 1 240px' },
+                      value: linkTargetId,
+                      onChange: (e: Event) => setLinkTargetId((e.target as HTMLSelectElement).value),
+                    },
+                    h('option', { value: '' }, '选择另一条记忆亲手牵起关联线…'),
+                    ...linkCandidates.map((cand) =>
+                      h(
+                        'option',
+                        { key: cand.id, value: cand.id },
+                        `[${kindLabel(cand.kind)} · ${trackLabel(cand.track)}] ${cand.title}`,
+                      ),
                     ),
                   ),
-                  openedBook && openedBook.id === selectedNode.sessionId
-                    ? h(OpenBookFolio, {
-                        session: openedBook,
-                        chapter: bookChapter,
-                        onSelectChapter: setBookChapter,
-                        onClose: () => setOpenedBook(null),
-                      })
-                    : null,
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'nm-btn nm-btn-sm',
+                      disabled: busy || !linkTargetId,
+                      onClick: () => void handleLink(selectedMemory.id, linkTargetId, 'link'),
+                    },
+                    '牵起关联线',
+                  ),
                 )
-              : h(
-                  'div',
-                  { className: 'nm-atlas-sess-card' },
-                  h(
-                    'div',
-                    { style: { flex: '1', minWidth: '0' } },
-                    h('div', { className: 'nm-sec-sub' }, `冠层节点 · ${selectedNode.track === 'both' ? '双轨' : trackLabel(selectedNode.track)}`),
-                    h('div', { className: 'nm-open-book-title' }, selectedNode.label),
-                    h('div', { className: 'nm-muted', style: { marginTop: '4px' } }, selectedNode.subtitle),
-                  ),
-                  props.onJumpPane
-                    ? h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'nm-btn nm-btn-ghost nm-btn-sm',
-                          onClick: () =>
-                            props.onJumpPane?.(
-                              selectedNode.nodeType === 'horizon'
-                                ? 'horizon'
-                                : selectedNode.nodeType === 'us'
-                                  ? 'us'
-                                  : 'workspaces',
-                            ),
-                        },
-                        selectedNode.nodeType === 'horizon'
-                          ? '前往视界页'
-                          : selectedNode.nodeType === 'us'
-                            ? '前往「我们」'
-                            : '前往工作区',
-                      )
-                    : null,
-                ),
+              : null,
+          ),
         )
       : null,
   )

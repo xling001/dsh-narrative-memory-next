@@ -93,6 +93,8 @@ function toPanelMemory(m: MemoryRecord) {
     digestedIds: m.digestedIds,
     digestedInto: m.digestedInto,
     relatedIds: m.relatedIds ?? [],
+    recallCount: m.recallCount ?? 0,
+    ...(m.lastRecalledAt !== undefined ? { lastRecalledAt: m.lastRecalledAt } : {}),
   }
 }
 
@@ -332,24 +334,26 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       }
 
       if (route === '/graph' && method === 'GET') {
-        const sessions = await engine.folioStore.listSessions()
-        const liveTitles = new Map<string, string>()
-        if (deps.getLiveHostTitle !== undefined) {
-          await Promise.all(
-            sessions
-              .filter((s) => s.status !== 'sealed')
-              .map(async (s) => {
-                const live = await deps.getLiveHostTitle!(s.id).catch(() => null)
-                if (live !== null && live.trim().length > 0) liveTitles.set(s.id, live)
-              }),
-          )
-        }
-        const { graph, memories } = await engine.buildGardenGraph({ liveTitles })
+        const includeArchived = url.searchParams.get('includeArchived') === '1'
+        const { graph, memories } = await engine.buildGardenGraph({ includeArchived })
         const memoriesById: Record<string, ReturnType<typeof toPanelMemory>> = {}
         for (const m of memories) {
-          if (m.status !== 'archived') memoriesById[m.id] = toPanelMemory(m)
+          if (includeArchived || m.status !== 'archived') memoriesById[m.id] = toPanelMemory(m)
         }
         return ok(res, { graph, memoriesById })
+      }
+
+      if (route === '/memory-metabolism' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const id = typeof body['id'] === 'string' ? body['id'].trim() : ''
+        const action = typeof body['action'] === 'string' ? body['action'].trim() : ''
+        if (id.length === 0) return fail(res, 400, 'invalid_input', '缺少记忆 id')
+        if (action !== 'archive' && action !== 'wake') {
+          return fail(res, 400, 'invalid_action', `不支持的代谢操作：${action}`)
+        }
+        const updated = await engine.setMemoryArchived(id, action === 'archive')
+        if (updated === null) return fail(res, 404, 'not_found', `未找到条目：${id}`)
+        return ok(res, { memory: toPanelMemory(updated) })
       }
 
       if (route === '/memory-link' && method === 'POST') {
