@@ -160,7 +160,7 @@ window.__ModuleLoader__.load({
     const FLORA_BY_KIND = {
         decision: { file: 'flora-decision.png', label: '银莲花' },
         verbatim: { file: 'flora-verbatim.png', label: '古典玫瑰' },
-        note: { file: 'flora-note.png', label: '白鸢尾' },
+        note: { file: 'flora-note-iris.png', label: '蓝鸢尾' },
         habit: { file: 'flora-habit.png', label: '紫苑' },
         motif: { file: 'flora-motif.png', label: '垂瓣百合' },
     };
