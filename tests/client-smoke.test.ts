@@ -408,6 +408,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         turnCount: 5,
         sceneCount: 1,
         updatedAt: '2026-12-14T15:15:00.000Z',
+        formed: true,
       },
     ]
     const previewBook = {
@@ -535,5 +536,57 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(styleText).toContain('.nm-atlas-svg')
     expect(styleText).toContain('.nm-edge-inferred')
     expect(styleText).toContain('.nm-metab-card')
+  })
+
+  it('keeps unformed drafts and archived books out of the main shelf with collapsed drawers', async () => {
+    const wsList = [
+      {
+        slug: 'dshproject',
+        sessionCount: 1,
+        draftCount: 1,
+        lastActiveAt: '2026-12-15T12:00:00.000Z',
+        pitfalls: '',
+        rhythm: '',
+        tone: '',
+        userReferenceLabel: '她',
+        climateUpdatedAt: '',
+        climatePath: 'Workspaces/dshproject.md',
+      },
+    ]
+    const wsSessions = [
+      { id: 'ns-20261214-aca0a7', shortId: 'aca0a7', title: '成册正册', track: 'work', preset: 'engineering', status: 'promoted', turnCount: 5, sceneCount: 1, updatedAt: '2026-12-14T15:15:00.000Z', formed: true },
+      { id: 'ns-20261214-3c2c9e', shortId: '3c2c9e', title: '只点开过的草稿', track: 'work', preset: 'engineering', status: 'dirty', turnCount: 1, sceneCount: 0, updatedAt: '2026-12-14T15:10:00.000Z', formed: false },
+      { id: 'ns-20261214-aaaaaa', shortId: 'aaaaaa', title: '已移出的书', track: 'work', preset: 'engineering', status: 'archived', turnCount: 6, sceneCount: 0, updatedAt: '2026-12-14T15:05:00.000Z', formed: true },
+    ]
+    const seed: unknown[] = [
+      'workspaces', null, false, wsList, 'dshproject', { pitfalls: '', rhythm: '', tone: '' }, wsSessions, null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now', false, false,
+    ]
+    const { registrations, styleText, resetHooks } = await loadBuiltClient(seed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const collapsedText = textOf({ type: main.component, props: {}, children: [] })
+    expect(collapsedText).toContain('成册正册')
+    expect(collapsedText).toContain('未成册草稿（1）')
+    expect(collapsedText).toContain('已移出书架（1）')
+    expect(collapsedText).toContain('1 册会话 · 草稿 1 · 已移出 1')
+    expect(collapsedText).not.toContain('只点开过的草稿')
+    expect(collapsedText).not.toContain('已移出的书')
+
+    const expandedSeed = [...seed]
+    expandedSeed[26] = true
+    expandedSeed[27] = true
+    const { registrations: regs2, resetHooks: reset2 } = await loadBuiltClient(expandedSeed)
+    const main2 = regs2.find((r) => r.slot === 'main')!
+    reset2()
+    const expandedText = textOf({ type: main2.component, props: {}, children: [] })
+    expect(expandedText).toContain('只点开过的草稿')
+    expect(expandedText).toContain('清空未成册草稿')
+    expect(expandedText).toContain('已移出的书')
+    expect(expandedText).toContain('放回书架')
+    expect(styleText).toContain('.nm-drawer-head')
   })
 })

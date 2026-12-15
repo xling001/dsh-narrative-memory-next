@@ -40,7 +40,7 @@ function extractSessionIdFromProps(props: Record<string, unknown>): string {
 
 export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const hostId = extractSessionIdFromProps(props)
-  const [state, setState] = useState<{ phase: 'loading' | 'ok' | 'err'; data: SessionPagePayload | null; msg: string }>({
+  const [state, setState] = useState<{ phase: 'loading' | 'ok' | 'err' | 'empty'; data: SessionPagePayload | null; msg: string }>({
     phase: hostId ? 'loading' : 'err',
     data: null,
     msg: hostId ? '' : '当前窗口未绑定会话。',
@@ -65,6 +65,8 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     const res = await apiRequest<SessionPagePayload>(`/session-page?hostId=${encodeURIComponent(hostId)}`)
     if (res.ok && res.value) {
       setState({ phase: 'ok', data: res.value, msg: '' })
+    } else if (res.status === 404 && res.error === 'not_found') {
+      setState({ phase: 'empty', data: null, msg: '' })
     } else {
       setState({ phase: 'err', data: null, msg: res.message ?? '未能读取本场会话本' })
     }
@@ -223,6 +225,34 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
 
   if (state.phase === 'loading') {
     return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-muted' }, '正在展开本场会话本…'))
+  }
+  if (state.phase === 'empty') {
+    return h(
+      'div',
+      { className: 'nm-tab' },
+      h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')),
+      h('div', { className: 'nm-muted' }, '本场尚未成册。写下第一则页边批注，或聊起来后会自动落笔。'),
+      h(
+        'div',
+        { className: 'nm-note-card' },
+        h('textarea', {
+          className: 'nm-textarea',
+          rows: 3,
+          placeholder: '写给模型的一句眉批或纠偏（落笔即成册）…',
+          value: noteDraft,
+          onInput: (e: Event) => setNoteDraft((e.target as HTMLTextAreaElement).value),
+          onKeyDown: (e: KeyboardEvent) => {
+            if (isSubmitKey(e)) void submitNote('notes')
+          },
+        }),
+        h(
+          'div',
+          { className: 'nm-row', style: { marginTop: '6px' } },
+          h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'),
+          notice ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
+        ),
+      ),
+    )
   }
   if (state.phase === 'err' || state.data === null) {
     return h(

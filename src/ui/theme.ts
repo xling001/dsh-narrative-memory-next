@@ -358,6 +358,9 @@ export function OpenBookFolio(props: {
   chapter: BookChapterKey
   onSelectChapter: (chapter: BookChapterKey) => void
   onClose: () => void
+  onArchive?: () => void
+  onRestore?: () => void
+  onDeleteEmpty?: () => void
 }): VNode {
   const s = props.session
   const ed = pickBookEdition(s.id)
@@ -460,7 +463,20 @@ export function OpenBookFolio(props: {
         h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`),
         h('h3', { className: 'nm-open-book-title' }, s.title),
       ),
-      h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书'),
+      h(
+        'div',
+        { className: 'nm-row' },
+        props.onDeleteEmpty !== undefined
+          ? h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: props.onDeleteEmpty }, '删除此册')
+          : null,
+        props.onArchive !== undefined
+          ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onArchive }, '移出书架')
+          : null,
+        props.onRestore !== undefined
+          ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onRestore }, '放回书架')
+          : null,
+        h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书'),
+      ),
     ),
     h(
       'nav',
@@ -730,6 +746,30 @@ export const CLIENT_CSS = `
 .nm-leader { flex: 1; border-bottom: 1px dotted var(--nm-rule); transform: translateY(-3px); min-width: 16px; }
 .nm-row-num { font: 400 10.5px/1 var(--nm-mono); color: var(--nm-gold); }
 .nm-row-meta { font: 400 11.5px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
+.nm-drawer { margin-top: 14px; }
+.nm-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nm-drawer-head .nm-row-meta { margin-left: auto; }
+.nm-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--nm-gold-rule);
+}
+.nm-draft-row { cursor: default; align-items: center; }
 
 /* «One Session, One Book» Full-Bleed Gilded Hardcover Bookshelf & Opened Reading Book */
 .nm-book-shelf {

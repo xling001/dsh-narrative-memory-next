@@ -140,6 +140,7 @@ export interface SessionPagePayload {
 export interface WorkspaceSummary {
   readonly slug: string
   readonly sessionCount: number
+  readonly draftCount?: number
   readonly lastActiveAt: string
   readonly pitfalls: string
   readonly rhythm: string
@@ -159,6 +160,7 @@ export interface WorkspaceSessionItem {
   readonly turnCount: number
   readonly sceneCount: number
   readonly updatedAt: string
+  readonly formed: boolean
 }
 
 export interface NeighborhoodEdge {

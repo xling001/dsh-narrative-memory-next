@@ -32,6 +32,7 @@ import type {
   MemoryTrack,
   NarrativeStyle,
   ScenePreset,
+  SessionFolio,
   SessionNoteEntry,
   StyleReadResult,
 } from './types.js'
@@ -49,6 +50,20 @@ const VAULT_README = `# NarrativeVault · 叙事与花园记忆库
 - \`Memories/Work/\` 与 \`Memories/Companion/\` —— 双轨隔离的决定、现场、手记、习惯与织线。
 - \`.narrative/\` —— 机器底稿、风格配置、整代备份与物理封存区（Obsidian 默认隐藏，磁盘透明可查）。
 `
+
+/**
+ * A session becomes a shelf book only once it bears a trace of real use:
+ * a written live page, a first-hand scene, a user annotation, a completed digest,
+ * or at least one memory item attributed to it. Sealed sessions always remain as tombstones.
+ */
+export function sessionQualifiesForShelf(folio: SessionFolio, memoryCount: number): boolean {
+  if (folio.meta.status === 'sealed') return true
+  if (folio.page.now.trim().length > 0) return true
+  if (folio.scenes.length > 0 || folio.meta.sceneCount > 0) return true
+  if (folio.notes.length > 0) return true
+  if (folio.meta.promotedThroughTurn > 0) return true
+  return memoryCount > 0
+}
 
 export interface EngineOptions {
   readonly vaultPath: string
@@ -415,6 +430,22 @@ export class NarrativeEngine {
       this.snapshotManager.invalidate(input.sessionId, 'post_consolidation')
     }
     return result
+  }
+
+  /**
+   * Physically remove an unformed session book (no page/scenes/notes/digest and zero linked memories).
+   * Refuses any session that already carries real content or memories; use "移出书架" or sealing instead.
+   */
+  async deleteEmptySession(sessionId: string): Promise<{ deleted: boolean; message: string }> {
+    const folio = await this.folioStore.readFolio(sessionId)
+    if (folio === null) return { deleted: false, message: `未找到会话本 ${sessionId}` }
+    const linked = await this.memoryStore.listMemories({ originSessionId: sessionId })
+    if (sessionQualifiesForShelf(folio, linked.length)) {
+      throw new Error('该会话已有实质内容或沉淀记忆，拒绝物理删除；请改走「移出书架」或「永久封存」')
+    }
+    await this.folioStore.deleteSessionFiles(sessionId)
+    this.snapshotManager.clear(sessionId)
+    return { deleted: true, message: `已物理删除空会话本 ${sessionId}` }
   }
 
   async deleteSupersededMemory(memoryId: string, reason = '人工彻底删除已作废条目', now: Date = new Date()): Promise<boolean> {

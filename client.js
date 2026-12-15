@@ -434,7 +434,13 @@ window.__ModuleLoader__.load({
             src: assetUrl(ed.coverFile),
             alt: '',
             decoding: 'async',
-        })), h('div', { style: { flex: '1', minWidth: '0' } }, h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`), h('h3', { className: 'nm-open-book-title' }, s.title)), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书')), h('nav', { className: 'nm-book-toc', 'aria-label': '书内目录' }, ...chapters.map((item) => h('button', {
+        })), h('div', { style: { flex: '1', minWidth: '0' } }, h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`), h('h3', { className: 'nm-open-book-title' }, s.title)), h('div', { className: 'nm-row' }, props.onDeleteEmpty !== undefined
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: props.onDeleteEmpty }, '删除此册')
+            : null, props.onArchive !== undefined
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onArchive }, '移出书架')
+            : null, props.onRestore !== undefined
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onRestore }, '放回书架')
+            : null, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书'))), h('nav', { className: 'nm-book-toc', 'aria-label': '书内目录' }, ...chapters.map((item) => h('button', {
             key: item.key,
             type: 'button',
             className: `nm-book-chbtn ${ch === item.key ? 'nm-on' : ''} ${item.empty ? 'nm-ch-empty' : ''}`,
@@ -688,6 +694,30 @@ window.__ModuleLoader__.load({
     .nm-leader { flex: 1; border-bottom: 1px dotted var(--nm-rule); transform: translateY(-3px); min-width: 16px; }
     .nm-row-num { font: 400 10.5px/1 var(--nm-mono); color: var(--nm-gold); }
     .nm-row-meta { font: 400 11.5px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
+    .nm-drawer { margin-top: 14px; }
+    .nm-drawer-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 0;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .nm-drawer-head .nm-row-meta { margin-left: auto; }
+    .nm-drawer-body {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--nm-gold-rule);
+    }
+    .nm-draft-row { cursor: default; align-items: center; }
 
     /* «One Session, One Book» Full-Bleed Gilded Hardcover Bookshelf & Opened Reading Book */
     .nm-book-shelf {
@@ -2198,6 +2228,9 @@ window.__ModuleLoader__.load({
             if (res.ok && res.value) {
                 setState({ phase: 'ok', data: res.value, msg: '' });
             }
+            else if (res.status === 404 && res.error === 'not_found') {
+                setState({ phase: 'empty', data: null, msg: '' });
+            }
             else {
                 setState({ phase: 'err', data: null, msg: res.message ?? '未能读取本场会话本' });
             }
@@ -2357,6 +2390,19 @@ window.__ModuleLoader__.load({
         };
         if (state.phase === 'loading') {
             return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-muted' }, '正在展开本场会话本…'));
+        }
+        if (state.phase === 'empty') {
+            return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')), h('div', { className: 'nm-muted' }, '本场尚未成册。写下第一则页边批注，或聊起来后会自动落笔。'), h('div', { className: 'nm-note-card' }, h('textarea', {
+                className: 'nm-textarea',
+                rows: 3,
+                placeholder: '写给模型的一句眉批或纠偏（落笔即成册）…',
+                value: noteDraft,
+                onInput: (e) => setNoteDraft(e.target.value),
+                onKeyDown: (e) => {
+                    if (isSubmitKey(e))
+                        void submitNote('notes');
+                },
+            }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'), notice ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)));
         }
         if (state.phase === 'err' || state.data === null) {
             return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')), h('div', { className: 'nm-notice' }, state.msg || '这场对话尚无会话本记录。'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost', onClick: () => void refresh() }, '重新读取'));
@@ -2590,6 +2636,8 @@ window.__ModuleLoader__.load({
         // 01 Bookshelf cover wall & opened reading book chapter
         const [shelfView, setShelfView] = useState('books');
         const [bookChapter, setBookChapter] = useState('now');
+        const [draftsOpen, setDraftsOpen] = useState(false);
+        const [archivedOpen, setArchivedOpen] = useState(false);
         const loadWorkspaces = async () => {
             const res = await apiRequest('/workspaces');
             if (res.ok && res.value)
@@ -2696,6 +2744,86 @@ window.__ModuleLoader__.load({
             setNotice({ area: 'climate', text: res.ok ? `已保存 ${selectedWs} 气候。` : (res.message ?? '保存失败') });
             if (res.ok)
                 await loadWorkspaces();
+        };
+        const refreshWsSessions = async (slug) => {
+            if (slug.length === 0)
+                return;
+            const res = await apiRequest(`/workspace-sessions?slug=${encodeURIComponent(slug)}`);
+            if (res.ok && res.value)
+                setWsSessions(res.value.sessions);
+        };
+        const deleteEmptySession = async (nsId) => {
+            const res = await apiRequest('/session-delete-empty', {
+                method: 'POST',
+                body: { hostId: nsId },
+            });
+            if (!res.ok) {
+                setNotice({ area: 'global', text: res.message ?? '删除空会话本失败' });
+                return;
+            }
+            if (previewSession?.id === nsId)
+                setPreviewSession(null);
+            setNotice({ area: 'global', text: '已物理删除空会话本，不留墓碑。' });
+            await refreshWsSessions(selectedWs);
+            await loadWorkspaces();
+        };
+        const deleteDraftSession = async (nsId) => {
+            if (busy)
+                return;
+            setBusy(true);
+            await deleteEmptySession(nsId);
+            setBusy(false);
+        };
+        const clearDrafts = async (ids) => {
+            if (busy || ids.length === 0)
+                return;
+            setBusy(true);
+            let removed = 0;
+            let failed = '';
+            for (const id of ids) {
+                const res = await apiRequest('/session-delete-empty', {
+                    method: 'POST',
+                    body: { hostId: id },
+                });
+                if (res.ok)
+                    removed += 1;
+                else
+                    failed = res.message ?? '删除失败';
+                if (previewSession?.id === id)
+                    setPreviewSession(null);
+            }
+            setBusy(false);
+            setNotice({
+                area: 'global',
+                text: failed.length > 0 ? `已清理 ${String(removed)} 篇；${failed}` : `已清空 ${String(removed)} 篇未成册草稿。`,
+            });
+            await refreshWsSessions(selectedWs);
+            await loadWorkspaces();
+        };
+        const setSessionArchived = async (nsId, archived) => {
+            if (busy)
+                return;
+            setBusy(true);
+            const res = await apiRequest('/session-archive', {
+                method: 'POST',
+                body: { hostId: nsId, archived },
+            });
+            setBusy(false);
+            if (!res.ok) {
+                setNotice({ area: 'global', text: res.message ?? '更新书架状态失败' });
+                return;
+            }
+            setNotice({
+                area: 'global',
+                text: archived
+                    ? '已移出书架；记忆卡片完整保留，可在下方「已移出书架」抽屉再查看。'
+                    : '已放回书架。',
+            });
+            if (previewSession?.id === nsId) {
+                setPreviewSession({ ...previewSession, status: archived ? 'archived' : 'active' });
+            }
+            await refreshWsSessions(selectedWs);
+            await loadWorkspaces();
         };
         const togglePin = async (m) => {
             setBusy(true);
@@ -2844,6 +2972,9 @@ window.__ModuleLoader__.load({
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
             onClick: () => setPane(id),
         }, h('span', { className: 'nm-navnum' }, num), label);
+        const shelfSessions = wsSessions.filter((s) => s.formed && s.status !== 'archived');
+        const draftSessions = wsSessions.filter((s) => !s.formed && s.status !== 'archived' && s.status !== 'sealed');
+        const archivedSessions = wsSessions.filter((s) => s.status === 'archived');
         return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('atlas', '03', '图谱'), navItem('horizon', '04', '视界'), navItem('us', '05', '我们'), navItem('garden', '06', '笔法')), notice && (notice.area === 'global' || notice.area === 'vault')
             ? h('div', { className: 'nm-notice' }, notice.text)
             : null, 
@@ -2857,7 +2988,7 @@ window.__ModuleLoader__.load({
                     className: `nm-catalog-row ${selectedWs === ws.slug ? 'nm-on' : ''}`,
                     'aria-expanded': selectedWs === ws.slug,
                     onClick: () => void openWorkspace(ws),
-                }, h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')), h('strong', null, ws.slug), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}${selectedWs === ws.slug ? ' · 点击收起' : ''}`))))), selectedWs
+                }, h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')), h('strong', null, ws.slug), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${String(ws.sessionCount)} 场会话${(ws.draftCount ?? 0) > 0 ? ` · 草稿 ${String(ws.draftCount ?? 0)}` : ''} · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}${selectedWs === ws.slug ? ' · 点击收起' : ''}`))))), selectedWs
                 ? h('div', null, h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, `人写唯一入口 · 建议 ≤250 字 · 当前 ${String(visibleCharCount(climateDraft.pitfalls + climateDraft.rhythm + climateDraft.tone))} 字`)), h('div', { className: 'nm-muted' }, '这里的坑'), h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
@@ -2875,22 +3006,22 @@ window.__ModuleLoader__.load({
                     onInput: (e) => setClimateDraft({ ...climateDraft, tone: e.target.value }),
                     onKeyDown: (e) => { if (isSubmitKey(e))
                         void saveClimate(); },
-                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'), notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)), h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 藏书书架`), h('div', { className: 'nm-row' }, h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 册会话`), wsSessions.length > 0
+                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'), notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)), h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 藏书书架`), h('div', { className: 'nm-row' }, h('span', { className: 'nm-sec-sub' }, `${String(shelfSessions.length)} 册会话${draftSessions.length > 0 ? ` · 草稿 ${String(draftSessions.length)}` : ''}${archivedSessions.length > 0 ? ` · 已移出 ${String(archivedSessions.length)}` : ''}`), shelfSessions.length > 0
                     ? h('button', {
                         type: 'button',
                         className: 'nm-btn nm-btn-ghost nm-btn-sm',
                         onClick: () => setShelfView(shelfView === 'books' ? 'list' : 'books'),
                     }, shelfView === 'books' ? '切名录清单' : '切书架封面')
-                    : null)), wsSessions.length === 0
-                    ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
+                    : null)), shelfSessions.length === 0
+                    ? h('div', { className: 'nm-muted' }, '尚无成册会话：写过此刻页、抓过第一现场、留过批注、完成整理或沉淀过记忆的会话才会成册上架。')
                     : shelfView === 'books'
-                        ? h('div', { className: 'nm-book-shelf' }, ...wsSessions.map((s) => h(SessionBookCard, {
+                        ? h('div', { className: 'nm-book-shelf' }, ...shelfSessions.map((s) => h(SessionBookCard, {
                             key: s.id,
                             session: s,
                             active: previewSession?.id === s.id,
                             onOpen: () => void openHistoricalSession(s.id),
                         })))
-                        : h('div', null, ...wsSessions.map((s, idx) => h('button', {
+                        : h('div', null, ...shelfSessions.map((s, idx) => h('button', {
                             key: s.id,
                             type: 'button',
                             className: `nm-catalog-row ${previewSession?.id === s.id ? 'nm-on' : ''}`,
@@ -2901,8 +3032,35 @@ window.__ModuleLoader__.load({
                         chapter: bookChapter,
                         onSelectChapter: setBookChapter,
                         onClose: () => setPreviewSession(null),
+                        ...(previewSession.status !== 'archived' && previewSession.status !== 'sealed'
+                            ? { onArchive: () => void setSessionArchived(previewSession.id, true) }
+                            : {}),
+                        ...(previewSession.status === 'archived'
+                            ? { onRestore: () => void setSessionArchived(previewSession.id, false) }
+                            : {}),
+                        ...(wsSessions.some((s) => s.id === previewSession.id && !s.formed)
+                            ? { onDeleteEmpty: () => void deleteDraftSession(previewSession.id) }
+                            : {}),
                     })
-                    : null))
+                    : null), draftSessions.length > 0
+                    ? h('section', { className: 'nm-frame nm-drawer' }, h(FrameCorners, null), h('button', {
+                        type: 'button',
+                        className: 'nm-drawer-head',
+                        'aria-expanded': draftsOpen,
+                        onClick: () => setDraftsOpen(!draftsOpen),
+                    }, h('span', { className: 'nm-sec-title' }, `未成册草稿（${String(draftSessions.length)}）`), h('span', { className: 'nm-sec-sub' }, '只聊过一句或点开看过；未写此刻页、无现场、无批注、未整理'), h('span', { className: 'nm-row-meta' }, draftsOpen ? '收起' : '展开')), draftsOpen
+                        ? h('div', { className: 'nm-drawer-body' }, h('div', { className: 'nm-row', style: { marginBottom: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void clearDrafts(draftSessions.map((s) => s.id)) }, '清空未成册草稿'), h('span', { className: 'nm-sec-sub' }, '点会话名可翻看；后续聊深或留痕后会自动浮上主书架')), ...draftSessions.map((s) => h('div', { key: s.id, className: 'nm-catalog-row nm-draft-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', style: { flex: '1', textAlign: 'left' }, onClick: () => void openHistoricalSession(s.id) }, `${s.title} · ${s.shortId} · ${String(s.turnCount)} 轮`), h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteDraftSession(s.id) }, '删除'))))
+                        : null)
+                    : null, archivedSessions.length > 0
+                    ? h('section', { className: 'nm-frame nm-drawer' }, h(FrameCorners, null), h('button', {
+                        type: 'button',
+                        className: 'nm-drawer-head',
+                        'aria-expanded': archivedOpen,
+                        onClick: () => setArchivedOpen(!archivedOpen),
+                    }, h('span', { className: 'nm-sec-title' }, `已移出书架（${String(archivedSessions.length)}）`), h('span', { className: 'nm-sec-sub' }, '原会话本与已沉淀记忆都还在，只是不再占主书架'), h('span', { className: 'nm-row-meta' }, archivedOpen ? '收起' : '展开')), archivedOpen
+                        ? h('div', { className: 'nm-drawer-body' }, ...archivedSessions.map((s) => h('div', { key: s.id, className: 'nm-catalog-row nm-draft-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', style: { flex: '1', textAlign: 'left' }, onClick: () => void openHistoricalSession(s.id) }, `${s.title} · ${s.shortId} · ${String(s.turnCount)} 轮`), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void setSessionArchived(s.id, false) }, '放回书架'))))
+                        : null)
+                    : null)
                 : null)
             : null, 
         // ── 02 Babel Collector's Vault ─────────────────────────────────────────

@@ -872,6 +872,24 @@ export class FolioStore {
     })
   }
 
+  /** Physically remove a session's own files (folio, raw turns, evidence). Callers must enforce guards. */
+  async deleteSessionFiles(sessionId: string): Promise<void> {
+    const parsed = parseSessionId(sessionId)
+    if (parsed === null) throw new Error(`Invalid sessionId: "${sessionId}"`)
+    const targets = [
+      this.folioFileFor(sessionId),
+      this.paths.rawTurnsFile(sessionId),
+      this.paths.evidenceFile(sessionId),
+    ]
+    for (const file of targets) {
+      try {
+        await unlink(file)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+    }
+  }
+
   /**
    * Prune expired backstage raw turns for finished sessions, preserving any
    * turns cited by `original` memories into `.narrative/evidence/` first.

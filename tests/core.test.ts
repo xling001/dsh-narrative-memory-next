@@ -23,6 +23,7 @@ import {
   renderRecallPayload,
   renderStyleGuidance,
   SealedLeakError,
+  sessionQualifiesForShelf,
   type LlmClient,
   type RankedMemoryHit,
 } from '../src/core/index.js'
@@ -1050,5 +1051,40 @@ describe('Portable Core Engine (src/core/)', () => {
     // The other track keeps its own 3 slots
     const comp = await make('companion', 1)
     await expect(engine.memoryStore.setPinned(comp.id, true)).resolves.not.toBeNull()
+  })
+
+  it('shelf qualification + deleteEmptySession guard remove only traceless, memory-less drafts', async () => {
+    const draft = await engine.folioStore.createSession({ title: '空草稿会话', workspace: 'ws', preset: 'general' })
+    expect(sessionQualifiesForShelf((await engine.folioStore.readFolio(draft.meta.id))!, 0)).toBe(false)
+    await engine.folioStore.appendTurn(draft.meta.id, {
+      turn: 1,
+      userText: '只是随手试了一句。',
+      assistantText: '好。',
+    })
+    expect(await engine.folioStore.hasSession(draft.meta.id)).toBe(true)
+    const del = await engine.deleteEmptySession(draft.meta.id)
+    expect(del.deleted).toBe(true)
+    expect(await engine.folioStore.hasSession(draft.meta.id)).toBe(false)
+    expect(await engine.folioStore.listTurns(draft.meta.id)).toEqual([])
+
+    const formed = await engine.folioStore.createSession({ title: '有此刻页的会话', workspace: 'ws', preset: 'general' })
+    await engine.folioStore.updatePage(formed.meta.id, { now: '我正在写一条主线任务。' }, { turn: 1 })
+    const formedFolio = (await engine.folioStore.readFolio(formed.meta.id))!
+    expect(sessionQualifiesForShelf(formedFolio, 0)).toBe(true)
+    await expect(engine.deleteEmptySession(formed.meta.id)).rejects.toThrow('拒绝物理删除')
+
+    const withMemory = await engine.folioStore.createSession({ title: '有记忆的会话', workspace: 'ws', preset: 'general' })
+    await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '记忆让会话成册',
+      body: '有记忆的会话会自动成册上架。',
+      provenance: 'derived',
+      originSessionId: withMemory.meta.id,
+      workspace: 'ws',
+    })
+    const memFolio = (await engine.folioStore.readFolio(withMemory.meta.id))!
+    expect(sessionQualifiesForShelf(memFolio, 1)).toBe(true)
+    await expect(engine.deleteEmptySession(withMemory.meta.id)).rejects.toThrow('拒绝物理删除')
   })
 })

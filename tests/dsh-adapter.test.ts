@@ -6,7 +6,7 @@
  *    style corruption 409 lock, and irreversible seal shortId confirmation.
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +18,8 @@ import {
   createNarrativeHttpHandler,
   DEFAULT_NARRATIVE_STYLE,
   DSH_TOOL_SPECS,
+  isIdleDigestEligible,
+  isSubagentHostSession,
   MAX_COMBINED_TOOL_DESCRIPTION_TOKENS,
   measureToolDescriptionTokens,
   NARRATIVE_API_PREFIX,
@@ -664,5 +666,153 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(res.message).toContain('提示：')
     const after = await engine.folioStore.readFolio(folio.meta.id)
     expect(after?.page.open).toBe('待核验的暂存未完事项。')
+  })
+
+  it('detects DSH subagent headers and gates idle digests on <2 real turns without any trace', async () => {
+    expect(isSubagentHostSession({ header: { origin: 'subagent' } })).toBe(true)
+    expect(isSubagentHostSession({ agent: { session: { header: { origin: 'subagent' } } } })).toBe(true)
+    expect(isSubagentHostSession({ id: 'x', header: { origin: 'user' } })).toBe(false)
+    expect(isSubagentHostSession({ id: 'x' })).toBe(false)
+
+    const f = await engine.folioStore.createSession({ title: '空闲门槛', workspace: 'ws', preset: 'general' })
+    const folio0 = (await engine.folioStore.readFolio(f.meta.id))!
+    expect(isIdleDigestEligible(folio0, [])).toBe(false)
+    const t1 = await engine.folioStore.appendTurn(f.meta.id, {
+      turn: 1,
+      userText: '返回你的模型型号？',
+      assistantText: '我是模型。',
+    })
+    expect(isIdleDigestEligible(folio0, [t1])).toBe(false)
+    const t2 = await engine.folioStore.appendTurn(f.meta.id, {
+      turn: 2,
+      userText: '再聊一句试试。',
+      assistantText: '好。',
+    })
+    expect(isIdleDigestEligible(folio0, [t1, t2])).toBe(true)
+    expect(isIdleDigestEligible({ ...folio0, page: { ...folio0.page, now: '我正在写此刻页测试。' } }, [t1])).toBe(true)
+  })
+
+  it('session/disposed cleans traceless drafts, archives formed books, keeps memories and ignores subagents', async () => {
+    const listeners = new Map<string, ((...args: unknown[]) => void)[]>()
+    const ctx: CordisLike = {
+      get: () => undefined,
+      on: (ev, fn) => {
+        const list = listeners.get(ev) ?? []
+        list.push(fn as (...args: unknown[]) => void)
+        listeners.set(ev, list)
+      },
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+    const rt = apply(ctx, { vaultPath: tmpDir, idleConsolidationMs: 0 })
+    await rt.ready
+    const emitEvent = (hostSession: unknown, event: unknown): void => {
+      for (const fn of listeners.get('session/event') ?? []) fn(hostSession, event)
+    }
+    const dispose = async (hostSession: unknown): Promise<void> => {
+      for (const fn of listeners.get('session/disposed') ?? []) fn(hostSession)
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    const readMap = async (): Promise<Record<string, string>> => {
+      const parsed = JSON.parse(await readFile(rt.engine.paths.hostMapFile(), 'utf8')) as { hostToNs: Record<string, string> }
+      return parsed.hostToNs
+    }
+
+    // Draft: one real turn, no traces -> physically removed on dispose
+    const hDraft = { id: 'session-draft-1', title: '随手试一句' }
+    emitEvent(hDraft, { type: 'user/message', data: { text: '返回版本号' } })
+    emitEvent(hDraft, { type: 'assistant/message', data: { text: 'v1' } })
+    emitEvent(hDraft, { type: 'turn/end', data: { turn: 1 } })
+    await new Promise((r) => setTimeout(r, 80))
+    const draftNs = (await readMap())['session-draft-1']!
+    expect(draftNs).toBeTruthy()
+    expect(await rt.engine.folioStore.hasSession(draftNs)).toBe(true)
+    await dispose(hDraft)
+    expect(await rt.engine.folioStore.hasSession(draftNs)).toBe(false)
+    expect(await rt.engine.folioStore.listTurns(draftNs)).toEqual([])
+    expect((await readMap())['session-draft-1']).toBeUndefined()
+
+    // Formed: has a live page + a memory -> archived but memory kept intact
+    const hFormed = { id: 'session-formed-1', title: '有痕会话' }
+    emitEvent(hFormed, { type: 'user/message', data: { text: '我们把这件事定下来。' } })
+    emitEvent(hFormed, { type: 'assistant/message', data: { text: '好的。' } })
+    emitEvent(hFormed, { type: 'turn/end', data: { turn: 1 } })
+    await new Promise((r) => setTimeout(r, 80))
+    const formedNs = (await readMap())['session-formed-1']!
+    await rt.engine.folioStore.updatePage(formedNs, { now: '我正在验证成册生命周期。' }, { turn: 1 })
+    const memory = await rt.engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '保留的记忆卡片',
+      body: '删掉会话后这条记忆卡片仍然保留。',
+      provenance: 'derived',
+      originSessionId: formedNs,
+      workspace: 'ws',
+    })
+    await dispose(hFormed)
+    expect(await rt.engine.folioStore.hasSession(formedNs)).toBe(true)
+    expect((await rt.engine.folioStore.readFolio(formedNs))?.meta.status).toBe('archived')
+    expect((await rt.engine.memoryStore.getMemory(memory.id))?.status).toBe('active')
+
+    // Subagent session events never create a booking
+    const hSub = { id: 'session-sub-1', header: { origin: 'subagent', parentSession: 'session-formed-1' } }
+    emitEvent(hSub, { type: 'user/message', data: { text: '帮我看一下这个模块' } })
+    emitEvent(hSub, { type: 'assistant/message', data: { text: '好' } })
+    emitEvent(hSub, { type: 'turn/end', data: { turn: 1 } })
+    await new Promise((r) => setTimeout(r, 80))
+    expect((await readMap())['session-sub-1']).toBeUndefined()
+  })
+
+  it('shelf formation gate, archive/restore, delete-empty endpoint, and lazy note creation', async () => {
+    const draft = await engine.folioStore.createSession({ title: '草稿场', workspace: 'shelfws', preset: 'general' })
+    const formed = await engine.folioStore.createSession({ title: '成册场', workspace: 'shelfws', preset: 'engineering' })
+    await engine.folioStore.updatePage(formed.meta.id, { now: '我正在测试成册门槛。' }, { turn: 1 })
+    const handler = createNarrativeHttpHandler({ engine, resolveSessionId: () => null })
+
+    const ws = await invokeRoute(handler, 'GET', '/workspaces')
+    const wsItem = (ws.json()['value'] as { workspaces: { slug: string; sessionCount: number; draftCount: number }[] }).workspaces.find(
+      (w) => w.slug === 'shelfws',
+    )!
+    expect(wsItem.sessionCount).toBe(1)
+    expect(wsItem.draftCount).toBe(1)
+
+    const list = await invokeRoute(handler, 'GET', '/workspace-sessions?slug=shelfws')
+    const sess = (list.json()['value'] as { sessions: { id: string; formed: boolean }[] }).sessions
+    expect(sess.find((s) => s.id === draft.meta.id)?.formed).toBe(false)
+    expect(sess.find((s) => s.id === formed.meta.id)?.formed).toBe(true)
+
+    const delFormed = await invokeRoute(handler, 'POST', '/session-delete-empty', { hostId: formed.meta.id })
+    expect(delFormed.status).toBe(400)
+    const delDraft = await invokeRoute(handler, 'POST', '/session-delete-empty', { hostId: draft.meta.id })
+    expect(delDraft.status).toBe(200)
+    expect(await engine.folioStore.hasSession(draft.meta.id)).toBe(false)
+
+    const arch = await invokeRoute(handler, 'POST', '/session-archive', { hostId: formed.meta.id, archived: true })
+    expect(arch.status).toBe(200)
+    expect((await engine.folioStore.readFolio(formed.meta.id))?.meta.status).toBe('archived')
+    const ws2 = await invokeRoute(handler, 'GET', '/workspaces')
+    const item2 = (ws2.json()['value'] as { workspaces: { slug: string; sessionCount: number }[] }).workspaces.find(
+      (w) => w.slug === 'shelfws',
+    )!
+    expect(item2.sessionCount).toBe(0)
+    const rest = await invokeRoute(handler, 'POST', '/session-archive', { hostId: formed.meta.id, archived: false })
+    expect(rest.status).toBe(200)
+    expect((await engine.folioStore.readFolio(formed.meta.id))?.meta.status).toBe('active')
+
+    // Lazy creation: annotating a fresh host session invokes ensureSessionId
+    const lazyTarget = await engine.folioStore.createSession({ title: '批注成册场', workspace: 'shelfws', preset: 'general' })
+    let ensureCalls = 0
+    const handler2 = createNarrativeHttpHandler({
+      engine,
+      resolveSessionId: () => null,
+      ensureSessionId: async () => {
+        ensureCalls += 1
+        return lazyTarget.meta.id
+      },
+    })
+    const noteRes = await invokeRoute(handler2, 'POST', '/notes', { hostId: 'host-fresh-1', text: '写下第一则批注' })
+    expect(noteRes.status).toBe(200)
+    expect(ensureCalls).toBe(1)
+    expect((await engine.folioStore.readNotes(lazyTarget.meta.id)).length).toBe(1)
   })
 })

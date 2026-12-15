@@ -14,10 +14,13 @@ import {
   readTextIfExists,
   redactSecrets,
   resolveScenePreset,
+  sessionQualifiesForShelf,
   stripHarnessRuntimeBlocks,
   toSafeWorkspaceSlug,
   writeJsonAtomic,
+  type RawTurn,
   type ScenePreset,
+  type SessionFolio,
   type TrackRules,
 } from '../../core/index.js'
 import { createNarrativeHttpHandler, NARRATIVE_API_PREFIX } from './http.js'
@@ -82,6 +85,35 @@ function unwrapHostSession(source: unknown): unknown {
   const session = readField(source, 'session')
   if (session !== null && typeof session === 'object') return session
   return agent !== null && typeof agent === 'object' ? agent : source
+}
+
+/**
+ * Light idle-digest gate: a session with fewer than 2 real turns and no trace
+ * (no live page, no scenes, no user notes) is left untouched until a manual digest.
+ */
+export function isIdleDigestEligible(folio: SessionFolio, turns: readonly RawTurn[]): boolean {
+  const realTurns = turns.filter((t) => !t.sealed && !t.synthetic).length
+  if (realTurns >= 2) return true
+  if (folio.page.now.trim().length > 0) return true
+  if (folio.scenes.length > 0) return true
+  if (folio.notes.length > 0) return true
+  return false
+}
+
+/** DSH subagent sessions carry `origin: "subagent"` on their header; never map them into the garden. */
+export function isSubagentHostSession(source: unknown): boolean {
+  const seen = new Set<unknown>()
+  const visit = (node: unknown, depth: number): boolean => {
+    if (depth > 4 || node === null || typeof node !== 'object' || seen.has(node)) return false
+    seen.add(node)
+    const rec = node as Record<string, unknown>
+    if (rec['origin'] === 'subagent' || rec['isSubagent'] === true) return true
+    for (const key of ['agent', 'session', 'header', 'raw', 'scope']) {
+      if (visit(rec[key], depth + 1)) return true
+    }
+    return false
+  }
+  return visit(source, 0)
 }
 
 function extractHostSessionId(source: unknown): string | null {
@@ -274,6 +306,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
   const accMap = new Map<string, TurnAcc>()
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const queues = new Map<string, Promise<unknown>>()
+  const ignoredSubagentHostIds = new Set<string>()
   let mapLoadPromise: Promise<void> | null = null
 
   const loadHostMap = (): Promise<void> => {
@@ -336,6 +369,15 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     return null
   }
 
+  const removeHostMapEntries = (nsId: string, hostId?: string): void => {
+    for (const [k, v] of [...hostToNs.entries()]) {
+      if (v === nsId) hostToNs.delete(k)
+    }
+    if (hostId !== undefined) {
+      for (const v of normalizeHostIdVariants(hostId)) hostToNs.delete(v)
+    }
+  }
+
   const syncSessionTitle = async (
     nsId: string,
     hostSessionOrId?: unknown,
@@ -380,6 +422,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     await loadHostMap()
     const hostId = extractHostSessionId(hostSessionOrId)
     if (hostId === null) throw new Error('无法提取宿主会话 ID')
+    if (ignoredSubagentHostIds.has(hostId) || isSubagentHostSession(hostSessionOrId)) {
+      ignoredSubagentHostIds.add(hostId)
+      throw new Error('子代理会话不登记记忆')
+    }
     const existing = lookupNsId(hostId)
     if (existing !== null && (await engine.folioStore.hasSession(existing))) {
       if (!snapshotTextByNs.has(existing)) void warmSnapshot(existing)
@@ -447,13 +493,61 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     if (!res.skipped) await warmSnapshot(nsId)
   }
 
+  // Host session removed: unformed & memory-less drafts are physically cleaned; formed books get a
+  // final incremental digest and are archived off the main shelf (memory cards are kept intact).
+  const handleDisposedSession = async (hostId: string): Promise<void> => {
+    const timer = idleTimers.get(hostId)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      idleTimers.delete(hostId)
+    }
+    accMap.delete(hostId)
+    const nsId = lookupNsId(hostId)
+    if (nsId === null) return
+    engine.snapshotManager.clear(nsId)
+    try {
+      const folio = await engine.folioStore.readFolio(nsId)
+      if (folio !== null && folio.meta.status !== 'sealed') {
+        const linked = await engine.memoryStore.listMemories({ originSessionId: nsId })
+        const formed = sessionQualifiesForShelf(folio, linked.length)
+        if (!formed) {
+          await engine.deleteEmptySession(nsId)
+        } else {
+          try {
+            await toolHandlers.flushPendingPageUpdate(nsId, Math.max(folio.meta.turnCount, 0), true)
+            await runDigestAndRefresh(nsId)
+          } catch (err) {
+            ctx.logger?.warn('dsh-narrative-memory: final digest on dispose failed: %s', err instanceof Error ? err.message : String(err))
+          }
+          const after = await engine.folioStore.readFolio(nsId)
+          if (after !== null && after.meta.status !== 'sealed') {
+            await engine.folioStore.updateMeta(nsId, { status: 'archived' })
+          }
+        }
+      }
+    } catch (err) {
+      ctx.logger?.warn('dsh-narrative-memory: dispose cleanup failed: %s', err instanceof Error ? err.message : String(err))
+    } finally {
+      removeHostMapEntries(nsId, hostId)
+      snapshotTextByNs.delete(nsId)
+      hostSessionRefByNs.delete(nsId)
+      await saveHostMap().catch(() => undefined)
+    }
+  }
+
   const scheduleIdleDigest = (hostId: string, nsId: string): void => {
     if (idleMs <= 0) return
     const prev = idleTimers.get(hostId)
     if (prev !== undefined) clearTimeout(prev)
     const timer = setTimeout(() => {
       idleTimers.delete(hostId)
-      enqueue(hostId, () => runDigestAndRefresh(nsId))
+      enqueue(hostId, async () => {
+        const folio = await engine.folioStore.readFolio(nsId)
+        if (folio === null) return
+        const turns = await engine.folioStore.listTurns(nsId)
+        if (!isIdleDigestEligible(folio, turns)) return
+        await runDigestAndRefresh(nsId)
+      })
     }, idleMs)
     idleTimers.set(hostId, timer)
   }
@@ -502,7 +596,18 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
               ...spec,
               execute: async (args: Record<string, unknown>, execCtx?: unknown) => {
                 const hostId = extractHostSessionId(execCtx)
-                const nsId = hostId !== null ? await ensureMappedSession(execCtx) : null
+                if (hostId !== null && (ignoredSubagentHostIds.has(hostId) || isSubagentHostSession(execCtx))) {
+                  ignoredSubagentHostIds.add(hostId)
+                  return { ok: false, message: '子代理会话不登记或读取记忆库。' }
+                }
+                let nsId: string | null = null
+                if (hostId !== null) {
+                  try {
+                    nsId = await ensureMappedSession(execCtx)
+                  } catch {
+                    nsId = null
+                  }
+                }
                 if (nsId === null) return { ok: false, message: '无法识别当前会话' }
                 const folio = await engine.folioStore.readFolio(nsId)
                 const acc = hostId !== null ? accMap.get(hostId) : undefined
@@ -579,6 +684,14 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const handler = createNarrativeHttpHandler({
       engine,
       resolveSessionId: (id) => lookupNsId(id),
+      ensureSessionId: async (hostOrNsId) => {
+        if (parseSessionId(hostOrNsId) !== null) return null
+        try {
+          return await ensureMappedSession(hostOrNsId)
+        } catch {
+          return null
+        }
+      },
       getLiveHostTitle: async (hostOrNsId) => {
         await loadHostMap()
         const nsId = lookupNsId(hostOrNsId)
@@ -586,6 +699,27 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         return syncSessionTitle(nsId, parseSessionId(hostOrNsId) !== null ? undefined : hostOrNsId)
       },
       onAfterSeal: (nsId) => {
+        engine.snapshotManager.clear(nsId)
+        snapshotTextByNs.delete(nsId)
+      },
+      onAfterSessionDeleted: async (nsId) => {
+        const hostId = lookupHostIdForNs(nsId)
+        if (hostId !== null) {
+          accMap.delete(hostId)
+          const timer = idleTimers.get(hostId)
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            idleTimers.delete(hostId)
+          }
+        }
+        removeHostMapEntries(nsId)
+        engine.snapshotManager.clear(nsId)
+        snapshotTextByNs.delete(nsId)
+        hostSessionRefByNs.delete(nsId)
+        await saveHostMap().catch(() => undefined)
+      },
+      onAfterSessionStatusChanged: (nsId) => {
+        engine.snapshotManager.clear(nsId)
         snapshotTextByNs.delete(nsId)
       },
     })
@@ -596,15 +730,45 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
   })
 
   // 4. Lightweight Session Event Coordination (leverages harness compaction & lifecycle)
+  ctx.on(
+    'session/created',
+    ((hostSession: unknown) => {
+      if (isSubagentHostSession(hostSession)) {
+        const hostId = extractHostSessionId(hostSession)
+        if (hostId !== null) ignoredSubagentHostIds.add(hostId)
+      }
+    }) as (...args: never[]) => unknown,
+    { global: true },
+  )
+
+  // `session/disposed` is a top-level Cordis event in DSH (not a `session/event` sub-type).
+  ctx.on(
+    'session/disposed',
+    ((hostSession: unknown) => {
+      if (isSubagentHostSession(hostSession)) return
+      const hostId = extractHostSessionId(hostSession)
+      if (hostId === null) return
+      enqueue(hostId, () => handleDisposedSession(hostId))
+    }) as (...args: never[]) => unknown,
+    { global: true },
+  )
+
   if (config.enableTurnCapture !== false) {
     ctx.on('session/event', ((hostSession: unknown, event: unknown) => {
       const type = readStr(event, 'type')
       const hostId = extractHostSessionId(hostSession)
       if (type === undefined || hostId === null) return
+      if (ignoredSubagentHostIds.has(hostId) || isSubagentHostSession(hostSession)) {
+        ignoredSubagentHostIds.add(hostId)
+        return
+      }
 
       if (type === 'session/start') {
+        // Lazy creation: a brand-new session book is only written on first real prompt/turn,
+        // first plugin tool call, or first user annotation—not on merely opening a session.
         enqueue(hostId, async () => {
-          await ensureMappedSession(hostSession)
+          const nsId = lookupNsId(hostId)
+          if (nsId !== null && !snapshotTextByNs.has(nsId)) await warmSnapshot(nsId)
         })
         return
       }
@@ -636,22 +800,6 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         })
         return
       }
-      if (type === 'session/disposed' || type === 'session/archived') {
-        const archived = type === 'session/archived'
-        enqueue(hostId, async () => {
-          const nsId = lookupNsId(hostId)
-          if (nsId === null) return
-          await runDigestAndRefresh(nsId)
-          if (archived) {
-            await engine.folioStore.updateMeta(nsId, { status: 'archived' })
-            await engine.memoryStore.archiveCascade({ originSessionId: nsId })
-          }
-          engine.snapshotManager.clear(nsId)
-          snapshotTextByNs.delete(nsId)
-        })
-        return
-      }
-
       const ensureAcc = (): TurnAcc => {
         let acc = accMap.get(hostId)
         if (acc === undefined) {

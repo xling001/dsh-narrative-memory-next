@@ -102,6 +102,8 @@ export function GardenArchivePage(): VNode {
   // 01 Bookshelf cover wall & opened reading book chapter
   const [shelfView, setShelfView] = useState<'books' | 'list'>('books')
   const [bookChapter, setBookChapter] = useState<BookChapterKey>('now')
+  const [draftsOpen, setDraftsOpen] = useState(false)
+  const [archivedOpen, setArchivedOpen] = useState(false)
 
   const loadWorkspaces = async (): Promise<void> => {
     const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
@@ -214,6 +216,84 @@ export function GardenArchivePage(): VNode {
     setBusy(false)
     setNotice({ area: 'climate', text: res.ok ? `已保存 ${selectedWs} 气候。` : (res.message ?? '保存失败') })
     if (res.ok) await loadWorkspaces()
+  }
+
+  const refreshWsSessions = async (slug: string): Promise<void> => {
+    if (slug.length === 0) return
+    const res = await apiRequest<{ sessions: WorkspaceSessionItem[] }>(
+      `/workspace-sessions?slug=${encodeURIComponent(slug)}`,
+    )
+    if (res.ok && res.value) setWsSessions(res.value.sessions)
+  }
+
+  const deleteEmptySession = async (nsId: string): Promise<void> => {
+    const res = await apiRequest<{ deleted: boolean }>('/session-delete-empty', {
+      method: 'POST',
+      body: { hostId: nsId },
+    })
+    if (!res.ok) {
+      setNotice({ area: 'global', text: res.message ?? '删除空会话本失败' })
+      return
+    }
+    if (previewSession?.id === nsId) setPreviewSession(null)
+    setNotice({ area: 'global', text: '已物理删除空会话本，不留墓碑。' })
+    await refreshWsSessions(selectedWs)
+    await loadWorkspaces()
+  }
+
+  const deleteDraftSession = async (nsId: string): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    await deleteEmptySession(nsId)
+    setBusy(false)
+  }
+
+  const clearDrafts = async (ids: readonly string[]): Promise<void> => {
+    if (busy || ids.length === 0) return
+    setBusy(true)
+    let removed = 0
+    let failed = ''
+    for (const id of ids) {
+      const res = await apiRequest<{ deleted: boolean }>('/session-delete-empty', {
+        method: 'POST',
+        body: { hostId: id },
+      })
+      if (res.ok) removed += 1
+      else failed = res.message ?? '删除失败'
+      if (previewSession?.id === id) setPreviewSession(null)
+    }
+    setBusy(false)
+    setNotice({
+      area: 'global',
+      text: failed.length > 0 ? `已清理 ${String(removed)} 篇；${failed}` : `已清空 ${String(removed)} 篇未成册草稿。`,
+    })
+    await refreshWsSessions(selectedWs)
+    await loadWorkspaces()
+  }
+
+  const setSessionArchived = async (nsId: string, archived: boolean): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    const res = await apiRequest<{ id: string; status: string }>('/session-archive', {
+      method: 'POST',
+      body: { hostId: nsId, archived },
+    })
+    setBusy(false)
+    if (!res.ok) {
+      setNotice({ area: 'global', text: res.message ?? '更新书架状态失败' })
+      return
+    }
+    setNotice({
+      area: 'global',
+      text: archived
+        ? '已移出书架；记忆卡片完整保留，可在下方「已移出书架」抽屉再查看。'
+        : '已放回书架。',
+    })
+    if (previewSession?.id === nsId) {
+      setPreviewSession({ ...previewSession, status: archived ? 'archived' : 'active' })
+    }
+    await refreshWsSessions(selectedWs)
+    await loadWorkspaces()
   }
 
   const togglePin = async (m: PanelMemory): Promise<void> => {
@@ -410,6 +490,10 @@ export function GardenArchivePage(): VNode {
       label,
     )
 
+  const shelfSessions = wsSessions.filter((s) => s.formed && s.status !== 'archived')
+  const draftSessions = wsSessions.filter((s) => !s.formed && s.status !== 'archived' && s.status !== 'sealed')
+  const archivedSessions = wsSessions.filter((s) => s.status === 'archived')
+
   return h(
     'div',
     { className: 'nm-page' },
@@ -468,7 +552,7 @@ export function GardenArchivePage(): VNode {
                         h(
                           'span',
                           { className: 'nm-row-meta' },
-                          `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}${selectedWs === ws.slug ? ' · 点击收起' : ''}`,
+                          `${String(ws.sessionCount)} 场会话${(ws.draftCount ?? 0) > 0 ? ` · 草稿 ${String(ws.draftCount ?? 0)}` : ''} · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}${selectedWs === ws.slug ? ' · 点击收起' : ''}`,
                         ),
                       ),
                     ),
@@ -523,8 +607,8 @@ export function GardenArchivePage(): VNode {
                       h(
                         'div',
                         { className: 'nm-row' },
-                        h('span', { className: 'nm-sec-sub' }, `${String(wsSessions.length)} 册会话`),
-                        wsSessions.length > 0
+                        h('span', { className: 'nm-sec-sub' }, `${String(shelfSessions.length)} 册会话${draftSessions.length > 0 ? ` · 草稿 ${String(draftSessions.length)}` : ''}${archivedSessions.length > 0 ? ` · 已移出 ${String(archivedSessions.length)}` : ''}`),
+                        shelfSessions.length > 0
                           ? h(
                               'button',
                               {
@@ -537,13 +621,13 @@ export function GardenArchivePage(): VNode {
                           : null,
                       ),
                     ),
-                    wsSessions.length === 0
-                      ? h('div', { className: 'nm-muted' }, '该工作区尚无历史会话。')
+                    shelfSessions.length === 0
+                      ? h('div', { className: 'nm-muted' }, '尚无成册会话：写过此刻页、抓过第一现场、留过批注、完成整理或沉淀过记忆的会话才会成册上架。')
                       : shelfView === 'books'
                         ? h(
                             'div',
                             { className: 'nm-book-shelf' },
-                            ...wsSessions.map((s) =>
+                            ...shelfSessions.map((s) =>
                               h(SessionBookCard, {
                                 key: s.id,
                                 session: s,
@@ -555,7 +639,7 @@ export function GardenArchivePage(): VNode {
                         : h(
                             'div',
                             null,
-                            ...wsSessions.map((s, idx) =>
+                            ...shelfSessions.map((s, idx) =>
                               h(
                                 'button',
                                 {
@@ -577,9 +661,110 @@ export function GardenArchivePage(): VNode {
                           chapter: bookChapter,
                           onSelectChapter: setBookChapter,
                           onClose: () => setPreviewSession(null),
+                          ...(previewSession.status !== 'archived' && previewSession.status !== 'sealed'
+                            ? { onArchive: () => void setSessionArchived(previewSession.id, true) }
+                            : {}),
+                          ...(previewSession.status === 'archived'
+                            ? { onRestore: () => void setSessionArchived(previewSession.id, false) }
+                            : {}),
+                          ...(wsSessions.some((s) => s.id === previewSession.id && !s.formed)
+                            ? { onDeleteEmpty: () => void deleteDraftSession(previewSession.id) }
+                            : {}),
                         })
                       : null,
                   ),
+                  draftSessions.length > 0
+                    ? h(
+                        'section',
+                        { className: 'nm-frame nm-drawer' },
+                        h(FrameCorners, null),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'nm-drawer-head',
+                            'aria-expanded': draftsOpen,
+                            onClick: () => setDraftsOpen(!draftsOpen),
+                          },
+                          h('span', { className: 'nm-sec-title' }, `未成册草稿（${String(draftSessions.length)}）`),
+                          h('span', { className: 'nm-sec-sub' }, '只聊过一句或点开看过；未写此刻页、无现场、无批注、未整理'),
+                          h('span', { className: 'nm-row-meta' }, draftsOpen ? '收起' : '展开'),
+                        ),
+                        draftsOpen
+                          ? h(
+                              'div',
+                              { className: 'nm-drawer-body' },
+                              h(
+                                'div',
+                                { className: 'nm-row', style: { marginBottom: '6px' } },
+                                h(
+                                  'button',
+                                  { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void clearDrafts(draftSessions.map((s) => s.id)) },
+                                  '清空未成册草稿',
+                                ),
+                                h('span', { className: 'nm-sec-sub' }, '点会话名可翻看；后续聊深或留痕后会自动浮上主书架'),
+                              ),
+                              ...draftSessions.map((s) =>
+                                h(
+                                  'div',
+                                  { key: s.id, className: 'nm-catalog-row nm-draft-row' },
+                                  h(
+                                    'button',
+                                    { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', style: { flex: '1', textAlign: 'left' }, onClick: () => void openHistoricalSession(s.id) },
+                                    `${s.title} · ${s.shortId} · ${String(s.turnCount)} 轮`,
+                                  ),
+                                  h(
+                                    'button',
+                                    { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteDraftSession(s.id) },
+                                    '删除',
+                                  ),
+                                ),
+                              ),
+                            )
+                          : null,
+                      )
+                    : null,
+                  archivedSessions.length > 0
+                    ? h(
+                        'section',
+                        { className: 'nm-frame nm-drawer' },
+                        h(FrameCorners, null),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'nm-drawer-head',
+                            'aria-expanded': archivedOpen,
+                            onClick: () => setArchivedOpen(!archivedOpen),
+                          },
+                          h('span', { className: 'nm-sec-title' }, `已移出书架（${String(archivedSessions.length)}）`),
+                          h('span', { className: 'nm-sec-sub' }, '原会话本与已沉淀记忆都还在，只是不再占主书架'),
+                          h('span', { className: 'nm-row-meta' }, archivedOpen ? '收起' : '展开'),
+                        ),
+                        archivedOpen
+                          ? h(
+                              'div',
+                              { className: 'nm-drawer-body' },
+                              ...archivedSessions.map((s) =>
+                                h(
+                                  'div',
+                                  { key: s.id, className: 'nm-catalog-row nm-draft-row' },
+                                  h(
+                                    'button',
+                                    { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', style: { flex: '1', textAlign: 'left' }, onClick: () => void openHistoricalSession(s.id) },
+                                    `${s.title} · ${s.shortId} · ${String(s.turnCount)} 轮`,
+                                  ),
+                                  h(
+                                    'button',
+                                    { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void setSessionArchived(s.id, false) },
+                                    '放回书架',
+                                  ),
+                                ),
+                              ),
+                            )
+                          : null,
+                      )
+                    : null,
                 )
               : null,
           )

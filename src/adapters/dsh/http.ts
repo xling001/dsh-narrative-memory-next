@@ -14,6 +14,7 @@ import {
   LENGTH_LIMITS,
   MAX_PINNED_ITEMS,
   parseSessionId,
+  sessionQualifiesForShelf,
   type MemoryRecord,
   type NarrativeEngine,
   type NarrativeStyle,
@@ -32,8 +33,12 @@ const ASSET_MIME_BY_EXT: Record<string, string> = {
 export interface HttpAdapterDeps {
   readonly engine: NarrativeEngine
   readonly resolveSessionId: (hostOrNsId: string) => string | null
+  /** Lazily create/mapping a session book when the user annotates a fresh session before any turn. */
+  readonly ensureSessionId?: (hostOrNsId: string) => Promise<string | null>
   readonly getLiveHostTitle?: (hostOrNsId: string) => Promise<string | null>
   readonly onAfterSeal?: (nsId: string) => void
+  readonly onAfterSessionDeleted?: (nsId: string) => void | Promise<void>
+  readonly onAfterSessionStatusChanged?: (nsId: string) => void
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -107,6 +112,24 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
     if (clean.length === 0) return null
     if (parseSessionId(clean) !== null) return clean
     return deps.resolveSessionId(clean)
+  }
+
+  const memoryCountsBySession = async (): Promise<Map<string, number>> => {
+    const counts = new Map<string, number>()
+    for (const m of await engine.memoryStore.listMemories()) {
+      if (m.originSessionId.length > 0) {
+        counts.set(m.originSessionId, (counts.get(m.originSessionId) ?? 0) + 1)
+      }
+    }
+    return counts
+  }
+
+  const isFormedSession = async (
+    sessionId: string,
+    counts: ReadonlyMap<string, number>,
+  ): Promise<boolean> => {
+    const folio = await engine.folioStore.readFolio(sessionId)
+    return folio !== null && sessionQualifiesForShelf(folio, counts.get(sessionId) ?? 0)
   }
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -204,7 +227,11 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
 
       if (route === '/notes' && method === 'POST') {
         const body = await readJsonBody(req)
-        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        const hostIdRaw = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
+        let nsId = resolveNsId(hostIdRaw.length > 0 ? hostIdRaw : null)
+        if (nsId === null && hostIdRaw.length > 0 && deps.ensureSessionId !== undefined) {
+          nsId = await deps.ensureSessionId(hostIdRaw)
+        }
         if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
         const text = typeof body['text'] === 'string' ? body['text'].trim() : ''
         if (text.length === 0) return fail(res, 400, 'invalid_input', '批注不能为空')
@@ -256,24 +283,67 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         return ok(res, { id: nsId, title: updated.title })
       }
 
+      if (route === '/session-delete-empty' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const hostId = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
+        const nsId = resolveNsId(hostId.length > 0 ? hostId : null)
+        if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
+        try {
+          const result = await engine.deleteEmptySession(nsId)
+          if (!result.deleted) return fail(res, 404, 'not_found', result.message)
+          await deps.onAfterSessionDeleted?.(nsId)
+          return ok(res, { deleted: true, id: nsId, message: result.message })
+        } catch (err) {
+          return fail(res, 400, 'session_not_empty', err instanceof Error ? err.message : String(err))
+        }
+      }
+
+      if (route === '/session-archive' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const hostId = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
+        const nsId = resolveNsId(hostId.length > 0 ? hostId : null)
+        if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
+        const folio = await engine.folioStore.readFolio(nsId)
+        if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
+        if (folio.meta.status === 'sealed') return fail(res, 400, 'sealed_session', '已封存会话不可更改书架状态')
+        const archived = body['archived'] !== false
+        const updated = await engine.folioStore.updateMeta(nsId, {
+          status: archived ? 'archived' : 'active',
+        })
+        deps.onAfterSessionStatusChanged?.(nsId)
+        return ok(res, { id: nsId, status: updated.status })
+      }
+
       // ── 2. Workspaces & Historical Session List ────────────────────────────
       if (route === '/workspaces' && method === 'GET') {
-        const [sessions, climateSlugs, styleRes] = await Promise.all([
+        const [sessions, climateSlugs, styleRes, memCounts] = await Promise.all([
           engine.folioStore.listSessions(),
           engine.livingDocs.listWorkspaceSlugs(),
           engine.readStyle(),
+          memoryCountsBySession(),
         ])
         const allSlugs = new Set<string>(climateSlugs)
         for (const s of sessions) {
           if (s.workspace.length > 0 && s.workspace !== 'unknown') allSlugs.add(s.workspace)
         }
+        const formedById = new Map<string, boolean>()
+        await Promise.all(
+          [...new Set(sessions.map((s) => s.id))].map(async (id) => {
+            formedById.set(id, await isFormedSession(id, memCounts))
+          }),
+        )
         const items = await Promise.all(
           [...allSlugs].sort().map(async (slug) => {
             const wsSessions = sessions.filter((s) => s.workspace === slug)
+            const shelfSessions = wsSessions.filter((s) => formedById.get(s.id) === true && s.status !== 'archived')
+            const draftCount = wsSessions.filter(
+              (s) => formedById.get(s.id) !== true && s.status !== 'archived' && s.status !== 'sealed',
+            ).length
             const climate = await engine.livingDocs.readWorkspaceClimate(slug, styleRes.style.userReferenceLabel)
             return {
               slug,
-              sessionCount: wsSessions.length,
+              sessionCount: shelfSessions.length,
+              draftCount,
               lastActiveAt: wsSessions[0]?.updatedAt ?? climate?.updatedAt ?? '',
               pitfalls: climate?.pitfalls ?? '',
               rhythm: climate?.rhythm ?? '',
@@ -290,7 +360,10 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       if (route === '/workspace-sessions' && method === 'GET') {
         const slug = (url.searchParams.get('slug') ?? '').trim()
         if (slug.length === 0) return fail(res, 400, 'invalid_input', '缺少工作区 slug')
-        const sessions = await engine.folioStore.listSessions({ workspace: slug })
+        const [sessions, memCounts] = await Promise.all([
+          engine.folioStore.listSessions({ workspace: slug }),
+          memoryCountsBySession(),
+        ])
         const hydrated = await Promise.all(
           sessions.map(async (m) => {
             let title = m.title
@@ -298,6 +371,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
               const live = await deps.getLiveHostTitle(m.id).catch(() => null)
               if (live !== null && live.trim().length > 0) title = live
             }
+            const formed = await isFormedSession(m.id, memCounts)
             return {
               id: m.id,
               shortId: m.shortId,
@@ -308,6 +382,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
               turnCount: m.turnCount,
               sceneCount: m.sceneCount,
               updatedAt: m.updatedAt,
+              formed,
             }
           }),
         )
