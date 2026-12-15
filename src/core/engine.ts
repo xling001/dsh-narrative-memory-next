@@ -17,7 +17,9 @@ import {
   createStandingSnapshotManager,
   rankMemoriesBm25,
   renderBorrowedFolio,
+  renderRecallCatalog,
   renderRecallPayload,
+  visibleTracksForRecall,
   type StandingSnapshotEntry,
   type StandingSnapshotManager,
 } from './recall.js'
@@ -308,13 +310,19 @@ export class NarrativeEngine {
       workRecallIncludeCompanion: this.workRecallIncludeCompanion,
       sessionNotesBySession: notesBySession,
     })
+    if (hits.length === 0) {
+      const catalog = renderRecallCatalog({
+        memories: allMemories,
+        visibleTracks: visibleTracksForRecall(resolvedTrack, this.workRecallIncludeCompanion),
+        ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+      })
+      return { text: catalog.text, includedCount: catalog.includedCount, omittedCount: catalog.omittedCount }
+    }
     const payload = renderRecallPayload({
       hits,
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })
-    if (hits.length > 0) {
-      await this.memoryStore.touchRecalled(hits.slice(0, payload.includedCount).map((h) => h.memory.id)).catch(() => undefined)
-    }
+    await this.memoryStore.touchRecalled(payload.includedIds).catch(() => undefined)
     return payload
   }
 

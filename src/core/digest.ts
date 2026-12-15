@@ -38,6 +38,8 @@ import {
 
 const MAX_DIGEST_OUTPUT_TOKENS = 12_000
 const DIGEST_THINKING_BUDGET = 1024
+/** Single digest call accepts at most this many new turns; older cursor work continues next run. */
+const MAX_DIGEST_TURNS_PER_RUN = 24
 
 interface RawMemoryOutput {
   readonly kind?: string
@@ -130,6 +132,8 @@ function buildDigestPrompt(input: {
     '- 标为 provenance="original" 时，quote 必须逐字摘自下方【用户原话】或【她的页边批注】（严禁引用助手自己的话！），或给出真实工具名 toolRef；',
     '- 【她的页边批注】是用户亲手写下的最高优先级原话——若批注指出了旧条目的错误，请直接输出新条目并在 supersedes 中标出被推翻的旧条 ID；',
     '- habit 必须具备 ≥2 场不同会话证据（evidenceSessionIds）；motif 仅陪伴轨使用，填 digestedIds 指向被织合的旧条 ID；',
+    `- 每条手记正文限 ${String(LENGTH_LIMITS.memoryMin)}–${String(LENGTH_LIMITS.memoryMax)} 字，超限会被拒写，宁短勿长；`,
+    '- tones 填 2–4 个短词，描述氛围、语气或意象质感（如「克制」「松弛」「取舍」），不填泛领域标签（如「工程」「代码」）；',
     `- 可选 1 条「后来再看」（revisit，≤ ${String(LENGTH_LIMITS.revisitMax)} 字），仅针对下方列出的存量旧条写「现在回头看……」，不改原文。`,
     `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"evidenceSessionIds?":[],"quote?":"...","toolRef?":"...","tones?":[],"supersedes?":["旧ID"],"supersedeReason?":"...","digestedIds?":["旧ID"]}]${
       isWork
@@ -198,7 +202,7 @@ function buildDigestPrompt(input: {
   }
 
   if (input.newTurns.length > 0) {
-    const turnLines = input.newTurns.slice(-24).map((t) => {
+    const turnLines = input.newTurns.map((t) => {
       const acts = t.actions && t.actions.length > 0 ? ` | 工具：[${t.actions.join(', ')}]` : ''
       return `- ${t.turnId}（第 ${String(t.turn)} 轮${acts}）\n  用户：${clipForPrompt(t.userText, 800)}\n  助手：${clipForPrompt(t.assistantText, 450)}`
     })
@@ -301,6 +305,7 @@ export class DigestRunner {
     }
 
     const newTurns = deltaTurns.length > 0 || input.force !== true ? deltaTurns : usableTurns
+    const batch = newTurns.slice(0, MAX_DIGEST_TURNS_PER_RUN)
 
     const styleRes = await readNarrativeStyle(this.paths)
     const isWork = folio.meta.track === 'work'
@@ -322,17 +327,20 @@ export class DigestRunner {
       isWork ? this.livingDocs.getLatestHumanEditDiff('horizon') : Promise.resolve(null),
     ])
 
-    const activeDecisions = existingMemories.filter(
+    // Writing targets (supersedes / digestedIds / revisit / recentMemories) are strictly same-track.
+    const sameTrackMemories = existingMemories.filter((m) => m.track === folio.meta.track)
+    const sameTrackExistingIds = new Set(sameTrackMemories.map((m) => m.id))
+    const activeDecisions = sameTrackMemories.filter(
       (m) => m.kind === 'decision' && (m.workspace === '' || m.workspace === folio.meta.workspace),
     )
 
     const prompt = buildDigestPrompt({
       folio,
-      newTurns,
+      newTurns: batch,
       totalRecordedTurns: usableTurns.length,
       style: styleRes.style,
       activeDecisions,
-      recentMemories: existingMemories,
+      recentMemories: sameTrackMemories,
       horizon,
       portrait,
       us,
@@ -364,7 +372,6 @@ export class DigestRunner {
     const verifier = await this.folioStore.buildOriginVerifier()
     const quota = getTrackQuota(folio.meta.track)
     const perKindCount = new Map<MemoryKind, number>()
-    const knownExistingIds = new Set(existingMemories.map((m) => m.id))
 
     const acceptedMemories: {
       kind: MemoryKind
@@ -413,9 +420,18 @@ export class DigestRunner {
       }
       perKindCount.set(effKind, count + 1)
 
-      const validSupersedes = (rawMem.supersedes ?? []).filter((id) => knownExistingIds.has(id))
-      const validDigested =
-        effKind === 'motif' ? (rawMem.digestedIds ?? []).filter((id) => knownExistingIds.has(id)) : []
+      const requestedSupersedes = rawMem.supersedes ?? []
+      const validSupersedes = requestedSupersedes.filter((id) => sameTrackExistingIds.has(id))
+      const droppedSupersedes = requestedSupersedes.filter((id) => !sameTrackExistingIds.has(id))
+      if (droppedSupersedes.length > 0) {
+        warnings.push(`跳过不在本轨或不存在的取代目标：${droppedSupersedes.join('、')}`)
+      }
+      const requestedDigested = effKind === 'motif' ? (rawMem.digestedIds ?? []) : []
+      const validDigested = requestedDigested.filter((id) => sameTrackExistingIds.has(id))
+      const droppedDigested = requestedDigested.filter((id) => !sameTrackExistingIds.has(id))
+      if (droppedDigested.length > 0) {
+        warnings.push(`跳过不在本轨或不存在的织合目标：${droppedDigested.join('、')}`)
+      }
 
       acceptedMemories.push({
         kind: effKind,
@@ -439,11 +455,17 @@ export class DigestRunner {
       payload.revisit !== undefined &&
       payload.revisit !== null &&
       typeof payload.revisit.memoryId === 'string' &&
-      typeof payload.revisit.text === 'string' &&
-      knownExistingIds.has(payload.revisit.memoryId)
+      typeof payload.revisit.text === 'string'
     ) {
-      const targetOld = existingMemories.find((m) => m.id === payload.revisit!.memoryId)
-      if (targetOld !== undefined && targetOld.originSessionId === folio.meta.id) {
+      const revisitId = payload.revisit.memoryId
+      const targetOld = sameTrackMemories.find((m) => m.id === revisitId)
+      if (targetOld === undefined) {
+        warnings.push(
+          existingMemories.some((m) => m.id === revisitId)
+            ? '跳过「后来再看」：目标不在本轨，不可跨轨追加'
+            : `跳过「后来再看」：未找到本轨存量条目 ${revisitId}`,
+        )
+      } else if (targetOld.originSessionId === folio.meta.id) {
         warnings.push('跳过「后来再看」：同一场会话产出的条目不在本场回看自己')
       } else {
         const rLint = lintCandidate({
@@ -452,7 +474,7 @@ export class DigestRunner {
           ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
         })
         if (rLint.passed) {
-          acceptedRevisit = { memoryId: payload.revisit.memoryId, text: payload.revisit.text.trim() }
+          acceptedRevisit = { memoryId: revisitId, text: payload.revisit.text.trim() }
         } else {
           warnings.push(`跳过「后来再看」：${rLint.errors.join('；')}`)
         }
@@ -482,6 +504,7 @@ export class DigestRunner {
     let horizonOutcome: DigestResult['horizonOutcome'] = isWork ? 'skipped' : undefined
     let portraitUpdated = false
     let usUpdated = false
+    let remainingTurns = 0
     const modelTag =
       llmResp.provider !== undefined && llmResp.model !== undefined
         ? `${llmResp.provider}/${llmResp.model}`
@@ -563,15 +586,21 @@ export class DigestRunner {
         }
       }
 
-      maxTurn = Math.max(
-        folio.meta.promotedThroughTurn,
-        folio.meta.turnCount,
-        ...newTurns.map((t) => t.turn),
-      )
+      const batchLastTurn =
+        batch.length > 0
+          ? Math.max(...batch.map((t) => t.turn))
+          : folio.meta.promotedThroughTurn
+      maxTurn = Math.max(folio.meta.promotedThroughTurn, batchLastTurn)
+      remainingTurns = usableTurns.filter((t) => t.turn > maxTurn).length
       await this.folioStore.updateMeta(folio.meta.id, {
         promotedThroughTurn: maxTurn,
         promotedNoteCount: folio.notes.length,
-        status: folio.meta.status === 'archived' ? 'archived' : 'promoted',
+        status:
+          folio.meta.status === 'archived'
+            ? 'archived'
+            : remainingTurns > 0
+              ? 'dirty'
+              : 'promoted',
         consecutiveFailures: 0,
         updatedAt: now.toISOString(),
       })
@@ -620,6 +649,7 @@ export class DigestRunner {
       portraitUpdated,
       usUpdated,
       promotedThroughTurn: maxTurn,
+      ...(remainingTurns > 0 ? { remainingTurns } : {}),
       warnings,
     }
   }

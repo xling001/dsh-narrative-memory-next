@@ -327,5 +327,7 @@ export interface DigestResult {
   readonly portraitUpdated: boolean
   readonly usUpdated: boolean
   readonly promotedThroughTurn: number
+  /** Present when this run only digested a leading batch and turns remain unpromoted. */
+  readonly remainingTurns?: number
   readonly warnings: readonly string[]
 }

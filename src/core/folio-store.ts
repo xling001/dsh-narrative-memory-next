@@ -130,10 +130,11 @@ export function parseNotesSection(raw: string): SessionNoteEntry[] {
 export function serializeNotesSection(entries: readonly SessionNoteEntry[]): string {
   const blocks: string[] = []
   for (const entry of entries) {
+    const cleanText = entry.text.replace(/\s*\n+\s*/g, ' ').trim()
     const head =
       entry.target !== undefined && entry.target.length > 0
-        ? `${entry.text} 〔指向 ${entry.target}〕`
-        : entry.text
+        ? `${cleanText} 〔指向 ${entry.target}〕`
+        : cleanText
     const lines = [`${NOTE_PREFIX}${head}`]
     for (const r of entry.replies) {
       lines.push(`${REPLY_PREFIX}${r.replace(/\s*\n+\s*/g, ' ')}`)
@@ -268,16 +269,6 @@ function frontmatterToMeta(fm: Record<string, string | number | boolean | readon
     createdAt: readFmString(fm, 'createdAt', ''),
     updatedAt: readFmString(fm, 'updatedAt', ''),
   }
-}
-
-function scrubText(text: string, targets: readonly string[]): string {
-  let out = text
-  for (const t of targets) {
-    const clean = t.trim()
-    if (clean.length < 4) continue
-    out = out.split(clean).join('[已封存]')
-  }
-  return out
 }
 
 const SEALED_CLAUSE_SPLIT_RE = /[\r\n。！？!?；;：:，,]+/
@@ -585,7 +576,7 @@ export class FolioStore {
     sessionId: string,
     input: { text: string; target?: string; now?: Date },
   ): Promise<SessionNoteEntry> {
-    const cleanText = redactSecrets(input.text.trim())
+    const cleanText = redactSecrets(input.text.replace(/\s*\n+\s*/g, ' ').trim())
     if (cleanText.length === 0) throw new Error('批注内容不能为空')
     const cleanTarget = input.target?.trim()
     const now = input.now ?? new Date()
@@ -620,7 +611,7 @@ export class FolioStore {
     replyText: string,
     now: Date = new Date(),
   ): Promise<SessionNoteEntry> {
-    const cleanReply = redactSecrets(replyText.trim())
+    const cleanReply = redactSecrets(replyText.replace(/\s*\n+\s*/g, ' ').trim())
     if (cleanReply.length === 0) throw new Error('回执内容不能为空')
     let updatedEntry: SessionNoteEntry | undefined
 
@@ -864,9 +855,7 @@ export class FolioStore {
       // Replace foreground folio with zero-body tombstone
       const tombstoneMeta: SessionMeta = {
         ...folio.meta,
-        title: scrubText(folio.meta.title, snippets) === folio.meta.title
-          ? `已封存会话（${folio.meta.shortId}）`
-          : `已封存会话（${folio.meta.shortId}）`,
+        title: `已封存会话（${folio.meta.shortId}）`,
         status: 'sealed',
         sceneCount: 0,
         updatedAt: now.toISOString(),

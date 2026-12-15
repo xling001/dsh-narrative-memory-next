@@ -422,10 +422,28 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     return snapshotTextByNs.get(nsId) ?? ''
   }
 
+  // Model tools (declared before digest helpers so digest can force-flush buffered page updates)
+  const toolHandlers = createDshToolHandlers({
+    engine,
+    llm,
+    onAfterDigest: async (nsId) => {
+      await warmSnapshot(nsId)
+    },
+  })
+
   const runDigestAndRefresh = async (nsId: string): Promise<void> => {
+    const folioBefore = await engine.folioStore.readFolio(nsId)
+    if (folioBefore !== null) {
+      await toolHandlers.flushPendingPageUpdate(nsId, folioBefore.meta.turnCount, true)
+    }
     await llm.init()
     if (!llm.available) return
     const res = await engine.digestSession({ sessionId: nsId, llm })
+    if (res.warnings.length > 0) {
+      const line = `session=${nsId} warnings: ${res.warnings.join(' | ')}`
+      if (ctx.logger?.warn !== undefined) ctx.logger.warn('dsh-narrative-memory: %s', line)
+      else console.warn(`dsh-narrative-memory: ${line}`)
+    }
     if (!res.skipped) await warmSnapshot(nsId)
   }
 
@@ -472,15 +490,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     })
   }
 
-  // 2. Four Compact Model Tools
-  const toolHandlers = createDshToolHandlers({
-    engine,
-    llm,
-    onAfterDigest: async (nsId) => {
-      await warmSnapshot(nsId)
-    },
-  })
-
+  // 2. Five Compact Model Tools
   if (config.enableTools !== false) {
     ctx.inject(['tools'], (scoped) => {
       const registry = scoped.get('tools') as { register?: (spec: unknown) => unknown } | undefined
@@ -496,7 +506,15 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
                 if (nsId === null) return { ok: false, message: '无法识别当前会话' }
                 const folio = await engine.folioStore.readFolio(nsId)
                 const acc = hostId !== null ? accMap.get(hostId) : undefined
-                const turn = readNum(execCtx, 'turn') ?? Math.max(acc?.turn ?? 0, folio?.meta.turnCount ?? 0)
+                const hostTurn = readNum(execCtx, 'turn')
+                const validHostTurn = hostTurn !== undefined && Number.isInteger(hostTurn) && hostTurn > 0
+                const completedTurn = Math.max(acc?.turn ?? 0, folio?.meta.turnCount ?? 0)
+                const inProgressTurn = acc !== undefined && acc.userParts.length > 0
+                const turn = validHostTurn
+                  ? hostTurn
+                  : inProgressTurn
+                    ? completedTurn + 1
+                    : completedTurn
                 const toolCtx = {
                   sessionId: nsId,
                   turn,
@@ -701,6 +719,8 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
             actions,
             synthetic,
           })
+          // Auto-flush buffered page updates only once the >=4-turn interval is satisfied.
+          await toolHandlers.flushPendingPageUpdate(nsId, nextTurn)
           if (!synthetic) {
             const recordedTurns = await engine.folioStore.listTurns(nsId)
             const unpromoted = recordedTurns.filter(

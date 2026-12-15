@@ -32,6 +32,8 @@ export const MAX_PINNED_TOKENS = 300
 
 export const SESSION_PAGE_FRAMING_LINE =
   '这是你本场记下的工作页，不是已核实事实；与当下对话冲突时以当下为准。'
+export const TOOL_TRIGGER_REMINDER =
+  '【轻量提醒】本场主线成形或转向时用 narrative_page_update 记此刻页；出现值得留原貌的关键转折/原话用 narrative_capture；提到旧事或需核对既有决定时先 memory_recall。'
 export const EMPTY_SESSION_PAGE_SCAFFOLD =
   '（本场工作页尚未起笔；出现明确主线、决策或转折后，用 narrative_page_update 写首版 now/open，首轮寒暄不必调。）'
 
@@ -112,7 +114,7 @@ export function assembleStandingSnapshot(input: StandingAssemblyInput): Standing
   const blocks = new Map<StandingSectionId, string>()
 
   // 1. Memory-reading frame (never trimmed; yields chat voice to active host preset)
-  const floor = renderMemoryReadingFrame(style)
+  const floor = `${renderMemoryReadingFrame(style)}\n${TOOL_TRIGGER_REMINDER}`
   assertClean('writingFloor', floor, input.sealedSnippets)
   blocks.set('writingFloor', floor)
 
@@ -435,6 +437,17 @@ export function buildMemoryNeighborhood(
 /**
  * Pure local BM25 sparse scorer with 1-hop hard-edge expansion (zero external models).
  */
+export function visibleTracksForRecall(
+  callerTrack: MemoryTrack,
+  workRecallIncludeCompanion?: boolean,
+): Set<MemoryTrack> {
+  return new Set<MemoryTrack>(
+    callerTrack === 'companion' || workRecallIncludeCompanion === true
+      ? ['work', 'companion']
+      : ['work'],
+  )
+}
+
 export function rankMemoriesBm25(input: {
   query: string
   allMemories: readonly MemoryRecord[]
@@ -450,11 +463,7 @@ export function rankMemoriesBm25(input: {
   if (queryTokens.length === 0) return []
 
   const callerTrack = input.callerTrack ?? trackForPreset(input.callerPreset)
-  const visibleTracks = new Set<MemoryTrack>(
-    callerTrack === 'companion' || input.workRecallIncludeCompanion === true
-      ? ['work', 'companion']
-      : ['work'],
-  )
+  const visibleTracks = visibleTracksForRecall(callerTrack, input.workRecallIncludeCompanion)
 
   const candidates = input.allMemories.filter((m) => {
     if (!visibleTracks.has(m.track)) return false
@@ -527,9 +536,10 @@ export function renderRecallPayload(input: {
   hits: readonly RankedMemoryHit[]
   budgetTokens?: number
   sealedSnippets?: readonly string[]
-}): { text: string; includedCount: number; omittedCount: number } {
+}): { text: string; includedCount: number; omittedCount: number; includedIds: string[] } {
   const budget = input.budgetTokens ?? DEFAULT_TOOL_RECALL_BUDGET_TOKENS
   const lines: string[] = []
+  const includedIds: string[] = []
   let used = 0
   let includedCount = 0
   let omittedCount = 0
@@ -564,6 +574,7 @@ export function renderRecallPayload(input: {
     lines.push(block)
     used += cost
     includedCount += 1
+    includedIds.push(m.id)
   }
 
   return {
@@ -573,6 +584,29 @@ export function renderRecallPayload(input: {
         : '未命中相关跨会话记忆。',
     includedCount,
     omittedCount,
+    includedIds,
+  }
+}
+
+/** Zero-hit fallback: show a compact catalogue of visible active memory titles. */
+export function renderRecallCatalog(input: {
+  memories: readonly MemoryRecord[]
+  visibleTracks: ReadonlySet<MemoryTrack>
+  sealedSnippets?: readonly string[]
+  limit?: number
+}): { text: string; includedCount: number; omittedCount: number } {
+  const limit = input.limit ?? 10
+  const pool = input.memories.filter((m) => {
+    if (!input.visibleTracks.has(m.track) || m.status !== 'active') return false
+    return detectSealedLeak(`${m.id} ${m.title}`, input.sealedSnippets) === null
+  })
+  if (pool.length === 0) return { text: '未命中相关跨会话记忆。', includedCount: 0, omittedCount: 0 }
+  const shown = pool.slice(0, limit)
+  const lines = shown.map((m) => `- [${m.id} | ${m.kind}] ${m.title}`)
+  return {
+    text: `【记忆库目录（最近 ${String(shown.length)} 条活跃条目）】\n${lines.join('\n')}\n未命中本词，可换关键词再查，或用上面的条目 id 直接借阅/表态。`,
+    includedCount: shown.length,
+    omittedCount: Math.max(0, pool.length - shown.length),
   }
 }
 

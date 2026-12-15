@@ -1,6 +1,8 @@
 # 叙事记忆 · 架构
 
-> 版本：v2.1（分支 `claude/refactor`，R1–R5 之后）。这份文档描述**现在的结构**；演化过程见 [PROGRESS.md](./PROGRESS.md)，以后的安排与被否掉的方案见 [ROADMAP.md](./ROADMAP.md)，可调项见 [CONFIG.md](./CONFIG.md)。
+> **历史归档（v2.1 时期文档，已过时）**：本文中的部分路径、模块名与工具数量已不再对应当前代码。现行说明请以 [README.md](../README.md) 与 [收尾体检与维护手册-v3.4.1.md](./narrative-garden/收尾体检与维护手册-v3.4.1.md) 为准。
+>
+> 版本：v2.1（分支 `claude/refactor`，R1–R5 之后）。这份文档描述**当时的**结构；演化过程见 [PROGRESS.md](./PROGRESS.md)，以后的安排与被否掉的方案见 [ROADMAP.md](./ROADMAP.md)，可调项见 [CONFIG.md](./CONFIG.md)。
 > Phase 2.10 及之前的版本见 git 历史：`git show 957ba3a:docs/ARCHITECTURE.md`。
 
 ---

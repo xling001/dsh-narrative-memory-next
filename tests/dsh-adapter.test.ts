@@ -507,4 +507,162 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const valAfter = graphAfter.json()['value'] as { graph: { stats: { manualEdges: number } } }
     expect(valAfter.graph.stats.manualEdges).toBe(0)
   })
+
+  it('P1-2: deferred page updates flush only once the 4-turn interval is met, or immediately when forced', async () => {
+    const folio = await engine.folioStore.createSession({ title: '暂存页刷新', workspace: 'dshproject', preset: 'engineering' })
+    const tools = createDshToolHandlers({ engine })
+    const first = await tools.narrative_page_update(
+      { sessionId: folio.meta.id, turn: 1, preset: 'engineering' },
+      { now: '我正在做第一轮的主线任务。' },
+    )
+    expect(first.deferred).toBe(false)
+    const deferred = await tools.narrative_page_update(
+      { sessionId: folio.meta.id, turn: 2, preset: 'engineering' },
+      { open: '还没验证暂存改动会不会落盘。' },
+    )
+    expect(deferred.deferred).toBe(true)
+
+    // Below interval -> non-force flush keeps the buffer and leaves disk untouched
+    const early = await tools.flushPendingPageUpdate(folio.meta.id, 2)
+    expect(early.flushed).toBe(false)
+    expect((await engine.folioStore.readFolio(folio.meta.id))?.page.open).toBe('')
+
+    // Reaching a 4-turn gap -> flush writes the buffered patch
+    const late = await tools.flushPendingPageUpdate(folio.meta.id, 5)
+    expect(late.flushed).toBe(true)
+    const after = await engine.folioStore.readFolio(folio.meta.id)
+    expect(after?.page.open).toBe('还没验证暂存改动会不会落盘。')
+    expect(after?.meta.pageUpdatedAtTurn).toBe(5)
+
+    // Force flush writes even inside the interval
+    await tools.narrative_page_update(
+      { sessionId: folio.meta.id, turn: 6, preset: 'engineering' },
+      { now: '我正在收尾暂存逻辑的测试。' },
+    )
+    const forced = await tools.flushPendingPageUpdate(folio.meta.id, 6, true)
+    expect(forced.flushed).toBe(true)
+  })
+
+  it('P1-2: adapter resolves the in-progress turn (+1) when execCtx carries no valid turn', async () => {
+    const listeners: ((hostSession: unknown, event: unknown) => void)[] = []
+    const registered = new Map<string, { execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<unknown> }>()
+    const ctx: CordisLike = {
+      get: (k) =>
+        k === 'tools'
+          ? {
+              register(spec: { name: string; execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<unknown> }) {
+                registered.set(spec.name, spec)
+              },
+            }
+          : undefined,
+      on: (ev, fn) => {
+        if (ev === 'session/event') listeners.push(fn as (h: unknown, e: unknown) => void)
+      },
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+    const rt = apply(ctx, { vaultPath: tmpDir, idleConsolidationMs: 0 })
+    await rt.ready
+    const host = { id: 'session-turn-test', title: '轮次测试会话' }
+    listeners[0]!(host, { type: 'user/message', data: { text: '帮我看一下这个模块的实现细节' } })
+    const nsId = await rt.ensureMappedSession(host)
+    const result = await registered.get('narrative_page_update')!.execute(
+      { now: '我正在检查轮次解析逻辑。' },
+      { scope: { sessionId: host.id } },
+    )
+    expect((result as { ok: boolean }).ok).toBe(true)
+    const folio = await rt.engine.folioStore.readFolio(nsId)
+    expect(folio?.meta.pageUpdatedAtTurn).toBe(1)
+    expect(folio?.page.now).toContain('我正在检查轮次解析逻辑。')
+  })
+
+  it('memory_verdict matches a unique title substring but refuses ambiguous matches', async () => {
+    const folio = await engine.folioStore.createSession({ title: '表态匹配测试', workspace: 'dshproject', preset: 'engineering' })
+    const tools = createDshToolHandlers({ engine })
+    const mem = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '关于旧接口弃用的结论',
+      body: '这条手记记录旧接口已经弃用不再启用。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+    const byTitle = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 1, preset: 'engineering' },
+      { memory_id: '旧接口弃用的结论', action: 'supersede', reason: '用户确认旧接口其实仍在使用' },
+    )
+    expect(byTitle.ok).toBe(true)
+    expect((await engine.memoryStore.getMemory(mem.id))?.status).toBe('superseded')
+
+    const m1 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '评审结论甲',
+      body: '关于评审结论甲的具体说明文字。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+    const m2 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '评审结论乙',
+      body: '关于评审结论乙的具体说明文字。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+    const ambiguous = await tools.memory_verdict(
+      { sessionId: folio.meta.id, turn: 1, preset: 'engineering' },
+      { memory_id: '评审结论', action: 'supersede', reason: '试图模糊作废' },
+    )
+    expect(ambiguous.ok).toBe(false)
+    expect(ambiguous.message).toContain(m1.id)
+    expect(ambiguous.message).toContain(m2.id)
+    expect((await engine.memoryStore.getMemory(m1.id))?.status).toBe('active')
+    expect((await engine.memoryStore.getMemory(m2.id))?.status).toBe('active')
+  })
+
+  it('P1-5: narrative_consolidate surfaces warnings and force-flushes buffered page updates first', async () => {
+    const folio = await engine.folioStore.createSession({ title: '整理回执测试', workspace: 'dshproject', preset: 'engineering' })
+    await engine.folioStore.appendTurn(folio.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '把结论记下来。',
+      assistantText: '好。',
+    })
+    const mockLlm = {
+      async completeText() {
+        return {
+          provider: 'mock',
+          model: 'test-model',
+          text: JSON.stringify({
+            memories: [{ kind: 'note', title: '太短条目', body: '短', provenance: 'derived' }],
+            horizon: { decision: 'no_change', reason: '无变化' },
+          }),
+        }
+      },
+    }
+    const tools = createDshToolHandlers({ engine, llm: mockLlm })
+    await tools.narrative_page_update(
+      { sessionId: folio.meta.id, turn: 1, preset: 'engineering' },
+      { now: '我正在核对整理回执。' },
+    )
+    await tools.narrative_page_update(
+      { sessionId: folio.meta.id, turn: 2, preset: 'engineering' },
+      { open: '待核验的暂存未完事项。' },
+    )
+    const res = await tools.narrative_consolidate({
+      sessionId: folio.meta.id,
+      turn: 2,
+      preset: 'engineering',
+    })
+    expect(res.ok).toBe(true)
+    expect(Array.isArray(res.warnings)).toBe(true)
+    expect(res.warnings.length).toBeGreaterThan(0)
+    expect(res.message).toContain('提示：')
+    const after = await engine.folioStore.readFolio(folio.meta.id)
+    expect(after?.page.open).toBe('待核验的暂存未完事项。')
+  })
 })

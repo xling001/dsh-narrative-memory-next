@@ -253,10 +253,14 @@ export function renderStyleGuidance(style: NarrativeStyle = DEFAULT_NARRATIVE_ST
     .map((ex) => {
       const prefer = ex.prefer.trim()
       const avoid = ex.avoid.trim()
+      const why = ex.why.trim()
       const parts: string[] = []
       if (prefer.length > 0) parts.push(`好写法：「${prefer}」`)
       if (avoid.length > 0) parts.push(`避开：「${avoid}」`)
-      return parts.length > 0 ? `- 【${ex.aspect.trim()}】${parts.join('｜')}` : ''
+      if (why.length > 0) parts.push(`（缘由：${why}）`)
+      return parts.length > 0 && (prefer.length > 0 || avoid.length > 0)
+        ? `- 【${ex.aspect.trim()}】${parts.join('｜')}`
+        : ''
     })
     .filter((line) => line.length > 0)
   return [
@@ -441,6 +445,20 @@ export function lintCandidate(input: CandidateLintInput): CandidateLintResult {
     const visible = countVisibleChars(body)
     if (visible > standingMax) {
       errors.push(`LENGTH_OVER_LIMIT: ${input.target} 正文 ${String(visible)} 字，超过上限 ${String(standingMax)} 字`)
+    }
+  }
+  if (
+    input.target === 'decision' ||
+    input.target === 'verbatim' ||
+    input.target === 'note' ||
+    input.target === 'habit' ||
+    input.target === 'motif'
+  ) {
+    const visible = countVisibleChars(body)
+    if (visible < LENGTH_LIMITS.memoryMin) {
+      errors.push(
+        `LENGTH_UNDER_LIMIT: ${input.target} 正文 ${String(visible)} 字，少于下限 ${String(LENGTH_LIMITS.memoryMin)} 字`,
+      )
     }
   }
 

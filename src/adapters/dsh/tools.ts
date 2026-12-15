@@ -162,7 +162,12 @@ export const DSH_TOOL_SPECS: readonly ToolSpec[] = [
     output: {
       schema: {
         type: 'object',
-        properties: { ok: { type: 'boolean' }, skipped: { type: 'boolean' }, message: { type: 'string' } },
+        properties: {
+          ok: { type: 'boolean' },
+          skipped: { type: 'boolean' },
+          warnings: { type: 'array', items: { type: 'string' } },
+          message: { type: 'string' },
+        },
         required: ['ok', 'message'],
       },
       render: (_a, v) => renderResultText(v),
@@ -201,7 +206,40 @@ export function createDshToolHandlers(deps: {
     return `\n\n【页边交织：她在工作记录里留了 ${String(open.length)} 条未回批注】\n${lines.join('\n')}\n（可在回复后用 memory_recall 的 reply_note 参数写回执）`
   }
 
+  const flushPendingPageUpdate = async (
+    sessionId: string,
+    turn: number,
+    force = false,
+  ): Promise<{ flushed: boolean; message: string }> => {
+    const pending = bufferedPageUpdates.get(sessionId)
+    if (pending === undefined) return { flushed: false, message: '没有暂存的此刻页更新。' }
+    const folio = await deps.engine.folioStore.readFolio(sessionId)
+    if (folio === null) {
+      bufferedPageUpdates.delete(sessionId)
+      return { flushed: false, message: `未找到会话本 ${sessionId}，已丢弃暂存页更新。` }
+    }
+    const gap = turn - folio.meta.pageUpdatedAtTurn
+    if (!force && gap < PAGE_UPDATE_MIN_TURN_INTERVAL) {
+      return { flushed: false, message: '暂存页更新尚未到写入间隔，继续保留。' }
+    }
+    const sealedSnippets = await deps.engine.getSealedSnippets()
+    try {
+      await deps.engine.folioStore.updatePage(sessionId, pending, {
+        turn,
+        ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+      })
+    } catch (err) {
+      return {
+        flushed: false,
+        message: `暂存此刻页未写入（整次作废，上一版保持不动）：${err instanceof Error ? err.message : String(err)}`,
+      }
+    }
+    bufferedPageUpdates.delete(sessionId)
+    return { flushed: true, message: `已将暂存改动并入此刻页（第 ${String(turn)} 轮）。` }
+  }
+
   return {
+    flushPendingPageUpdate,
     async narrative_capture(
       ctx: ToolExecContext,
       args: { title: string; body: string; quote?: string; toolRef?: string; tinted?: boolean },
@@ -250,7 +288,6 @@ export function createDshToolHandlers(deps: {
           message: `距上次写页不足 ${String(PAGE_UPDATE_MIN_TURN_INTERVAL)} 轮，改动已暂存并将自动并入下次写页。${tail}`,
         }
       }
-      bufferedPageUpdates.delete(ctx.sessionId)
       const sealedSnippets = await deps.engine.getSealedSnippets()
       try {
         await deps.engine.folioStore.updatePage(ctx.sessionId, merged, {
@@ -264,6 +301,7 @@ export function createDshToolHandlers(deps: {
           message: `本场此刻页未写入（整次作废，上一版保持不动）：${err instanceof Error ? err.message : String(err)}`,
         }
       }
+      bufferedPageUpdates.delete(ctx.sessionId)
       const tail = await buildOpenNotesTail(ctx.sessionId)
       return { ok: true, deferred: false, message: `已更新本场此刻页（第 ${String(ctx.turn)} 轮）。${tail}` }
     },
@@ -311,17 +349,35 @@ export function createDshToolHandlers(deps: {
       ctx: ToolExecContext,
       args: { memory_id: string; action: 'supersede' | 'revisit'; reason?: string; text?: string },
     ) {
-      const memoryId = args.memory_id.trim()
-      if (memoryId.length === 0) return { ok: false, message: '缺少 memory_id。' }
-      const target = await deps.engine.memoryStore.getMemory(memoryId)
-      if (target === null) return { ok: false, message: `未找到记忆条目：${memoryId}` }
+      const requestedId = args.memory_id.trim()
+      if (requestedId.length === 0) return { ok: false, message: '缺少 memory_id。' }
       const callerTrack: MemoryTrack = ctx.track ?? trackForPreset(ctx.preset)
       const allowedTracks = new Set<MemoryTrack>(
         callerTrack === 'companion' ? ['work', 'companion'] : ['work'],
       )
-      if (!allowedTracks.has(target.track)) {
-        return { ok: false, message: `当前轨道无权修改该记忆条目：${memoryId}` }
+      let target = await deps.engine.memoryStore.getMemory(requestedId)
+      if (target === null) {
+        // Fallback: unique ID-prefix or title-substring match within the visible active/cold pool.
+        const pool = (await deps.engine.memoryStore.listMemories({ tracks: [...allowedTracks] })).filter(
+          (m) => m.status === 'active' || m.status === 'archived',
+        )
+        const needle = requestedId.toLowerCase()
+        const matches = pool.filter(
+          (m) => m.id.toLowerCase().startsWith(needle) || m.title.toLowerCase().includes(needle),
+        )
+        if (matches.length === 1) {
+          target = matches[0]!
+        } else if (matches.length > 1) {
+          const candidates = matches.slice(0, 8).map((m) => `- ${m.id}｜${m.title}`).join('\n')
+          return { ok: false, message: `「${requestedId}」匹配到多条记忆，请用完整 id 确认：\n${candidates}` }
+        } else {
+          return { ok: false, message: `未找到记忆条目：${requestedId}` }
+        }
       }
+      if (!allowedTracks.has(target.track)) {
+        return { ok: false, message: `当前轨道无权修改该记忆条目：${target.id}` }
+      }
+      const memoryId = target.id
 
       const tail = await buildOpenNotesTail(ctx.sessionId)
       if (args.action === 'supersede') {
@@ -384,7 +440,15 @@ export function createDshToolHandlers(deps: {
 
     async narrative_consolidate(ctx: ToolExecContext, args?: { force?: boolean }) {
       if (deps.llm === undefined) {
-        return { ok: false, skipped: true, message: '当前环境未挂载模型适配器，无法执行整理。' }
+        return { ok: false, skipped: true, warnings: [], message: '当前环境未挂载模型适配器，无法执行整理。' }
+      }
+      const folioBefore = await deps.engine.folioStore.readFolio(ctx.sessionId)
+      if (folioBefore !== null) {
+        await flushPendingPageUpdate(
+          ctx.sessionId,
+          Math.max(folioBefore.meta.turnCount, ctx.turn),
+          true,
+        )
       }
       const res = await deps.engine.digestSession({
         sessionId: ctx.sessionId,
@@ -394,12 +458,21 @@ export function createDshToolHandlers(deps: {
       if (!res.skipped && deps.onAfterDigest !== undefined) {
         await deps.onAfterDigest(ctx.sessionId)
       }
+      const remainingHint =
+        res.remainingTurns !== undefined && res.remainingTurns > 0
+          ? `；尚余 ${String(res.remainingTurns)} 轮待下次整理`
+          : ''
+      const warningHint =
+        res.warnings.length > 0
+          ? `；提示：${res.warnings.slice(0, 3).join('；')}${res.warnings.length > 3 ? `等 ${String(res.warnings.length)} 条` : ''}`
+          : ''
       return {
         ok: true,
         skipped: res.skipped,
+        warnings: res.warnings,
         message: res.skipped
-          ? `无需整理：${res.skipReason ?? '无增量'}`
-          : `整理完成：游标至第 ${String(res.promotedThroughTurn)} 轮；新增 ${String(res.createdMemoryIds.length)} 条，翻案 ${String(res.supersededMemoryIds.length)} 条，后来再看 ${String(res.revisitedMemoryIds.length)} 条。`,
+          ? `无需整理：${res.skipReason ?? '无增量'}${warningHint}`
+          : `整理完成：游标至第 ${String(res.promotedThroughTurn)} 轮；新增 ${String(res.createdMemoryIds.length)} 条，翻案 ${String(res.supersededMemoryIds.length)} 条，后来再看 ${String(res.revisitedMemoryIds.length)} 条${remainingHint}${warningHint}。`,
       }
     },
   }

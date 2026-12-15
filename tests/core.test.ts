@@ -16,12 +16,15 @@ import {
   assembleStandingSnapshot,
   CorruptedStyleFileError,
   DEFAULT_NARRATIVE_STYLE,
+  estimateTokens,
   LENGTH_LIMITS,
   lintCandidate,
   NarrativeEngine,
+  renderRecallPayload,
   renderStyleGuidance,
   SealedLeakError,
   type LlmClient,
+  type RankedMemoryHit,
 } from '../src/core/index.js'
 
 async function collectForegroundFiles(rootDir: string): Promise<string[]> {
@@ -264,6 +267,8 @@ describe('Portable Core Engine (src/core/)', () => {
     })
     expect(snap.omittedSections).toEqual([])
     expect(snap.text).toContain('服从当前预设')
+    expect(snap.text).toContain('【轻量提醒】')
+    expect(snap.text).toContain('narrative_page_update')
     expect(snap.text).not.toContain('表达落回具体的动作')
     expect(snap.text).not.toContain('核对完成')
     expect(snap.text).toContain('session:facts')
@@ -274,6 +279,7 @@ describe('Portable Core Engine (src/core/)', () => {
       track: 'companion',
     })
     expect(withSupplement.text).toContain('称呼她宝宝，保持直率温和。')
+    expect(withSupplement.includedSections).toContain('writingFloor')
   })
 
   it('Golden Case 04: irreversible seal leaves 0 bytes of sensitive text in foreground & throws on leak', async () => {
@@ -705,6 +711,13 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(guidance).not.toContain('避开：「」')
     expect(guidance).toContain('【只写避开】避开：「禁止周报腔。」')
 
+    // Non-empty `why` is restored into the rendered guidance
+    const guidanceWithWhy = renderStyleGuidance({
+      ...DEFAULT_NARRATIVE_STYLE,
+      contrastExamples: [{ aspect: '缘由测试', prefer: '把动作写具体。', avoid: '', why: '具体才有人在现场。' }],
+    })
+    expect(guidanceWithWhy).toContain('（缘由：具体才有人在现场。）')
+
     // Explicit empty array stays empty instead of silently resetting to built-in examples
     const cleared = await engine.writeStyle({ ...DEFAULT_NARRATIVE_STYLE, contrastExamples: [] })
     expect(cleared.contrastExamples).toHaveLength(0)
@@ -804,5 +817,214 @@ describe('Portable Core Engine (src/core/)', () => {
     await engine.setMemoryArchived(relatedNote.id, false)
     const { graph: afterWake } = await engine.buildGardenGraph({ now: new Date('2026-12-15T12:00:00Z') })
     expect(afterWake.stats.totalNodes).toBe(5)
+  })
+
+  it('P1-1: multiline notes collapse to one line on round-trip; deleteSupersededMemory prunes relatedIds', async () => {
+    const s = await engine.folioStore.createSession({ title: '批注多行测试', workspace: 'ws', preset: 'general' })
+    const added = await engine.folioStore.appendNote(s.meta.id, {
+      text: '第一行写到这里\n- 第二行以列表符号开头\r\n第三行收尾',
+    })
+    expect(added.text).not.toContain('\n')
+    const reread = await engine.folioStore.readNotes(s.meta.id)
+    expect(reread).toHaveLength(1)
+    expect(reread[0]?.text).toContain('第一行写到这里')
+    expect(reread[0]?.text).toContain('- 第二行以列表符号开头')
+    expect(reread[0]?.text).toContain('第三行收尾')
+
+    await engine.folioStore.replyToNote(s.meta.id, 0, '回执第一行\n回执第二行')
+    const reread2 = await engine.folioStore.readNotes(s.meta.id)
+    expect(reread2[0]?.replies).toEqual(['回执第一行 回执第二行'])
+
+    const a = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '会被删除的条目',
+      body: '这是一条将被作废删除的手记。',
+      provenance: 'derived',
+      originSessionId: s.meta.id,
+    })
+    const b = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '保留的手记',
+      body: '这条手记与另一条手动牵过线。',
+      provenance: 'derived',
+      originSessionId: s.meta.id,
+    })
+    await engine.memoryStore.linkMemories(a.id, b.id)
+    await engine.memoryStore.markSuperseded({ memoryId: a.id, reason: '测试作废后删除' })
+    await engine.memoryStore.deleteSupersededMemory(a.id)
+    expect((await engine.memoryStore.getMemory(b.id))?.relatedIds).toBeUndefined()
+  })
+
+  it('P2: lintCandidate enforces memoryMin while accepting normal-length notes', () => {
+    const short = lintCandidate({ target: 'note', track: 'work', body: '太短' })
+    expect(short.passed).toBe(false)
+    expect(short.errors.some((e) => e.includes('LENGTH_UNDER_LIMIT'))).toBe(true)
+    const ok = lintCandidate({ target: 'note', track: 'work', body: '这是一条长度足够的手记正文。' })
+    expect(ok.passed).toBe(true)
+  })
+
+  it('P1-3: digest batches at most 24 turns, pins cursor at the batch end, and reports remainingTurns', async () => {
+    const s = await engine.folioStore.createSession({ title: '长会话分批整理', workspace: 'ws', preset: 'engineering' })
+    for (let i = 1; i <= 30; i += 1) {
+      await engine.folioStore.appendTurn(s.meta.id, {
+        turn: i,
+        turnId: `turn-${String(i)}`,
+        userText: `第 ${String(i)} 轮继续讨论架构分层的问题。`,
+        assistantText: `第 ${String(i)} 轮继续推进。`,
+      })
+    }
+    const prompts: string[] = []
+    const makeLlm = (): LlmClient => ({
+      async completeText(req) {
+        prompts.push(req.user)
+        return { text: JSON.stringify({ memories: [], horizon: { decision: 'no_change', reason: '无变化' } }) }
+      },
+    })
+    const first = await engine.digestSession({ sessionId: s.meta.id, llm: makeLlm() })
+    expect(first.promotedThroughTurn).toBe(24)
+    expect(first.remainingTurns).toBe(6)
+    expect(prompts[0]).toContain('turn-1（')
+    expect(prompts[0]).not.toContain('turn-25（')
+    expect((await engine.folioStore.readFolio(s.meta.id))?.meta.promotedThroughTurn).toBe(24)
+
+    const second = await engine.digestSession({ sessionId: s.meta.id, llm: makeLlm() })
+    expect(second.promotedThroughTurn).toBe(30)
+    expect(second.remainingTurns).toBeUndefined()
+    expect(prompts[1]).toContain('turn-25（')
+    expect((await engine.folioStore.readFolio(s.meta.id))?.meta.status).toBe('promoted')
+  })
+
+  it('P1-4: companion digest cannot supersede, digest, or revisit work-track memories', async () => {
+    const c = await engine.folioStore.createSession({ title: '陪伴场', workspace: 'companionroom', preset: 'companion' })
+    const workSession = await engine.folioStore.createSession({ title: '工作场', workspace: 'ws', preset: 'engineering' })
+    const workDecision = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '工作轨道上的旧决定',
+      body: '只在工作场景生效的一条决定，不该被陪伴整理改写。',
+      provenance: 'derived',
+      originSessionId: workSession.meta.id,
+      workspace: 'ws',
+    })
+    const workNote = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '工作轨道手记',
+      body: '一条工作轨的手记正文，配合测试跨轨保护。',
+      provenance: 'derived',
+      originSessionId: workSession.meta.id,
+      workspace: 'ws',
+    })
+    await engine.folioStore.appendTurn(c.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '今晚随便聊了聊。',
+      assistantText: '嗯，我在。',
+    })
+    let seenPrompt = ''
+    const res = await engine.digestSession({
+      sessionId: c.meta.id,
+      llm: {
+        async completeText(req) {
+          seenPrompt = req.user
+          return {
+            text: JSON.stringify({
+              memories: [
+                {
+                  kind: 'note',
+                  title: '陪伴手记一条',
+                  body: '这是一条陪伴场合里留下的手记。',
+                  provenance: 'derived',
+                  supersedes: [workDecision.id],
+                },
+                {
+                  kind: 'motif',
+                  title: '陪伴织线一条',
+                  body: '把几处旧片段织成的一条温度织线。',
+                  provenance: 'derived',
+                  digestedIds: [workNote.id],
+                },
+              ],
+              us: { changed: false },
+              revisit: { memoryId: workNote.id, text: '现在回头看，这条工作手记和今晚无关。' },
+            }),
+          }
+        },
+      },
+    })
+    expect(seenPrompt).not.toContain(workDecision.id)
+    expect(seenPrompt).not.toContain(workNote.id)
+    expect((await engine.memoryStore.getMemory(workDecision.id))?.status).toBe('active')
+    expect((await engine.memoryStore.getMemory(workNote.id))?.status).toBe('active')
+    expect(res.warnings.some((w) => w.includes('不在本轨'))).toBe(true)
+    const created = await Promise.all(res.createdMemoryIds.map((id) => engine.memoryStore.getMemory(id)))
+    expect(created.every((m) => m !== null && m.supersedes.length === 0 && m.digestedIds.length === 0)).toBe(true)
+    const workNoteAfter = await engine.memoryStore.getMemory(workNote.id)
+    expect(await readFile(workNoteAfter!.filePath, 'utf8')).not.toContain('后来再看')
+    expect(res.revisitedMemoryIds).toHaveLength(0)
+  })
+
+  it('P2/recall: zero-hit recall returns track-isolated catalogue; includedIds matches rendered hits', async () => {
+    const w = await engine.folioStore.createSession({ title: '工作场', workspace: 'ws', preset: 'engineering' })
+    const c = await engine.folioStore.createSession({ title: '陪伴场', workspace: 'companionroom', preset: 'companion' })
+    const workMem = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '工作轨目录条目',
+      body: '一条在工作轨可见的手记正文。',
+      provenance: 'derived',
+      originSessionId: w.meta.id,
+    })
+    await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '陪伴轨目录条目',
+      body: '一条只在陪伴轨可见的手记正文。',
+      provenance: 'derived',
+      originSessionId: c.meta.id,
+    })
+    const miss = await engine.recall({ sessionId: w.meta.id, query: '完全不匹配的搜索词', callerPreset: 'engineering' })
+    expect(miss.text).toContain('记忆库目录')
+    expect(miss.text).toContain(workMem.id)
+    expect(miss.text).not.toContain('陪伴轨目录条目')
+    expect(miss.includedCount).toBeGreaterThanOrEqual(1)
+
+    const mkHit = (id: string, title: string, body: string): RankedMemoryHit => ({
+      memory: {
+        id,
+        kind: 'note',
+        track: 'work',
+        title,
+        body,
+        provenance: 'derived',
+        originSessionId: 'ns-20261210-abc123',
+        originTurnIds: ['turn-1'],
+        originSceneIds: [],
+        workspace: '',
+        binding: 'detached',
+        status: 'active',
+        tones: [],
+        pinned: false,
+        supersedes: [],
+        digestedIds: [],
+        createdAt: '2026-12-10T00:00:00.000Z',
+        updatedAt: '2026-12-10T00:00:00.000Z',
+        filePath: '',
+      },
+      score: 1,
+      neighborhood: { memoryId: id, edges: [] },
+    })
+    const h1 = mkHit('id-a', '甲一', '短一')
+    const h2 = mkHit('id-b', '乙一', '很'.repeat(200))
+    const h3 = mkHit('id-c', '丙一', '短三')
+    const blockText = (h: RankedMemoryHit): string =>
+      `- [note|derived|active] ${h.memory.title}（来源:ns-20261210-abc123#turn-1）\n  ${h.memory.body}`
+    const budget = estimateTokens(blockText(h1)) + estimateTokens(blockText(h3)) + 2
+    const payload = renderRecallPayload({ hits: [h1, h2, h3], budgetTokens: budget })
+    expect(payload.includedIds).toEqual(['id-a', 'id-c'])
+    expect(payload.includedCount).toBe(2)
+    expect(payload.omittedCount).toBe(1)
   })
 })

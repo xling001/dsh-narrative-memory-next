@@ -400,14 +400,19 @@ export class MemoryStore {
       const dropSupersededBy = other.supersededBy === memoryId
       const dropDigested = other.digestedIds.includes(memoryId)
       const dropDigestedInto = other.digestedInto === memoryId
-      if (dropSupersedes || dropSupersededBy || dropDigested || dropDigestedInto) {
-        const { supersededBy: prevBy, digestedInto: prevInto, ...rest } = other
+      const dropRelated = other.relatedIds?.includes(memoryId) ?? false
+      if (dropSupersedes || dropSupersededBy || dropDigested || dropDigestedInto || dropRelated) {
+        const { supersededBy: prevBy, digestedInto: prevInto, relatedIds: prevRelated, ...rest } = other
+        const nextRelated = dropRelated
+          ? (prevRelated ?? []).filter((id) => id !== memoryId)
+          : prevRelated
         const cleaned: MemoryRecord = {
           ...rest,
           supersedes: dropSupersedes ? other.supersedes.filter((id) => id !== memoryId) : other.supersedes,
           digestedIds: dropDigested ? other.digestedIds.filter((id) => id !== memoryId) : other.digestedIds,
           ...(!dropSupersededBy && prevBy !== undefined ? { supersededBy: prevBy } : {}),
           ...(!dropDigestedInto && prevInto !== undefined ? { digestedInto: prevInto } : {}),
+          ...(nextRelated !== undefined && nextRelated.length > 0 ? { relatedIds: nextRelated } : {}),
           updatedAt: now.toISOString(),
         }
         await writeFileAtomic(other.filePath, serializeMemoryDoc(cleaned))

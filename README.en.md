@@ -2,7 +2,7 @@
 
 [中文](./README.md) | **English**
 
-[![Version](https://img.shields.io/badge/version-v3.4.1-blue.svg)](https://github.com/xling001/dsh-narrative-memory-next/releases)
+[![Version](https://img.shields.io/badge/version-v3.4.3-blue.svg)](https://github.com/xling001/dsh-narrative-memory-next/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-brightgreen.svg)](./LICENSE)
 
 A lightweight, portable cross-session narrative memory plugin for **DeepSeek Harness (DSH)**, designed primarily for Chinese writing and conversation.
