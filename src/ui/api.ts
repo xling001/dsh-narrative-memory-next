@@ -264,7 +264,7 @@ export function shortTicketCode(id: string): string {
 
 export function kindLabel(kind: string): string {
   if (kind === 'decision') return '决定'
-  if (kind === 'verbatim') return '现场'
+  if (kind === 'verbatim') return '原话'
   if (kind === 'habit') return '习惯'
   if (kind === 'motif') return '织线'
   if (kind === 'note') return '手记'

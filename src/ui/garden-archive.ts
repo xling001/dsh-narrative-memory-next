@@ -44,6 +44,13 @@ import {
 type PaneId = 'workspaces' | 'vault' | 'atlas' | 'horizon' | 'us' | 'garden'
 type NoticeState = { area: 'global' | 'climate' | 'vault' | 'horizon' | 'us' | 'style'; text: string } | null
 
+/** Guard against stale `/workspace-sessions` responses after a quick close/switch. */
+let wsRequestSeq = 0
+
+function visibleCharCount(text: string): number {
+  return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length
+}
+
 export function GardenArchivePage(): VNode {
   const [pane, setPane] = useState<PaneId>('workspaces')
   const [notice, setNotice] = useState<NoticeState>(null)
@@ -102,12 +109,23 @@ export function GardenArchivePage(): VNode {
   }
 
   const openWorkspace = async (ws: WorkspaceSummary): Promise<void> => {
+    if (selectedWs === ws.slug) {
+      wsRequestSeq += 1
+      setSelectedWs('')
+      setClimateDraft({ pitfalls: '', rhythm: '', tone: '' })
+      setWsSessions([])
+      setPreviewSession(null)
+      if (notice?.area === 'climate') setNotice(null)
+      return
+    }
+    const seq = (wsRequestSeq += 1)
     setSelectedWs(ws.slug)
     setClimateDraft({ pitfalls: ws.pitfalls, rhythm: ws.rhythm, tone: ws.tone })
     setPreviewSession(null)
     const res = await apiRequest<{ sessions: WorkspaceSessionItem[] }>(
       `/workspace-sessions?slug=${encodeURIComponent(ws.slug)}`,
     )
+    if (seq !== wsRequestSeq) return
     if (res.ok && res.value) setWsSessions(res.value.sessions)
   }
 
@@ -441,6 +459,7 @@ export function GardenArchivePage(): VNode {
                           key: ws.slug,
                           type: 'button',
                           className: `nm-catalog-row ${selectedWs === ws.slug ? 'nm-on' : ''}`,
+                          'aria-expanded': selectedWs === ws.slug,
                           onClick: () => void openWorkspace(ws),
                         },
                         h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')),
@@ -449,7 +468,7 @@ export function GardenArchivePage(): VNode {
                         h(
                           'span',
                           { className: 'nm-row-meta' },
-                          `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}`,
+                          `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}${selectedWs === ws.slug ? ' · 点击收起' : ''}`,
                         ),
                       ),
                     ),
@@ -463,7 +482,7 @@ export function GardenArchivePage(): VNode {
                     'section',
                     { className: 'nm-frame' },
                     h(FrameCorners, null),
-                    h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, '人写唯一入口 · 建议 ≤250 字')),
+                    h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, `人写唯一入口 · 建议 ≤250 字 · 当前 ${String(visibleCharCount(climateDraft.pitfalls + climateDraft.rhythm + climateDraft.tone))} 字`)),
                     h('div', { className: 'nm-muted' }, '这里的坑'),
                     h('textarea', {
                       className: 'nm-textarea',
@@ -586,7 +605,7 @@ export function GardenArchivePage(): VNode {
                 }),
                 h('span', { className: 'nm-sec-title' }, '全库记忆'),
               ),
-              h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`),
+              h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 每轨开场置顶上限 ${String(pinnedInfo.max)} 条（当前已置顶 ${String(pinnedInfo.active)}）`),
             ),
             h(
               'div',

@@ -77,7 +77,7 @@ window.__ModuleLoader__.load({
         if (kind === 'decision')
             return '决定';
         if (kind === 'verbatim')
-            return '现场';
+            return '原话';
         if (kind === 'habit')
             return '习惯';
         if (kind === 'motif')
@@ -381,7 +381,7 @@ window.__ModuleLoader__.load({
             alt: '',
             loading: 'lazy',
             decoding: 'async',
-        }), h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }), h('div', { className: 'nm-book-overlay' }, h('div', { className: 'nm-book-top' }, h('span', { className: 'nm-book-pill' }, `VOL. ${ed.numeral}`), h('span', { className: 'nm-book-pill' }, trackLabel(s.track))), h('div', { className: 'nm-book-caption' }, h('div', { className: 'nm-book-title' }, s.title), h('div', { className: 'nm-book-foot' }, h('span', null, `${String(s.turnCount)} 轮`), h('span', null, `${dateLabel || s.shortId}`)))));
+        }), h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }), h('div', { className: 'nm-book-overlay' }, h('div', { className: 'nm-book-top' }, h('span', { className: 'nm-book-pill' }, ed.motifName), h('span', { className: 'nm-book-pill' }, trackLabel(s.track))), h('div', { className: 'nm-book-caption' }, h('div', { className: 'nm-book-title' }, s.title), h('div', { className: 'nm-book-foot' }, h('span', null, `${String(s.turnCount)} 轮`), h('span', null, `${dateLabel || s.shortId}`)))));
     }
     /** Opened Hardcover Session Book with table of contents & categorized chapter browsing. */
     function OpenBookFolio(props) {
@@ -2551,6 +2551,11 @@ window.__ModuleLoader__.load({
 
 
 
+    /** Guard against stale `/workspace-sessions` responses after a quick close/switch. */
+    let wsRequestSeq = 0;
+    function visibleCharCount(text) {
+        return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length;
+    }
     function GardenArchivePage() {
         const [pane, setPane] = useState('workspaces');
         const [notice, setNotice] = useState(null);
@@ -2591,10 +2596,23 @@ window.__ModuleLoader__.load({
                 setWorkspaces(res.value.workspaces);
         };
         const openWorkspace = async (ws) => {
+            if (selectedWs === ws.slug) {
+                wsRequestSeq += 1;
+                setSelectedWs('');
+                setClimateDraft({ pitfalls: '', rhythm: '', tone: '' });
+                setWsSessions([]);
+                setPreviewSession(null);
+                if (notice?.area === 'climate')
+                    setNotice(null);
+                return;
+            }
+            const seq = (wsRequestSeq += 1);
             setSelectedWs(ws.slug);
             setClimateDraft({ pitfalls: ws.pitfalls, rhythm: ws.rhythm, tone: ws.tone });
             setPreviewSession(null);
             const res = await apiRequest(`/workspace-sessions?slug=${encodeURIComponent(ws.slug)}`);
+            if (seq !== wsRequestSeq)
+                return;
             if (res.ok && res.value)
                 setWsSessions(res.value.sessions);
         };
@@ -2837,9 +2855,10 @@ window.__ModuleLoader__.load({
                     key: ws.slug,
                     type: 'button',
                     className: `nm-catalog-row ${selectedWs === ws.slug ? 'nm-on' : ''}`,
+                    'aria-expanded': selectedWs === ws.slug,
                     onClick: () => void openWorkspace(ws),
-                }, h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')), h('strong', null, ws.slug), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}`))))), selectedWs
-                ? h('div', null, h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, '人写唯一入口 · 建议 ≤250 字')), h('div', { className: 'nm-muted' }, '这里的坑'), h('textarea', {
+                }, h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')), h('strong', null, ws.slug), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${String(ws.sessionCount)} 场会话 · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}${selectedWs === ws.slug ? ' · 点击收起' : ''}`))))), selectedWs
+                ? h('div', null, h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, `人写唯一入口 · 建议 ≤250 字 · 当前 ${String(visibleCharCount(climateDraft.pitfalls + climateDraft.rhythm + climateDraft.tone))} 字`)), h('div', { className: 'nm-muted' }, '这里的坑'), h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
                     value: climateDraft.pitfalls,
@@ -2893,7 +2912,7 @@ window.__ModuleLoader__.load({
                 src: assetUrl(PROP_ASSETS.brassKey),
                 alt: '',
                 'aria-hidden': 'true',
-            }), h('span', { className: 'nm-sec-title' }, '全库记忆')), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
+            }), h('span', { className: 'nm-sec-title' }, '全库记忆')), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 每轨开场置顶上限 ${String(pinnedInfo.max)} 条（当前已置顶 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
                 type: 'search',
                 className: 'nm-input',
                 style: { flex: '1 1 220px' },

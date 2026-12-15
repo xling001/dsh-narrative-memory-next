@@ -404,7 +404,12 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         const body = await readJsonBody(req)
         const id = typeof body['id'] === 'string' ? body['id'].trim() : ''
         const pinned = Boolean(body['pinned'])
-        const updated = await engine.memoryStore.setPinned(id, pinned)
+        let updated: MemoryRecord | null
+        try {
+          updated = await engine.memoryStore.setPinned(id, pinned)
+        } catch (err) {
+          return fail(res, 400, 'pin_failed', err instanceof Error ? err.message : String(err))
+        }
         if (updated === null) return fail(res, 404, 'not_found', `未找到记忆：${id}`)
         const allPinned = await engine.memoryStore.listPinned([updated.track])
         return ok(res, {

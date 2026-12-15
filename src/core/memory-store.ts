@@ -41,6 +41,9 @@ import {
   type MemoryTrack,
 } from './types.js'
 
+/** At most this many active memories per track may be pinned for opening injection. */
+export const MAX_PINNED_PER_TRACK = 3
+
 const KNOWN_FM_KEYS = new Set([
   'id',
   'kind',
@@ -439,6 +442,16 @@ export class MemoryStore {
     if (mem === null) return null
     if (pinned && mem.status !== 'active') {
       throw new Error('只有有效（active）状态的记忆才能置顶')
+    }
+    if (pinned) {
+      const othersPinned = await this.listMemories({
+        tracks: [mem.track],
+        status: 'active',
+        pinnedOnly: true,
+      })
+      if (othersPinned.filter((m) => m.id !== mem.id).length >= MAX_PINNED_PER_TRACK) {
+        throw new Error(`置顶已达上限（每轨最多 ${String(MAX_PINNED_PER_TRACK)} 条），请先取消一条`)
+      }
     }
     const { pinnedAt: _prevPin, ...base } = mem
     const next: MemoryRecord = {

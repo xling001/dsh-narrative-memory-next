@@ -1027,4 +1027,28 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(payload.includedCount).toBe(2)
     expect(payload.omittedCount).toBe(1)
   })
+
+  it('limits active pinned memories to 3 per track and rejects the 4th with a clear error', async () => {
+    const s = await engine.folioStore.createSession({ title: '置顶上限测试', workspace: 'ws', preset: 'engineering' })
+    const make = async (track: 'work' | 'companion', i: number) =>
+      engine.memoryStore.createMemory({
+        kind: 'note',
+        track,
+        title: `${track} 置顶测试手记 ${String(i)}`,
+        body: `这是${track}轨用于置顶上限测试的第 ${String(i)} 条手记正文。`,
+        provenance: 'derived',
+        originSessionId: s.meta.id,
+      })
+    for (let i = 1; i <= 3; i += 1) {
+      const m = await make('work', i)
+      await expect(engine.memoryStore.setPinned(m.id, true)).resolves.not.toBeNull()
+    }
+    const fourthWork = await make('work', 4)
+    await expect(engine.memoryStore.setPinned(fourthWork.id, true)).rejects.toThrow('置顶已达上限')
+    expect((await engine.memoryStore.getMemory(fourthWork.id))?.pinned).toBe(false)
+
+    // The other track keeps its own 3 slots
+    const comp = await make('companion', 1)
+    await expect(engine.memoryStore.setPinned(comp.id, true)).resolves.not.toBeNull()
+  })
 })

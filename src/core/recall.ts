@@ -24,10 +24,11 @@ import {
   stripHiddenComments,
 } from './voice.js'
 import { trackForPreset, visibleTracksForPreset } from './paths.js'
+import { MAX_PINNED_PER_TRACK } from './memory-store.js'
 
 export const DEFAULT_STANDING_BUDGET_TOKENS = 2000
 export const DEFAULT_TOOL_RECALL_BUDGET_TOKENS = 900
-export const MAX_PINNED_ITEMS = 3
+export const MAX_PINNED_ITEMS = MAX_PINNED_PER_TRACK
 export const MAX_PINNED_TOKENS = 300
 
 export const SESSION_PAGE_FRAMING_LINE =

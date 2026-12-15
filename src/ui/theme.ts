@@ -332,7 +332,7 @@ export function SessionBookCard(props: {
       h(
         'div',
         { className: 'nm-book-top' },
-        h('span', { className: 'nm-book-pill' }, `VOL. ${ed.numeral}`),
+        h('span', { className: 'nm-book-pill' }, ed.motifName),
         h('span', { className: 'nm-book-pill' }, trackLabel(s.track)),
       ),
       h(
