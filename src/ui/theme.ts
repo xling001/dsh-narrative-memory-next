@@ -1188,6 +1188,8 @@ export const CLIENT_CSS = `
   font: 400 13px/1.75 var(--nm-body);
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
+/* Grow with typed/wrapped prose instead of clipping lines inside fixed rows (Chromium 123+). */
+.nm-textarea { field-sizing: content; min-height: 2.6em; }
 .nm-textarea:focus, .nm-input:focus { outline: none; border-color: var(--nm-gold); box-shadow: 0 0 0 2px var(--nm-gold-soft); }
 .nm-btn {
   padding: 4px 13px;
@@ -1410,7 +1412,33 @@ export const CLIENT_CSS = `
 .nm-rel-kind { font: 500 10px/1 var(--nm-mono); color: var(--nm-gold); }
 .nm-rel-reason { font-size: 11px; color: var(--nm-ink2); }
 
+/* Quiet editorial motion: panes settle in, covers catch a sliver of light. */
+@keyframes nm-rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.nm-frame { animation: nm-rise-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.nm-btn:focus-visible, .nm-navbtn:focus-visible, .nm-catalog-row:focus-visible, .nm-book-card:focus-visible, .nm-drawer-head:focus-visible, .nm-tocbtn:focus-visible, .nm-title-edit-btn:focus-visible, .nm-atlas-legend-btn:focus-visible {
+  outline: 1.5px solid var(--nm-gold);
+  outline-offset: 2px;
+}
+.nm-book-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(108deg, transparent 40%, rgba(255, 240, 210, 0.15) 50%, transparent 60%);
+  transform: translateX(-130%);
+  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nm-book-card:hover::after { transform: translateX(130%); }
+.nm-brass-key-accent { transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+.nm-sec-head:hover .nm-brass-key-accent { transform: rotate(-3deg) scale(1.06); }
+
 @media (prefers-reduced-motion: reduce) {
-  .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-atlas-edge, .nm-atlas-node { transition: none !important; transform: none !important; }
+  .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-atlas-edge, .nm-atlas-node, .nm-brass-key-accent { transition: none !important; transform: none !important; }
+  .nm-book-card::after { display: none !important; }
+  .nm-frame { animation: none !important; }
 }
 `

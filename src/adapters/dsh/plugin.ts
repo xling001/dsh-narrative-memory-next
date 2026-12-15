@@ -510,7 +510,8 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       if (folio !== null && folio.meta.status !== 'sealed') {
         const linked = await engine.memoryStore.listMemories({ originSessionId: nsId })
         const formed = sessionQualifiesForShelf(folio, linked.length)
-        if (!formed) {
+        const turns = await engine.folioStore.listTurns(nsId)
+        if (!formed && !isIdleDigestEligible(folio, turns)) {
           await engine.deleteEmptySession(nsId)
         } else {
           try {

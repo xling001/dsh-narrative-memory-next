@@ -661,7 +661,9 @@ export function GardenArchivePage(): VNode {
                           chapter: bookChapter,
                           onSelectChapter: setBookChapter,
                           onClose: () => setPreviewSession(null),
-                          ...(previewSession.status !== 'archived' && previewSession.status !== 'sealed'
+                          ...(previewSession.status !== 'archived' &&
+                          previewSession.status !== 'sealed' &&
+                          wsSessions.some((s) => s.id === previewSession.id && s.formed)
                             ? { onArchive: () => void setSessionArchived(previewSession.id, true) }
                             : {}),
                           ...(previewSession.status === 'archived'
@@ -1176,7 +1178,7 @@ export function GardenArchivePage(): VNode {
                   h('div', { className: 'nm-muted', style: { fontSize: '11px' } }, '好写法（可选，与“避开”至少填一项）'),
                   h('textarea', {
                     className: 'nm-textarea',
-                    rows: 2,
+                    rows: 3,
                     placeholder: '写一句你喜欢的记事样子…',
                     value: ex.prefer,
                     onInput: (e: Event) => {
@@ -1189,7 +1191,7 @@ export function GardenArchivePage(): VNode {
                   h('div', { className: 'nm-muted', style: { fontSize: '11px', marginTop: '6px' } }, '避开（可选，可留空）'),
                   h('textarea', {
                     className: 'nm-textarea',
-                    rows: 2,
+                    rows: 3,
                     placeholder: '不想写可以直接留空…',
                     value: ex.avoid,
                     onInput: (e: Event) => {

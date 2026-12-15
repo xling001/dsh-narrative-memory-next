@@ -732,6 +732,21 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(await rt.engine.folioStore.listTurns(draftNs)).toEqual([])
     expect((await readMap())['session-draft-1']).toBeUndefined()
 
+    // Two real turns without any page/notes: eligible for a last digest, never wiped as an empty draft
+    const hChatty = { id: 'session-chatty-1', title: '安静聊了两轮' }
+    emitEvent(hChatty, { type: 'user/message', data: { text: '今天有点累。' } })
+    emitEvent(hChatty, { type: 'assistant/message', data: { text: '我在。' } })
+    emitEvent(hChatty, { type: 'turn/end', data: { turn: 1 } })
+    emitEvent(hChatty, { type: 'user/message', data: { text: '陪我一小会儿就好。' } })
+    emitEvent(hChatty, { type: 'assistant/message', data: { text: '好。' } })
+    emitEvent(hChatty, { type: 'turn/end', data: { turn: 2 } })
+    await new Promise((r) => setTimeout(r, 80))
+    const chattyNs = (await readMap())['session-chatty-1']!
+    expect(chattyNs).toBeTruthy()
+    await dispose(hChatty)
+    expect(await rt.engine.folioStore.hasSession(chattyNs)).toBe(true)
+    expect((await rt.engine.folioStore.readFolio(chattyNs))?.meta.status).toBe('archived')
+
     // Formed: has a live page + a memory -> archived but memory kept intact
     const hFormed = { id: 'session-formed-1', title: '有痕会话' }
     emitEvent(hFormed, { type: 'user/message', data: { text: '我们把这件事定下来。' } })
