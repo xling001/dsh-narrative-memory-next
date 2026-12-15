@@ -4,8 +4,10 @@
  * All business logic lives in `NarrativeEngine` (`src/core/`).
  */
 
+import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { relative } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   CorruptedStyleFileError,
   DEFAULT_NARRATIVE_STYLE,
@@ -18,6 +20,14 @@ import {
 } from '../../core/index.js'
 
 export const NARRATIVE_API_PREFIX = '/dsh-narrative-memory/api'
+
+const PLUGIN_ASSETS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'assets')
+const ASSET_MIME_BY_EXT: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+}
 
 export interface HttpAdapterDeps {
   readonly engine: NarrativeEngine
@@ -104,6 +114,42 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       : url.pathname
 
     try {
+      // ── 0. Offline Bundled Visual Assets ───────────────────────────────────
+      if (route.startsWith('/assets/') && method === 'GET') {
+        let name = ''
+        try {
+          name = decodeURIComponent(route.slice('/assets/'.length))
+        } catch {
+          return fail(res, 400, 'invalid_asset', '无效的素材文件名')
+        }
+        const mime = ASSET_MIME_BY_EXT[extname(name).toLowerCase()]
+        if (
+          name.length === 0 ||
+          basename(name) !== name ||
+          name.includes('..') ||
+          name.includes('/') ||
+          name.includes('\\') ||
+          mime === undefined
+        ) {
+          return fail(res, 400, 'invalid_asset', `不允许访问的素材路径：${name}`)
+        }
+        try {
+          const data = await readFile(join(PLUGIN_ASSETS_DIR, name))
+          res.writeHead(200, {
+            'content-type': mime,
+            'cache-control': 'public, max-age=86400',
+            'x-content-type-options': 'nosniff',
+          })
+          res.end(data)
+          return
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+            return fail(res, 404, 'asset_not_found', `未找到素材：${name}`)
+          }
+          throw err
+        }
+      }
+
       // ── 1. Session Folio & Interweaving Routes ─────────────────────────────
       if (route === '/session-page' && method === 'GET') {
         const hostId = url.searchParams.get('hostId')

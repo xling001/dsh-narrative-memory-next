@@ -14,6 +14,10 @@ window.__ModuleLoader__.load({
      * and strict envelope handling (`src/ui/api.ts`).
      */
     const API_PREFIX = '/dsh-narrative-memory/api';
+    /** Builds an offline local URL for bundled plugin visual assets served by http.ts. */
+    function assetUrl(file) {
+        return `${API_PREFIX}/assets/${file}`;
+    }
     async function apiRequest(path, options) {
         const method = options?.method ?? 'GET';
         try {
@@ -135,31 +139,53 @@ window.__ModuleLoader__.load({
     }
     // ── artwork.js ───────────────────────────────────────────
     /**
-     * Restrained Classical Ornaments & «One Session, One Book» Hardcover
-     * Medallion Engravings (`src/ui/artwork.ts`).
+     * Classical Library Assets & Restrained Ornaments (`src/ui/artwork.ts`).
      *
-     * Pure inline SVG vector art (zero external URLs, zero page-bleeding overlays):
-     *  - Subtle Baroque corner filigree for framed panels
-     *  - 6 deterministic gilded/cyanotype book-cover medallion plates
+     * Plan C hybrid offline asset registry (zero external network URLs):
+     *  - 6 bespoke 19th-century gilded hardcover book covers (`assets/cover-*.jpg`)
+     *  - 5 Public Domain Pierre-Joseph Redouté pressed-flower specimens (`assets/flora-*.png`)
+     *  - 2 studio stationery props (`assets/prop-wax-seal.png`, `assets/prop-brass-key.png`)
+     *  - Subtle Baroque corner filigree SVG for framed editorial panels
      */
 
     const BOOK_EDITIONS = [
-        { key: 'celestial', numeral: 'I', motifName: '星轨仪' },
-        { key: 'iris', numeral: 'II', motifName: '鸢尾夜曲' },
-        { key: 'fern', numeral: 'III', motifName: '山蕨蓝晒' },
-        { key: 'rose', numeral: 'IV', motifName: '玫瑰花窗' },
-        { key: 'lyre', numeral: 'V', motifName: '月桂竖琴' },
-        { key: 'fan', numeral: 'VI', motifName: '午夜金扇' },
+        { key: 'celestial', numeral: 'I', motifName: '星轨仪', coverFile: 'cover-celestial.jpg' },
+        { key: 'iris', numeral: 'II', motifName: '鸢尾夜曲', coverFile: 'cover-iris.jpg' },
+        { key: 'fern', numeral: 'III', motifName: '山蕨蓝晒', coverFile: 'cover-fern.jpg' },
+        { key: 'rose', numeral: 'IV', motifName: '玫瑰花窗', coverFile: 'cover-rose.jpg' },
+        { key: 'lyre', numeral: 'V', motifName: '月桂竖琴', coverFile: 'cover-lyre.jpg' },
+        { key: 'nocturne', numeral: 'VI', motifName: '夜车窗灯', coverFile: 'cover-nocturne.jpg' },
     ];
-    /** Deterministically maps a session ID to one of the 6 collector's book cover editions. */
+    /** 19th-century Public Domain Redouté watercolor pressed-flower specimen per memory kind. */
+    const FLORA_BY_KIND = {
+        decision: { file: 'flora-decision.png', label: '银莲花' },
+        verbatim: { file: 'flora-verbatim.png', label: '古典玫瑰' },
+        note: { file: 'flora-note.png', label: '白鸢尾' },
+        habit: { file: 'flora-habit.png', label: '紫苑' },
+        motif: { file: 'flora-motif.png', label: '垂瓣百合' },
+    };
+    const PROP_ASSETS = {
+        waxSeal: 'prop-wax-seal.png',
+        brassKey: 'prop-brass-key.png',
+    };
+    /** Deterministically maps a session ID to one of the 6 collector's hardcover editions with full bit avalanche. */
     function pickBookEdition(seed) {
-        let hash = 2166136261;
+        let h = 2166136261 >>> 0;
         for (let i = 0; i < seed.length; i += 1) {
-            hash ^= seed.charCodeAt(i);
-            hash = Math.imul(hash, 16777619);
+            h ^= seed.charCodeAt(i);
+            h = Math.imul(h, 16777619) >>> 0;
         }
-        const idx = Math.abs(hash) % BOOK_EDITIONS.length;
-        return BOOK_EDITIONS[idx];
+        // Murmur3 32-bit finalizer so similar sequential IDs distribute evenly across all 6 editions
+        h ^= h >>> 16;
+        h = Math.imul(h, 0x85ebca6b) >>> 0;
+        h ^= h >>> 13;
+        h = Math.imul(h, 0xc2b2ae35) >>> 0;
+        h ^= h >>> 16;
+        return BOOK_EDITIONS[(h >>> 0) % BOOK_EDITIONS.length];
+    }
+    /** Picks the matching Redouté pressed-flower specimen for a memory kind. */
+    function pickFloraSpecimen(kind) {
+        return FLORA_BY_KIND[kind] ?? FLORA_BY_KIND['note'];
     }
     /** Delicate Baroque corner filigree accent for classical editorial frames. */
     function FrameCorners() {
@@ -176,103 +202,6 @@ window.__ModuleLoader__.load({
             'aria-hidden': 'true',
         }, h('path', { d: 'M2 18 L2 2 L18 2' }), h('path', { d: 'M5.5 13 C5.5 7.5, 7.5 5.5, 13 5.5', opacity: 0.7 }), h('path', { d: 'M2 9 C4.5 9, 6.2 7.2, 6.5 5', opacity: 0.55 }), h('path', { d: 'M9 2 C9 4.5, 7.2 6.2, 5 6.5', opacity: 0.55 }), h('circle', { cx: 4.6, cy: 4.6, r: 1.15, fill: 'currentColor', stroke: 'none' }));
         return h('div', { className: 'nm-corners', 'aria-hidden': 'true' }, corner('nm-c-tl'), corner('nm-c-tr'), corner('nm-c-bl'), corner('nm-c-br'));
-    }
-    /** Central fine-line engraving plate rendered inside a Session Book Cover medallion. */
-    function BookCoverEngraving(props) {
-        const e = props.edition;
-        let art;
-        if (e === 'celestial') {
-            art = [
-                h('circle', { cx: 50, cy: 48, r: 30, strokeWidth: 0.9 }),
-                h('circle', { cx: 50, cy: 48, r: 22, strokeDasharray: '2 3', strokeWidth: 0.75, opacity: 0.75 }),
-                h('ellipse', { cx: 50, cy: 48, rx: 32, ry: 11, transform: 'rotate(-22 50 48)', strokeWidth: 0.85 }),
-                h('ellipse', { cx: 50, cy: 48, rx: 32, ry: 11, transform: 'rotate(26 50 48)', strokeWidth: 0.7, opacity: 0.65 }),
-                h('path', { d: 'M53 38 A10 10 0 1 0 53 58 A7.5 7.5 0 1 1 53 38 Z', strokeWidth: 1.05 }),
-                h('path', { d: 'M50 11 L50 18 M50 78 L50 85 M13 48 L20 48 M80 48 L87 48', strokeWidth: 0.8 }),
-                h('circle', { cx: 74, cy: 26, r: 1.6, fill: 'currentColor', stroke: 'none' }),
-                h('circle', { cx: 26, cy: 68, r: 1.2, fill: 'currentColor', stroke: 'none', opacity: 0.75 }),
-            ];
-        }
-        else if (e === 'iris') {
-            art = [
-                h('path', { d: 'M50 84 C50 66, 50 54, 50 38', strokeWidth: 1.15 }),
-                h('path', { d: 'M50 82 C36 68, 28 54, 24 34', strokeWidth: 0.9, opacity: 0.75 }),
-                h('path', { d: 'M50 82 C64 68, 72 54, 76 34', strokeWidth: 0.9, opacity: 0.75 }),
-                h('path', { d: 'M50 38 C38 26, 40 12, 50 10 C60 12, 62 26, 50 38', strokeWidth: 1.1 }),
-                h('path', { d: 'M48 40 C30 30, 18 38, 22 52 C32 58, 42 50, 48 42', strokeWidth: 1.05 }),
-                h('path', { d: 'M52 40 C70 30, 82 38, 78 52 C68 58, 58 50, 52 42', strokeWidth: 1.05 }),
-                h('path', { d: 'M50 44 C40 56, 42 68, 50 72 C58 68, 60 56, 50 44', strokeWidth: 1.0 }),
-                h('circle', { cx: 50, cy: 40, r: 2.2, fill: 'currentColor', stroke: 'none' }),
-            ];
-        }
-        else if (e === 'fern') {
-            art = [
-                h('circle', { cx: 64, cy: 30, r: 13, strokeWidth: 0.75, opacity: 0.5 }),
-                h('path', { d: 'M32 86 C36 60, 48 36, 66 14', strokeWidth: 1.15 }),
-                h('path', { d: 'M24 86 C26 66, 32 48, 42 28', strokeWidth: 0.95, opacity: 0.75 }),
-                h('path', { d: 'M40 86 C52 70, 66 56, 80 44', strokeWidth: 0.95, opacity: 0.75 }),
-                ...[
-                    [39, 68, 26, 62, 52, 70],
-                    [44, 56, 30, 48, 58, 58],
-                    [50, 44, 37, 36, 64, 46],
-                    [56, 32, 46, 25, 68, 34],
-                    [61, 22, 54, 17, 70, 24],
-                ].flatMap(([x, y, x1, y1, x2, y2], i) => [
-                    h('path', { key: `fl-${String(i)}`, d: `M${String(x)} ${String(y)} L${String(x1)} ${String(y1)}`, strokeWidth: 0.9 }),
-                    h('path', { key: `fr-${String(i)}`, d: `M${String(x)} ${String(y)} L${String(x2)} ${String(y2)}`, strokeWidth: 0.9 }),
-                ]),
-            ];
-        }
-        else if (e === 'rose') {
-            art = [
-                h('circle', { cx: 50, cy: 48, r: 30, strokeWidth: 1.0 }),
-                h('circle', { cx: 50, cy: 48, r: 24, strokeWidth: 0.7, opacity: 0.65 }),
-                h('circle', { cx: 50, cy: 48, r: 7, strokeWidth: 0.9 }),
-                ...[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => h('path', {
-                    key: `rp-${String(deg)}`,
-                    d: 'M50 41 C43 32, 45 21, 50 18 C55 21, 57 32, 50 41',
-                    transform: `rotate(${String(deg)} 50 48)`,
-                    strokeWidth: 0.9,
-                })),
-                h('circle', { cx: 50, cy: 48, r: 2.2, fill: 'currentColor', stroke: 'none' }),
-            ];
-        }
-        else if (e === 'lyre') {
-            art = [
-                h('path', { d: 'M36 80 C16 68, 14 34, 34 18', strokeWidth: 1.0 }),
-                h('path', { d: 'M64 80 C84 68, 86 34, 66 18', strokeWidth: 1.0 }),
-                h('path', { d: 'M36 28 C30 44, 34 62, 50 68 C66 62, 70 44, 64 28', strokeWidth: 1.15 }),
-                h('path', { d: 'M34 30 L66 30', strokeWidth: 1.1 }),
-                h('path', { d: 'M43 30 L43 65 M50 30 L50 67 M57 30 L57 65', strokeWidth: 0.75, opacity: 0.8 }),
-                h('path', { d: 'M42 74 L58 74', strokeWidth: 1.1 }),
-                h('circle', { cx: 50, cy: 18, r: 2.0, fill: 'currentColor', stroke: 'none' }),
-            ];
-        }
-        else {
-            art = [
-                h('path', { d: 'M14 70 A36 36 0 0 1 86 70 Z', strokeWidth: 1.05 }),
-                h('path', { d: 'M24 70 A26 26 0 0 1 76 70', strokeWidth: 0.8, opacity: 0.7 }),
-                h('path', { d: 'M36 70 A14 14 0 0 1 64 70', strokeWidth: 0.8, opacity: 0.8 }),
-                ...[-75, -55, -35, -15, 0, 15, 35, 55, 75].map((deg) => {
-                    const rad = ((deg - 90) * Math.PI) / 180;
-                    const x = 50 + Math.cos(rad) * 35;
-                    const y = 70 + Math.sin(rad) * 35;
-                    return h('line', { key: `fn-${String(deg)}`, x1: 50, y1: 70, x2: x, y2: y, strokeWidth: 0.75, opacity: 0.8 });
-                }),
-                h('circle', { cx: 50, cy: 20, r: 2, fill: 'currentColor', stroke: 'none' }),
-                h('circle', { cx: 26, cy: 28, r: 1.2, fill: 'currentColor', stroke: 'none', opacity: 0.7 }),
-                h('circle', { cx: 74, cy: 28, r: 1.2, fill: 'currentColor', stroke: 'none', opacity: 0.7 }),
-            ];
-        }
-        return h('svg', {
-            className: 'nm-book-plate',
-            viewBox: '0 0 100 96',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-            'aria-hidden': 'true',
-        }, ...art);
     }
     // ── theme.js ───────────────────────────────────────────
     /**
@@ -403,19 +332,26 @@ window.__ModuleLoader__.load({
             onClick: () => props.onJump?.(edge),
         }, h('div', { className: 'nm-forkmeta' }, h('span', { className: 'nm-forkrel' }, relationLabel(edge.relation)), h('span', { className: 'nm-forktitle' }, edge.label)), edge.excerpt ? h('div', { className: 'nm-forkexcerpt' }, edge.excerpt) : null))));
     }
-    /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card. */
+    /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card with 19th-Century Pressed-Flower Specimen. */
     function CollectorTicket(props) {
         const m = props.memory;
+        const flora = pickFloraSpecimen(m.kind);
         const parts = m.body.split(/\n(?=##\s+后来再看)/);
         const mainBody = parts[0] ?? m.body;
         const revisits = parts.slice(1);
         return h('article', {
             className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
-        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), h('p', { className: 'nm-ticket-body' }, mainBody.trim()), m.quote
+        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), h('div', { className: 'nm-ticket-stage' }, h('div', { className: 'nm-ticket-prose' }, h('p', { className: 'nm-ticket-body' }, mainBody.trim()), m.quote
             ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), m.quote)
             : null, m.supersededReason
             ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
-            : null, ...revisits.map((rev, idx) => h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim())), props.neighborhood !== undefined && props.neighborhood !== null
+            : null, ...revisits.map((rev, idx) => h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim()))), h('figure', { className: 'nm-ticket-flora-wrap', 'aria-hidden': 'true' }, h('img', {
+            className: 'nm-ticket-flora',
+            src: assetUrl(flora.file),
+            alt: '',
+            loading: 'lazy',
+            decoding: 'async',
+        }), h('figcaption', { className: 'nm-flora-caption' }, flora.label))), props.neighborhood !== undefined && props.neighborhood !== null
             ? h(ForkingPathGraph, {
                 edges: props.neighborhood,
                 loading: Boolean(props.neighborhoodLoading),
@@ -423,7 +359,7 @@ window.__ModuleLoader__.load({
             })
             : null, h('footer', { className: 'nm-ticket-stub' }, h('span', { className: 'nm-stub-code' }, `NO. ${shortTicketCode(m.id)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${provLabel(m.provenance)} · ${trackLabel(m.track)}`), h('div', { className: 'nm-stub-actions' }, props.actions ?? null))));
     }
-    /** «One Session, One Book» Hardcover Collector's Book Cover Card. */
+    /** «One Session, One Book» Full-Bleed Gilded Hardcover Book Cover Card. */
     function SessionBookCard(props) {
         const s = props.session;
         const ed = pickBookEdition(s.id);
@@ -432,7 +368,13 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: `nm-book-card nm-ed-${ed.key} ${props.active ? 'nm-book-open' : ''} ${s.status === 'sealed' ? 'nm-book-sealed' : ''}`,
             onClick: props.onOpen,
-        }, h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }), h('div', { className: 'nm-book-face' }, h('div', { className: 'nm-book-top' }, h('span', { className: 'nm-book-numeral' }, `VOL. ${ed.numeral}`), h('span', { className: 'nm-book-track' }, trackLabel(s.track))), h('div', { className: 'nm-book-window' }, h(BookCoverEngraving, { edition: ed.key })), h('div', { className: 'nm-book-title' }, s.title), h('div', { className: 'nm-book-foot' }, h('span', null, `${String(s.turnCount)} 轮`), h('span', null, `${dateLabel || s.shortId}`))));
+        }, h('img', {
+            className: 'nm-book-img',
+            src: assetUrl(ed.coverFile),
+            alt: '',
+            loading: 'lazy',
+            decoding: 'async',
+        }), h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }), h('div', { className: 'nm-book-overlay' }, h('div', { className: 'nm-book-top' }, h('span', { className: 'nm-book-pill' }, `VOL. ${ed.numeral}`), h('span', { className: 'nm-book-pill' }, trackLabel(s.track))), h('div', { className: 'nm-book-caption' }, h('div', { className: 'nm-book-title' }, s.title), h('div', { className: 'nm-book-foot' }, h('span', null, `${String(s.turnCount)} 轮`), h('span', null, `${dateLabel || s.shortId}`)))));
     }
     /** Opened Hardcover Session Book with table of contents & categorized chapter browsing. */
     function OpenBookFolio(props) {
@@ -480,7 +422,12 @@ window.__ModuleLoader__.load({
                     ? h('div', { className: 'nm-muted' }, '这场尚无提炼的跨会话手记。')
                     : h('div', null, ...s.memories.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
         }
-        return h('article', { className: `nm-open-book nm-ed-${ed.key}` }, h(FrameCorners, null), h('header', { className: 'nm-open-book-head' }, h('div', { className: 'nm-open-book-emblem' }, h(BookCoverEngraving, { edition: ed.key })), h('div', { style: { flex: '1', minWidth: '0' } }, h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`), h('h3', { className: 'nm-open-book-title' }, s.title)), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书')), h('nav', { className: 'nm-book-toc', 'aria-label': '书内目录' }, ...chapters.map((item) => h('button', {
+        return h('article', { className: `nm-open-book nm-ed-${ed.key}` }, h(FrameCorners, null), h('header', { className: 'nm-open-book-head' }, h('div', { className: 'nm-open-book-cover' }, h('img', {
+            className: 'nm-open-book-thumb',
+            src: assetUrl(ed.coverFile),
+            alt: '',
+            decoding: 'async',
+        })), h('div', { style: { flex: '1', minWidth: '0' } }, h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`), h('h3', { className: 'nm-open-book-title' }, s.title)), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书')), h('nav', { className: 'nm-book-toc', 'aria-label': '书内目录' }, ...chapters.map((item) => h('button', {
             key: item.key,
             type: 'button',
             className: `nm-book-chbtn ${ch === item.key ? 'nm-on' : ''} ${item.empty ? 'nm-ch-empty' : ''}`,
@@ -511,6 +458,7 @@ window.__ModuleLoader__.load({
       --nm-glow: 0 0 0 1px color-mix(in srgb, var(--nm-gold) 34%, transparent), 0 10px 24px rgba(10, 6, 18, 0.38);
       --nm-warn: #DFA46E;
       --nm-danger: #DF8282;
+      --nm-thread: #C86D7A;
       --nm-jewel-decision: #D8BE8B;
       --nm-jewel-verbatim: #8FB4DC;
       --nm-jewel-note: #8EC0A9;
@@ -538,9 +486,9 @@ window.__ModuleLoader__.load({
         --nm-ink: #241F29;
         --nm-ink2: #574F63;
         --nm-accent: #6A5594;
-        --nm-gold: #9A7437;
-        --nm-gold-soft: rgba(154, 116, 55, 0.11);
-        --nm-gold-rule: rgba(154, 116, 55, 0.34);
+        --nm-gold: #8A6429;
+        --nm-gold-soft: rgba(138, 100, 41, 0.11);
+        --nm-gold-rule: rgba(138, 100, 41, 0.36);
         --nm-rule: rgba(58, 46, 74, 0.16);
         --nm-rule-strong: rgba(138, 104, 58, 0.36);
         --nm-flora: rgba(124, 92, 54, 0.44);
@@ -548,6 +496,7 @@ window.__ModuleLoader__.load({
         --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
         --nm-warn: #9E622B;
         --nm-danger: #A63A3A;
+        --nm-thread: #A44454;
         --nm-jewel-decision: #9A7437;
         --nm-jewel-verbatim: #3A648F;
         --nm-jewel-note: #3A765F;
@@ -565,9 +514,9 @@ window.__ModuleLoader__.load({
       --nm-ink: #241F29;
       --nm-ink2: #574F63;
       --nm-accent: #6A5594;
-      --nm-gold: #9A7437;
-      --nm-gold-soft: rgba(154, 116, 55, 0.11);
-      --nm-gold-rule: rgba(154, 116, 55, 0.34);
+      --nm-gold: #8A6429;
+      --nm-gold-soft: rgba(138, 100, 41, 0.11);
+      --nm-gold-rule: rgba(138, 100, 41, 0.36);
       --nm-rule: rgba(58, 46, 74, 0.16);
       --nm-rule-strong: rgba(138, 104, 58, 0.36);
       --nm-flora: rgba(124, 92, 54, 0.44);
@@ -575,6 +524,7 @@ window.__ModuleLoader__.load({
       --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
       --nm-warn: #9E622B;
       --nm-danger: #A63A3A;
+      --nm-thread: #A44454;
       --nm-jewel-decision: #9A7437;
       --nm-jewel-verbatim: #3A648F;
       --nm-jewel-note: #3A765F;
@@ -712,116 +662,141 @@ window.__ModuleLoader__.load({
     .nm-row-num { font: 400 10.5px/1 var(--nm-mono); color: var(--nm-gold); }
     .nm-row-meta { font: 400 11.5px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
 
-    /* «One Session, One Book» Hardcover Bookshelf & Opened Reading Book */
+    /* «One Session, One Book» Full-Bleed Gilded Hardcover Bookshelf & Opened Reading Book */
     .nm-book-shelf {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-      gap: 14px;
-      margin-top: 6px;
+      grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+      gap: 16px;
+      margin-top: 8px;
     }
     .nm-book-card {
       --ed-tone: var(--nm-gold);
-      --ed-bg: color-mix(in srgb, var(--nm-ticket) 92%, #2B2440);
+      --ed-bg: #1D1827;
       position: relative;
-      display: flex;
+      display: block;
+      width: 100%;
+      aspect-ratio: 3 / 4;
       padding: 0;
-      border: 1px solid color-mix(in srgb, var(--ed-tone) 44%, var(--nm-rule));
-      border-radius: 4px 8px 8px 4px;
+      border: 1px solid color-mix(in srgb, var(--ed-tone) 54%, var(--nm-rule));
+      border-radius: 3px 9px 9px 3px;
       background: var(--ed-bg);
-      color: var(--nm-ink);
+      color: #F6EFE2;
       cursor: pointer;
       text-align: left;
       overflow: hidden;
-      box-shadow: 2px 5px 14px rgba(8, 5, 14, 0.28), inset 0 0 0 1px color-mix(in srgb, var(--ed-tone) 18%, transparent);
+      box-shadow:
+        3px 8px 20px rgba(8, 5, 14, 0.42),
+        inset 0 0 0 1px rgba(216, 190, 139, 0.24);
       transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
     }
     .nm-book-card:hover {
-      transform: translateY(-4px);
-      border-color: var(--ed-tone);
-      box-shadow: 0 10px 22px rgba(8, 5, 14, 0.38), 0 0 0 1px color-mix(in srgb, var(--ed-tone) 46%, transparent);
+      transform: translateY(-5px);
+      border-color: var(--nm-gold);
+      box-shadow:
+        4px 14px 28px rgba(8, 5, 14, 0.52),
+        0 0 0 1px color-mix(in srgb, var(--nm-gold) 64%, transparent);
     }
     .nm-book-card.nm-book-open {
       border-color: var(--nm-gold);
       box-shadow: var(--nm-glow);
-      transform: translateY(-2px);
+      transform: translateY(-3px);
     }
-    .nm-book-sealed { opacity: .62; }
-    .nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1A2840); }
-    .nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #2B2040); }
-    .nm-ed-fern { --ed-tone: #8EC0A9; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #193029); }
-    .nm-ed-rose { --ed-tone: #D894A7; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #3B1D27); }
-    .nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1E2E22); }
-    .nm-ed-fan { --ed-tone: #D8BE8B; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #332717); }
+    .nm-book-sealed { opacity: .64; filter: saturate(0.55); }
+    .nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: #152236; }
+    .nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: #261B36; }
+    .nm-ed-fern { --ed-tone: #8EC0A9; --ed-bg: #162B26; }
+    .nm-ed-rose { --ed-tone: #D894A7; --ed-bg: #311924; }
+    .nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: #162B20; }
+    .nm-ed-nocturne { --ed-tone: #D8BE8B; --ed-bg: #271E17; }
 
     @media (prefers-color-scheme: light) {
-      .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
-      .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
-      .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
-      .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
-      .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
-      .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+      .nm-book-card { box-shadow: 3px 8px 20px rgba(48, 34, 18, 0.22), inset 0 0 0 1px rgba(216, 190, 139, 0.32); }
+      .nm-book-card:hover { box-shadow: 4px 14px 28px rgba(48, 34, 18, 0.32), 0 0 0 1.5px var(--nm-gold); }
     }
-    :root[data-theme="light"] .nm-ed-celestial, .light .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
-    :root[data-theme="light"] .nm-ed-iris, .light .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
-    :root[data-theme="light"] .nm-ed-fern, .light .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
-    :root[data-theme="light"] .nm-ed-rose, .light .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
-    :root[data-theme="light"] .nm-ed-lyre, .light .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
-    :root[data-theme="light"] .nm-ed-fan, .light .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+    :root[data-theme="light"] .nm-book-card, .light .nm-book-card {
+      box-shadow: 3px 8px 20px rgba(48, 34, 18, 0.22), inset 0 0 0 1px rgba(216, 190, 139, 0.32);
+    }
 
-    .nm-book-spine {
-      flex: 0 0 11px;
-      background: linear-gradient(90deg, color-mix(in srgb, var(--ed-tone) 34%, transparent), color-mix(in srgb, var(--ed-tone) 8%, transparent) 60%, color-mix(in srgb, var(--ed-tone) 26%, transparent));
-      border-right: 1px solid color-mix(in srgb, var(--ed-tone) 38%, transparent);
+    .nm-book-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .nm-book-face {
-      flex: 1;
-      min-width: 0;
+    .nm-book-card:hover .nm-book-img { transform: scale(1.035); }
+    .nm-book-spine {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 14px;
+      z-index: 2;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        rgba(6, 4, 10, 0.56) 0%,
+        rgba(255, 236, 200, 0.16) 45%,
+        rgba(6, 4, 10, 0.42) 78%,
+        rgba(255, 236, 200, 0.12) 92%,
+        transparent 100%
+      );
+    }
+    .nm-book-overlay {
+      position: relative;
+      z-index: 3;
+      height: 100%;
       display: flex;
       flex-direction: column;
-      padding: 9px 10px 8px;
-      margin: 4px 4px 4px 0;
-      border: 1px solid color-mix(in srgb, var(--ed-tone) 26%, transparent);
-      border-left: none;
-      border-radius: 0 5px 5px 0;
+      justify-content: space-between;
+      box-sizing: border-box;
     }
     .nm-book-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font: 400 9px/1.3 var(--nm-mono);
-      letter-spacing: .1em;
-      color: var(--ed-tone);
+      padding: 9px 9px 0 17px;
     }
-    .nm-book-window {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      height: 76px;
-      margin: 7px 4px 6px;
-      border: 1px solid color-mix(in srgb, var(--ed-tone) 30%, transparent);
-      border-radius: 38px 38px 6px 6px;
-      background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--ed-tone) 14%, transparent), transparent 72%);
-      color: var(--ed-tone);
+    .nm-book-pill {
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      border: 1px solid rgba(216, 190, 139, 0.45);
+      background: rgba(14, 10, 20, 0.74);
+      backdrop-filter: blur(4px);
+      font: 400 8.5px/1.35 var(--nm-mono);
+      letter-spacing: .09em;
+      color: #EAD6AC;
     }
-    .nm-book-plate { width: 64px; height: 62px; }
+    .nm-book-caption {
+      padding: 26px 11px 9px 18px;
+      background: linear-gradient(
+        to top,
+        rgba(13, 9, 19, 0.94) 0%,
+        rgba(13, 9, 19, 0.80) 58%,
+        rgba(13, 9, 19, 0.24) 84%,
+        transparent 100%
+      );
+    }
     .nm-book-title {
-      font: 600 12.5px/1.4 var(--nm-serif);
-      color: var(--nm-ink);
-      text-align: center;
+      font: 600 13px/1.4 var(--nm-serif);
+      color: #F7F1E4;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
-      min-height: 35px;
+      min-height: 18px;
     }
     .nm-book-foot {
       display: flex;
       justify-content: space-between;
-      margin-top: 6px;
-      padding-top: 5px;
-      border-top: 1px dashed color-mix(in srgb, var(--ed-tone) 32%, transparent);
+      margin-top: 5px;
+      padding-top: 4px;
+      border-top: 1px dashed rgba(216, 190, 139, 0.42);
       font: 400 9.5px/1.3 var(--nm-mono);
-      color: var(--nm-ink2);
+      color: #DCC394;
       font-variant-numeric: tabular-nums;
     }
 
@@ -831,23 +806,31 @@ window.__ModuleLoader__.load({
       padding: 18px 20px;
       border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 48%, var(--nm-rule));
       border-radius: 10px;
-      background: var(--ed-bg, var(--nm-ticket));
+      background: var(--nm-ticket);
       box-shadow: inset 0 0 0 3px var(--nm-surface), var(--nm-shadow);
     }
-    .nm-open-book-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-    .nm-open-book-emblem {
+    .nm-open-book-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+    .nm-open-book-cover {
       flex: 0 0 auto;
-      width: 48px;
-      height: 48px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 42%, transparent);
-      border-radius: 24px 24px 6px 6px;
-      color: var(--ed-tone, var(--nm-gold));
-      background: color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 10%, transparent);
+      width: 56px;
+      height: 74px;
+      border-radius: 2px 6px 6px 2px;
+      overflow: hidden;
+      border: 1px solid var(--nm-gold-rule);
+      box-shadow: 2px 5px 12px rgba(8, 5, 14, 0.36);
+      position: relative;
     }
-    .nm-open-book-emblem .nm-book-plate { width: 38px; height: 36px; }
+    .nm-open-book-cover::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 7px;
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.44), rgba(255, 236, 200, 0.16) 55%, transparent);
+      pointer-events: none;
+    }
+    .nm-open-book-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
     .nm-open-book-title { margin: 2px 0 0; font: 600 16px/1.35 var(--nm-serif); letter-spacing: .08em; color: var(--nm-ink); }
     .nm-book-toc {
       display: flex;
@@ -878,7 +861,7 @@ window.__ModuleLoader__.load({
     .nm-open-book-body { min-height: 60px; }
 
     /* Babel Collector's Ornate Scalloped Ticket Card */
-    .nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+    .nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; align-items: start; }
     .nm-collector-ticket {
       --tk-jewel: var(--nm-accent);
       position: relative;
@@ -943,6 +926,36 @@ window.__ModuleLoader__.load({
     .nm-crest { flex: 0 0 auto; color: var(--tk-jewel, var(--nm-accent)); }
     .nm-ticket-title { flex: 1; min-width: 0; font: 600 14px/1.45 var(--nm-serif); color: var(--nm-ink); letter-spacing: .03em; }
     .nm-ticket-void .nm-ticket-title { text-decoration: line-through; color: var(--nm-ink2); }
+    .nm-ticket-stage { display: flex; align-items: flex-start; gap: 12px; }
+    .nm-ticket-prose { flex: 1; min-width: 0; }
+    .nm-ticket-flora-wrap {
+      flex: 0 0 68px;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      user-select: none;
+      pointer-events: none;
+    }
+    .nm-ticket-flora {
+      width: 66px;
+      max-height: 98px;
+      object-fit: contain;
+      display: block;
+      transform: rotate(-2deg);
+      filter: drop-shadow(0 4px 9px rgba(8, 5, 14, 0.28));
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-collector-ticket:hover .nm-ticket-flora { transform: rotate(1deg) scale(1.04); }
+    .nm-flora-caption {
+      font: 400 9.5px/1.25 var(--nm-serif);
+      letter-spacing: .12em;
+      color: var(--nm-ink2);
+      opacity: .88;
+    }
+    .nm-tab .nm-ticket-flora-wrap { flex: 0 0 54px; }
+    .nm-tab .nm-ticket-flora { width: 52px; max-height: 78px; }
     .nm-ticket-body { margin: 0 0 8px; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
     .nm-ticket-stub {
       display: flex;
@@ -999,11 +1012,11 @@ window.__ModuleLoader__.load({
     .nm-voidnote { font: 400 11.5px/1.6 var(--nm-body); color: var(--nm-warn); margin-bottom: 6px; }
     .nm-revisit-box { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--nm-gold-rule); font: 400 12.5px/1.8 var(--nm-body); color: var(--nm-ink2); white-space: pre-wrap; }
 
-    /* Forking Path 1-Hop Vine */
-    .nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted var(--nm-gold-rule); }
-    .nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-gold); margin-bottom: 6px; }
+    /* Forking Path 1-Hop Crimson-Gold Thread */
+    .nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted color-mix(in srgb, var(--nm-thread) 50%, var(--nm-gold-rule)); }
+    .nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-thread); margin-bottom: 6px; }
     .nm-forkrow { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 5px; }
-    .nm-forkvine { flex: 0 0 auto; color: var(--nm-flora); margin-top: -2px; }
+    .nm-forkvine { flex: 0 0 auto; color: var(--nm-thread); margin-top: -2px; }
     .nm-forkcard {
       flex: 1;
       text-align: left;
@@ -1019,7 +1032,7 @@ window.__ModuleLoader__.load({
     .nm-forkcard:hover { border-color: var(--nm-gold); background: var(--nm-gold-soft); }
     .nm-forkwarn { border-color: var(--nm-warn); }
     .nm-forkmeta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; }
-    .nm-forkrel { font-size: 10px; color: var(--nm-gold); font-family: var(--nm-mono); }
+    .nm-forkrel { font-size: 10.5px; color: var(--nm-thread); font-family: var(--nm-mono); font-weight: 500; }
     .nm-forktitle { font-weight: 500; }
     .nm-forkexcerpt { font-size: 11px; color: var(--nm-ink2); margin-top: 2px; }
 
@@ -1103,8 +1116,36 @@ window.__ModuleLoader__.load({
     .nm-diff-add { color: var(--nm-gold); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-gold); margin: 3px 0; }
     .nm-footer-mark { text-align: center; margin-top: 24px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .2em; color: var(--nm-gold); opacity: .75; }
 
+    /* Antique Stationery Props (Crimson Wax Seal & Brass Ribbon Key) */
+    .nm-seal-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .nm-wax-seal-img {
+      width: 60px;
+      height: 60px;
+      object-fit: contain;
+      flex: 0 0 auto;
+      filter: drop-shadow(0 6px 14px rgba(10, 4, 14, 0.42));
+    }
+    .nm-wax-seal-mini {
+      width: 30px;
+      height: 30px;
+      object-fit: contain;
+      vertical-align: middle;
+      margin-right: 6px;
+      filter: drop-shadow(0 3px 8px rgba(10, 4, 14, 0.34));
+    }
+    .nm-brass-key-accent {
+      height: 40px;
+      width: auto;
+      object-fit: contain;
+      flex: 0 0 auto;
+      transform: rotate(-10deg);
+      filter: drop-shadow(0 4px 10px rgba(10, 5, 14, 0.32));
+      pointer-events: none;
+      user-select: none;
+    }
+
     @media (prefers-reduced-motion: reduce) {
-      .nm-book-card, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
+      .nm-book-card, .nm-book-img, .nm-ticket-flora, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
     }
     `;
     // ── session-folio.js ───────────────────────────────────────────
@@ -1433,10 +1474,20 @@ window.__ModuleLoader__.load({
             : h('div', null, ...d.memories.map(renderMemoryTicket))), 
         // 6. Irreversible Seal Safety Drawer
         h('section', { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } }, notice?.area === 'seal' ? h('div', { className: 'nm-notice', style: { textAlign: 'left' } }, notice.text) : null, d.status === 'sealed'
-            ? h('div', { className: 'nm-muted' }, '本场已处于物理封存状态。')
+            ? h('div', { className: 'nm-muted' }, h('img', {
+                className: 'nm-wax-seal-mini',
+                src: assetUrl(PROP_ASSETS.waxSeal),
+                alt: '',
+                'aria-hidden': 'true',
+            }), '本场已处于物理封存状态。')
             : !sealOpen
                 ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setSealOpen(true) }, '封存本场敏感对话…')
-                : h('div', { className: 'nm-alert-warn', style: { textAlign: 'left' } }, h('strong', null, '不可逆操作 · 物理封存'), h('p', { style: { margin: '4px 0 8px' } }, `确认后将把本场原始轮次与前台文字擦洗为 0 字节并移入物理封存区（已提炼进全局的手记需单独标作废）。请输入本场 6 位短 ID「${d.shortId}」以点亮确认键：`), h('input', {
+                : h('div', { className: 'nm-alert-warn', style: { textAlign: 'left' } }, h('div', { className: 'nm-seal-head' }, h('img', {
+                    className: 'nm-wax-seal-img',
+                    src: assetUrl(PROP_ASSETS.waxSeal),
+                    alt: '',
+                    'aria-hidden': 'true',
+                }), h('div', null, h('strong', null, '不可逆操作 · 物理火漆封存'), h('p', { style: { margin: '4px 0 0' } }, `确认后将把本场原始轮次与前台文字擦洗为 0 字节并移入物理封存区（已提炼进全局的手记需单独标作废）。请输入本场 6 位短 ID「${d.shortId}」以点亮确认键：`))), h('input', {
                     className: 'nm-input',
                     placeholder: `输入 ${d.shortId}`,
                     value: sealInput,
@@ -1778,7 +1829,12 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 02 Babel Collector's Vault ─────────────────────────────────────────
         pane === 'vault'
-            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '全库记忆'), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
+                className: 'nm-brass-key-accent',
+                src: assetUrl(PROP_ASSETS.brassKey),
+                alt: '',
+                'aria-hidden': 'true',
+            }), h('span', { className: 'nm-sec-title' }, '全库记忆')), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
                 type: 'search',
                 className: 'nm-input',
                 style: { flex: '1 1 220px' },
@@ -1875,7 +1931,12 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 04 Us ──────────────────────────────────────────────────────────────
         pane === 'us'
-            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '我们 · Us.md'), h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况')), h('div', { className: 'nm-muted' }, '关系底盘（只有你能写，模型没有通向这里的写路径）'), h('textarea', {
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
+                className: 'nm-brass-key-accent',
+                src: assetUrl(PROP_ASSETS.brassKey),
+                alt: '',
+                'aria-hidden': 'true',
+            }), h('span', { className: 'nm-sec-title' }, '我们 · Us.md')), h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况')), h('div', { className: 'nm-muted' }, '关系底盘（只有你能写，模型没有通向这里的写路径）'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 4,
                 value: usDraft,

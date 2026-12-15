@@ -32,6 +32,17 @@ function textOf(value: unknown, depth = 0): string {
   return value.children.map((c) => textOf(c, depth + 1)).join(' ')
 }
 
+function imgSrcsOf(value: unknown, depth = 0): string[] {
+  if (depth > 30) return []
+  if (Array.isArray(value)) return value.flatMap((c) => imgSrcsOf(c, depth + 1))
+  if (!isNode(value)) return []
+  if (typeof value.type === 'function') {
+    return imgSrcsOf((value.type as (p: Record<string, unknown>) => unknown)(value.props), depth + 1)
+  }
+  const own = value.type === 'img' && typeof value.props['src'] === 'string' ? [value.props['src']] : []
+  return [...own, ...value.children.flatMap((c) => imgSrcsOf(c, depth + 1))]
+}
+
 function hexLuminance(hex: string): number {
   const clean = hex.replace('#', '')
   const rgb = [0, 2, 4].map((i) => {
@@ -432,9 +443,63 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('DRC 重构咨询')
     expect(text).toContain('合上此书')
     expect(text).toContain('已实测仓库，结论为渐进绞杀而非重写')
+    resetHooks()
+    const bookImgs = imgSrcsOf({ type: main.component, props: {}, children: [] })
+    expect(bookImgs.some((s) => /^\/dsh-narrative-memory\/api\/assets\/cover-[a-z]+\.jpg$/.test(s))).toBe(true)
     expect(styleText).toContain('.nm-book-shelf')
+    expect(styleText).toContain('.nm-ticket-flora')
+    expect(styleText).toContain('.nm-wax-seal-img')
     expect(styleText).not.toContain('.nm-watermark')
     expect(styleText).not.toContain('.nm-ticket-lace')
     expect(styleText).not.toContain('position: fixed')
+  })
+
+  it('embeds offline Redoute pressed-flower specimens and crimson wax seal props into tickets and seal drawer', async () => {
+    const sampleSession = {
+      phase: 'ok',
+      msg: '',
+      data: {
+        id: 'ns-20261215-7a1b2c',
+        shortId: '7a1b2c',
+        title: '压花与火漆验证',
+        vaultTitle: '压花与火漆验证',
+        workspace: 'dshproject',
+        track: 'work',
+        preset: 'engineering',
+        status: 'active',
+        turnCount: 4,
+        updatedAt: '2026-12-15T12:00:00.000Z',
+        page: { now: '核验中。', facts: '', open: '' },
+        scenes: [],
+        notes: [],
+        decisions: [
+          {
+            id: 'decision-20261215-aa11-银莲花测试',
+            kind: 'decision',
+            title: '银莲花票根测试',
+            track: 'work',
+            provenance: 'original',
+            status: 'active',
+            workspace: 'dshproject',
+            originSessionId: 'ns-20261215-7a1b2c',
+            dateStamp: '2026-12-15',
+            createdAt: '2026-12-15T12:00:00.000Z',
+            body: '验证每类记忆票根展示对应的公版植物水彩压花。',
+            pinned: false,
+          },
+        ],
+        memories: [],
+        climate: null,
+      },
+    }
+    // SessionFolioTab hooks: 0:state, 1:noteOpen, 2:noteTarget, 3:noteDraft, 4:confirmDel, 5:voidTarget, 6:voidReason, 7:hoodById, 8:sealOpen
+    const { registrations, resetHooks } = await loadBuiltClient([
+      sampleSession, null, '', '', -1, null, '', {}, true,
+    ])
+    const tab = registrations.find((r) => r.slot === 'sidebar.right.pane.tab')!
+    resetHooks()
+    const imgs = imgSrcsOf({ type: tab.component, props: { scope: { sessionId: 'ns-20261215-7a1b2c' } }, children: [] })
+    expect(imgs).toContain('/dsh-narrative-memory/api/assets/flora-decision.png')
+    expect(imgs).toContain('/dsh-narrative-memory/api/assets/prop-wax-seal.png')
   })
 })

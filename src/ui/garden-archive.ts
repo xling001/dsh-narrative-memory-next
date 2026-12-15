@@ -11,6 +11,7 @@
 import './react-env.js'
 import {
   apiRequest,
+  assetUrl,
   computeParagraphDiff,
   formatCnDate,
   formatShortStubDate,
@@ -32,6 +33,7 @@ import {
   CollectorTicket,
   FrameCorners,
   OpenBookFolio,
+  PROP_ASSETS,
   SessionBookCard,
   SpecimenCrest,
   type BookChapterKey,
@@ -546,8 +548,18 @@ export function GardenArchivePage(): VNode {
             h(FrameCorners, null),
             h(
               'div',
-              { className: 'nm-sec-head' },
-              h('span', { className: 'nm-sec-title' }, '全库记忆'),
+              { className: 'nm-sec-head', style: { alignItems: 'center' } },
+              h(
+                'div',
+                { className: 'nm-row' },
+                h('img', {
+                  className: 'nm-brass-key-accent',
+                  src: assetUrl(PROP_ASSETS.brassKey),
+                  alt: '',
+                  'aria-hidden': 'true',
+                }),
+                h('span', { className: 'nm-sec-title' }, '全库记忆'),
+              ),
               h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 开场置顶上限 ${String(pinnedInfo.max)} 条（当前 ${String(pinnedInfo.active)}）`),
             ),
             h(
@@ -755,7 +767,22 @@ export function GardenArchivePage(): VNode {
             'section',
             { className: 'nm-frame' },
             h(FrameCorners, null),
-            h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '我们 · Us.md'), h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况')),
+            h(
+              'div',
+              { className: 'nm-sec-head', style: { alignItems: 'center' } },
+              h(
+                'div',
+                { className: 'nm-row' },
+                h('img', {
+                  className: 'nm-brass-key-accent',
+                  src: assetUrl(PROP_ASSETS.brassKey),
+                  alt: '',
+                  'aria-hidden': 'true',
+                }),
+                h('span', { className: 'nm-sec-title' }, '我们 · Us.md'),
+              ),
+              h('span', { className: 'nm-sec-sub' }, '关系底盘与陪伴近况'),
+            ),
             h('div', { className: 'nm-muted' }, '关系底盘（只有你能写，模型没有通向这里的写路径）'),
             h('textarea', {
               className: 'nm-textarea',

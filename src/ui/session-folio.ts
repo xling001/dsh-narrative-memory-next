@@ -10,6 +10,7 @@
 import './react-env.js'
 import {
   apiRequest,
+  assetUrl,
   formatCnDate,
   isSubmitKey,
   type NeighborhoodEdge,
@@ -17,7 +18,7 @@ import {
   type SessionPagePayload,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket, FrameCorners } from './theme.js'
+import { BotanicalFlourish, CollectorTicket, FrameCorners, PROP_ASSETS } from './theme.js'
 
 function extractSessionIdFromProps(props: Record<string, unknown>): string {
   const scope = props['scope'] as Record<string, unknown> | undefined
@@ -556,7 +557,17 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } },
       notice?.area === 'seal' ? h('div', { className: 'nm-notice', style: { textAlign: 'left' } }, notice.text) : null,
       d.status === 'sealed'
-        ? h('div', { className: 'nm-muted' }, '本场已处于物理封存状态。')
+        ? h(
+            'div',
+            { className: 'nm-muted' },
+            h('img', {
+              className: 'nm-wax-seal-mini',
+              src: assetUrl(PROP_ASSETS.waxSeal),
+              alt: '',
+              'aria-hidden': 'true',
+            }),
+            '本场已处于物理封存状态。',
+          )
         : !sealOpen
           ? h(
               'button',
@@ -566,11 +577,25 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
           : h(
               'div',
               { className: 'nm-alert-warn', style: { textAlign: 'left' } },
-              h('strong', null, '不可逆操作 · 物理封存'),
               h(
-                'p',
-                { style: { margin: '4px 0 8px' } },
-                `确认后将把本场原始轮次与前台文字擦洗为 0 字节并移入物理封存区（已提炼进全局的手记需单独标作废）。请输入本场 6 位短 ID「${d.shortId}」以点亮确认键：`,
+                'div',
+                { className: 'nm-seal-head' },
+                h('img', {
+                  className: 'nm-wax-seal-img',
+                  src: assetUrl(PROP_ASSETS.waxSeal),
+                  alt: '',
+                  'aria-hidden': 'true',
+                }),
+                h(
+                  'div',
+                  null,
+                  h('strong', null, '不可逆操作 · 物理火漆封存'),
+                  h(
+                    'p',
+                    { style: { margin: '4px 0 0' } },
+                    `确认后将把本场原始轮次与前台文字擦洗为 0 字节并移入物理封存区（已提炼进全局的手记需单独标作废）。请输入本场 6 位短 ID「${d.shortId}」以点亮确认键：`,
+                  ),
+                ),
               ),
               h('input', {
                 className: 'nm-input',

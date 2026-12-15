@@ -5,6 +5,11 @@
 
 export const API_PREFIX = '/dsh-narrative-memory/api'
 
+/** Builds an offline local URL for bundled plugin visual assets served by http.ts. */
+export function assetUrl(file: string): string {
+  return `${API_PREFIX}/assets/${file}`
+}
+
 export interface PanelNote {
   readonly index: number
   readonly text: string

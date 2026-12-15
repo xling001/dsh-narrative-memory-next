@@ -28,6 +28,8 @@ import {
 
 interface MockResponse {
   status: number
+  headers: Record<string, string>
+  buffer: Buffer
   body: string
   json: () => Record<string, unknown>
 }
@@ -44,19 +46,25 @@ async function invokeRoute(
   req.url = `${NARRATIVE_API_PREFIX}${path}`
 
   let status = 200
-  let body = ''
+  let headers: Record<string, string> = {}
+  const chunks: Buffer[] = []
   const res = {
-    writeHead(code: number) {
+    writeHead(code: number, hdrs?: Record<string, string>) {
       status = code
+      if (hdrs !== undefined) headers = hdrs
       return this
     },
     end(chunk?: string | Buffer) {
-      if (chunk !== undefined) body += String(chunk)
+      if (chunk !== undefined) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8'))
+      }
     },
   } as unknown as ServerResponse
 
   await handler(req, res)
-  return { status, body, json: () => JSON.parse(body) as Record<string, unknown> }
+  const buffer = Buffer.concat(chunks)
+  const body = buffer.toString('utf8')
+  return { status, headers, buffer, body, json: () => JSON.parse(body) as Record<string, unknown> }
 }
 
 describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
@@ -413,5 +421,30 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const wsSessions = (wsRes.json()['value'] as { sessions: { id: string; title: string }[] }).sessions
     expect(wsSessions.find((s) => s.id === nsId)?.title).toBe('DRC 重构咨询')
     expect((await rt.engine.folioStore.readFolio(nsId))?.meta.title).toBe('DRC 重构咨询')
+  })
+
+  it('serves bundled offline visual assets safely and blocks path traversal or non-image files', async () => {
+    const handler = createNarrativeHttpHandler({
+      engine,
+      resolveSessionId: () => null,
+    })
+
+    const seal = await invokeRoute(handler, 'GET', '/assets/prop-wax-seal.png')
+    expect(seal.status).toBe(200)
+    expect(seal.headers['content-type']).toBe('image/png')
+    expect(seal.buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBe(true)
+
+    const cover = await invokeRoute(handler, 'GET', '/assets/cover-celestial.jpg')
+    expect(cover.status).toBe(200)
+    expect(cover.headers['content-type']).toBe('image/jpeg')
+
+    const traversal = await invokeRoute(handler, 'GET', '/assets/%2e%2e%2fpackage.json')
+    expect(traversal.status).toBe(400)
+
+    const nonImage = await invokeRoute(handler, 'GET', '/assets/CREDITS.md')
+    expect(nonImage.status).toBe(400)
+
+    const missing = await invokeRoute(handler, 'GET', '/assets/does-not-exist.png')
+    expect(missing.status).toBe(404)
   })
 })

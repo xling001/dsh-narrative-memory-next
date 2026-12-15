@@ -12,6 +12,7 @@
 
 import './react-env.js'
 import {
+  assetUrl,
   formatShortStubDate,
   kindLabel,
   provLabel,
@@ -24,13 +25,14 @@ import {
   type WorkspaceSessionItem,
 } from './api.js'
 import {
-  BookCoverEngraving,
   FrameCorners,
+  PROP_ASSETS,
   pickBookEdition,
+  pickFloraSpecimen,
 } from './artwork.js'
 import type { Child, VNode } from './react-env.js'
 
-export { FrameCorners }
+export { FrameCorners, PROP_ASSETS }
 
 /** Single-encoded `#` (%23g) fractal paper grain — NEVER double-encode (%2523). */
 export const PAPER_GRAIN_SVG =
@@ -213,7 +215,7 @@ export function ForkingPathGraph(props: {
   )
 }
 
-/** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card. */
+/** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card with 19th-Century Pressed-Flower Specimen. */
 export function CollectorTicket(props: {
   memory: PanelMemory
   actions?: Child
@@ -222,6 +224,7 @@ export function CollectorTicket(props: {
   onJumpEdge?: (edge: NeighborhoodEdge) => void
 }): VNode {
   const m = props.memory
+  const flora = pickFloraSpecimen(m.kind)
   const parts = m.body.split(/\n(?=##\s+后来再看)/)
   const mainBody = parts[0] ?? m.body
   const revisits = parts.slice(1)
@@ -243,20 +246,40 @@ export function CollectorTicket(props: {
         m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null,
         m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null,
       ),
-      h('p', { className: 'nm-ticket-body' }, mainBody.trim()),
-      m.quote
-        ? h(
-            'blockquote',
-            { className: 'nm-quote' },
-            h('span', { className: 'nm-qmark' }, '“'),
-            m.quote,
-          )
-        : null,
-      m.supersededReason
-        ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
-        : null,
-      ...revisits.map((rev, idx) =>
-        h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim()),
+      h(
+        'div',
+        { className: 'nm-ticket-stage' },
+        h(
+          'div',
+          { className: 'nm-ticket-prose' },
+          h('p', { className: 'nm-ticket-body' }, mainBody.trim()),
+          m.quote
+            ? h(
+                'blockquote',
+                { className: 'nm-quote' },
+                h('span', { className: 'nm-qmark' }, '“'),
+                m.quote,
+              )
+            : null,
+          m.supersededReason
+            ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
+            : null,
+          ...revisits.map((rev, idx) =>
+            h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim()),
+          ),
+        ),
+        h(
+          'figure',
+          { className: 'nm-ticket-flora-wrap', 'aria-hidden': 'true' },
+          h('img', {
+            className: 'nm-ticket-flora',
+            src: assetUrl(flora.file),
+            alt: '',
+            loading: 'lazy',
+            decoding: 'async',
+          }),
+          h('figcaption', { className: 'nm-flora-caption' }, flora.label),
+        ),
       ),
       props.neighborhood !== undefined && props.neighborhood !== null
         ? h(ForkingPathGraph, {
@@ -279,7 +302,7 @@ export function CollectorTicket(props: {
   )
 }
 
-/** «One Session, One Book» Hardcover Collector's Book Cover Card. */
+/** «One Session, One Book» Full-Bleed Gilded Hardcover Book Cover Card. */
 export function SessionBookCard(props: {
   session: WorkspaceSessionItem
   active?: boolean
@@ -295,27 +318,33 @@ export function SessionBookCard(props: {
       className: `nm-book-card nm-ed-${ed.key} ${props.active ? 'nm-book-open' : ''} ${s.status === 'sealed' ? 'nm-book-sealed' : ''}`,
       onClick: props.onOpen,
     },
+    h('img', {
+      className: 'nm-book-img',
+      src: assetUrl(ed.coverFile),
+      alt: '',
+      loading: 'lazy',
+      decoding: 'async',
+    }),
     h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }),
     h(
       'div',
-      { className: 'nm-book-face' },
+      { className: 'nm-book-overlay' },
       h(
         'div',
         { className: 'nm-book-top' },
-        h('span', { className: 'nm-book-numeral' }, `VOL. ${ed.numeral}`),
-        h('span', { className: 'nm-book-track' }, trackLabel(s.track)),
+        h('span', { className: 'nm-book-pill' }, `VOL. ${ed.numeral}`),
+        h('span', { className: 'nm-book-pill' }, trackLabel(s.track)),
       ),
       h(
         'div',
-        { className: 'nm-book-window' },
-        h(BookCoverEngraving, { edition: ed.key }),
-      ),
-      h('div', { className: 'nm-book-title' }, s.title),
-      h(
-        'div',
-        { className: 'nm-book-foot' },
-        h('span', null, `${String(s.turnCount)} 轮`),
-        h('span', null, `${dateLabel || s.shortId}`),
+        { className: 'nm-book-caption' },
+        h('div', { className: 'nm-book-title' }, s.title),
+        h(
+          'div',
+          { className: 'nm-book-foot' },
+          h('span', null, `${String(s.turnCount)} 轮`),
+          h('span', null, `${dateLabel || s.shortId}`),
+        ),
       ),
     ),
   )
@@ -415,7 +444,16 @@ export function OpenBookFolio(props: {
     h(
       'header',
       { className: 'nm-open-book-head' },
-      h('div', { className: 'nm-open-book-emblem' }, h(BookCoverEngraving, { edition: ed.key })),
+      h(
+        'div',
+        { className: 'nm-open-book-cover' },
+        h('img', {
+          className: 'nm-open-book-thumb',
+          src: assetUrl(ed.coverFile),
+          alt: '',
+          decoding: 'async',
+        }),
+      ),
       h(
         'div',
         { style: { flex: '1', minWidth: '0' } },
@@ -469,6 +507,7 @@ export const CLIENT_CSS = `
   --nm-glow: 0 0 0 1px color-mix(in srgb, var(--nm-gold) 34%, transparent), 0 10px 24px rgba(10, 6, 18, 0.38);
   --nm-warn: #DFA46E;
   --nm-danger: #DF8282;
+  --nm-thread: #C86D7A;
   --nm-jewel-decision: #D8BE8B;
   --nm-jewel-verbatim: #8FB4DC;
   --nm-jewel-note: #8EC0A9;
@@ -496,9 +535,9 @@ export const CLIENT_CSS = `
     --nm-ink: #241F29;
     --nm-ink2: #574F63;
     --nm-accent: #6A5594;
-    --nm-gold: #9A7437;
-    --nm-gold-soft: rgba(154, 116, 55, 0.11);
-    --nm-gold-rule: rgba(154, 116, 55, 0.34);
+    --nm-gold: #8A6429;
+    --nm-gold-soft: rgba(138, 100, 41, 0.11);
+    --nm-gold-rule: rgba(138, 100, 41, 0.36);
     --nm-rule: rgba(58, 46, 74, 0.16);
     --nm-rule-strong: rgba(138, 104, 58, 0.36);
     --nm-flora: rgba(124, 92, 54, 0.44);
@@ -506,6 +545,7 @@ export const CLIENT_CSS = `
     --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
     --nm-warn: #9E622B;
     --nm-danger: #A63A3A;
+    --nm-thread: #A44454;
     --nm-jewel-decision: #9A7437;
     --nm-jewel-verbatim: #3A648F;
     --nm-jewel-note: #3A765F;
@@ -523,9 +563,9 @@ export const CLIENT_CSS = `
   --nm-ink: #241F29;
   --nm-ink2: #574F63;
   --nm-accent: #6A5594;
-  --nm-gold: #9A7437;
-  --nm-gold-soft: rgba(154, 116, 55, 0.11);
-  --nm-gold-rule: rgba(154, 116, 55, 0.34);
+  --nm-gold: #8A6429;
+  --nm-gold-soft: rgba(138, 100, 41, 0.11);
+  --nm-gold-rule: rgba(138, 100, 41, 0.36);
   --nm-rule: rgba(58, 46, 74, 0.16);
   --nm-rule-strong: rgba(138, 104, 58, 0.36);
   --nm-flora: rgba(124, 92, 54, 0.44);
@@ -533,6 +573,7 @@ export const CLIENT_CSS = `
   --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
   --nm-warn: #9E622B;
   --nm-danger: #A63A3A;
+  --nm-thread: #A44454;
   --nm-jewel-decision: #9A7437;
   --nm-jewel-verbatim: #3A648F;
   --nm-jewel-note: #3A765F;
@@ -670,116 +711,141 @@ export const CLIENT_CSS = `
 .nm-row-num { font: 400 10.5px/1 var(--nm-mono); color: var(--nm-gold); }
 .nm-row-meta { font: 400 11.5px/1.5 var(--nm-body); color: var(--nm-ink2); white-space: nowrap; }
 
-/* «One Session, One Book» Hardcover Bookshelf & Opened Reading Book */
+/* «One Session, One Book» Full-Bleed Gilded Hardcover Bookshelf & Opened Reading Book */
 .nm-book-shelf {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-  gap: 14px;
-  margin-top: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 16px;
+  margin-top: 8px;
 }
 .nm-book-card {
   --ed-tone: var(--nm-gold);
-  --ed-bg: color-mix(in srgb, var(--nm-ticket) 92%, #2B2440);
+  --ed-bg: #1D1827;
   position: relative;
-  display: flex;
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--ed-tone) 44%, var(--nm-rule));
-  border-radius: 4px 8px 8px 4px;
+  border: 1px solid color-mix(in srgb, var(--ed-tone) 54%, var(--nm-rule));
+  border-radius: 3px 9px 9px 3px;
   background: var(--ed-bg);
-  color: var(--nm-ink);
+  color: #F6EFE2;
   cursor: pointer;
   text-align: left;
   overflow: hidden;
-  box-shadow: 2px 5px 14px rgba(8, 5, 14, 0.28), inset 0 0 0 1px color-mix(in srgb, var(--ed-tone) 18%, transparent);
+  box-shadow:
+    3px 8px 20px rgba(8, 5, 14, 0.42),
+    inset 0 0 0 1px rgba(216, 190, 139, 0.24);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
 }
 .nm-book-card:hover {
-  transform: translateY(-4px);
-  border-color: var(--ed-tone);
-  box-shadow: 0 10px 22px rgba(8, 5, 14, 0.38), 0 0 0 1px color-mix(in srgb, var(--ed-tone) 46%, transparent);
+  transform: translateY(-5px);
+  border-color: var(--nm-gold);
+  box-shadow:
+    4px 14px 28px rgba(8, 5, 14, 0.52),
+    0 0 0 1px color-mix(in srgb, var(--nm-gold) 64%, transparent);
 }
 .nm-book-card.nm-book-open {
   border-color: var(--nm-gold);
   box-shadow: var(--nm-glow);
-  transform: translateY(-2px);
+  transform: translateY(-3px);
 }
-.nm-book-sealed { opacity: .62; }
-.nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1A2840); }
-.nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #2B2040); }
-.nm-ed-fern { --ed-tone: #8EC0A9; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #193029); }
-.nm-ed-rose { --ed-tone: #D894A7; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #3B1D27); }
-.nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #1E2E22); }
-.nm-ed-fan { --ed-tone: #D8BE8B; --ed-bg: color-mix(in srgb, var(--nm-ticket) 88%, #332717); }
+.nm-book-sealed { opacity: .64; filter: saturate(0.55); }
+.nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: #152236; }
+.nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: #261B36; }
+.nm-ed-fern { --ed-tone: #8EC0A9; --ed-bg: #162B26; }
+.nm-ed-rose { --ed-tone: #D894A7; --ed-bg: #311924; }
+.nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: #162B20; }
+.nm-ed-nocturne { --ed-tone: #D8BE8B; --ed-bg: #271E17; }
 
 @media (prefers-color-scheme: light) {
-  .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
-  .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
-  .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
-  .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
-  .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
-  .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+  .nm-book-card { box-shadow: 3px 8px 20px rgba(48, 34, 18, 0.22), inset 0 0 0 1px rgba(216, 190, 139, 0.32); }
+  .nm-book-card:hover { box-shadow: 4px 14px 28px rgba(48, 34, 18, 0.32), 0 0 0 1.5px var(--nm-gold); }
 }
-:root[data-theme="light"] .nm-ed-celestial, .light .nm-ed-celestial { --ed-tone: #365D88; --ed-bg: #F3F6FA; }
-:root[data-theme="light"] .nm-ed-iris, .light .nm-ed-iris { --ed-tone: #6A5594; --ed-bg: #F7F3FB; }
-:root[data-theme="light"] .nm-ed-fern, .light .nm-ed-fern { --ed-tone: #346E5A; --ed-bg: #F2F7F4; }
-:root[data-theme="light"] .nm-ed-rose, .light .nm-ed-rose { --ed-tone: #94445B; --ed-bg: #FAF3F5; }
-:root[data-theme="light"] .nm-ed-lyre, .light .nm-ed-lyre { --ed-tone: #4C6E3B; --ed-bg: #F5F7F1; }
-:root[data-theme="light"] .nm-ed-fan, .light .nm-ed-fan { --ed-tone: #9A7437; --ed-bg: #FAF6EC; }
+:root[data-theme="light"] .nm-book-card, .light .nm-book-card {
+  box-shadow: 3px 8px 20px rgba(48, 34, 18, 0.22), inset 0 0 0 1px rgba(216, 190, 139, 0.32);
+}
 
-.nm-book-spine {
-  flex: 0 0 11px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--ed-tone) 34%, transparent), color-mix(in srgb, var(--ed-tone) 8%, transparent) 60%, color-mix(in srgb, var(--ed-tone) 26%, transparent));
-  border-right: 1px solid color-mix(in srgb, var(--ed-tone) 38%, transparent);
+.nm-book-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.nm-book-face {
-  flex: 1;
-  min-width: 0;
+.nm-book-card:hover .nm-book-img { transform: scale(1.035); }
+.nm-book-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(6, 4, 10, 0.56) 0%,
+    rgba(255, 236, 200, 0.16) 45%,
+    rgba(6, 4, 10, 0.42) 78%,
+    rgba(255, 236, 200, 0.12) 92%,
+    transparent 100%
+  );
+}
+.nm-book-overlay {
+  position: relative;
+  z-index: 3;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 9px 10px 8px;
-  margin: 4px 4px 4px 0;
-  border: 1px solid color-mix(in srgb, var(--ed-tone) 26%, transparent);
-  border-left: none;
-  border-radius: 0 5px 5px 0;
+  justify-content: space-between;
+  box-sizing: border-box;
 }
 .nm-book-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font: 400 9px/1.3 var(--nm-mono);
-  letter-spacing: .1em;
-  color: var(--ed-tone);
+  padding: 9px 9px 0 17px;
 }
-.nm-book-window {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 76px;
-  margin: 7px 4px 6px;
-  border: 1px solid color-mix(in srgb, var(--ed-tone) 30%, transparent);
-  border-radius: 38px 38px 6px 6px;
-  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--ed-tone) 14%, transparent), transparent 72%);
-  color: var(--ed-tone);
+.nm-book-pill {
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 190, 139, 0.45);
+  background: rgba(14, 10, 20, 0.74);
+  backdrop-filter: blur(4px);
+  font: 400 8.5px/1.35 var(--nm-mono);
+  letter-spacing: .09em;
+  color: #EAD6AC;
 }
-.nm-book-plate { width: 64px; height: 62px; }
+.nm-book-caption {
+  padding: 26px 11px 9px 18px;
+  background: linear-gradient(
+    to top,
+    rgba(13, 9, 19, 0.94) 0%,
+    rgba(13, 9, 19, 0.80) 58%,
+    rgba(13, 9, 19, 0.24) 84%,
+    transparent 100%
+  );
+}
 .nm-book-title {
-  font: 600 12.5px/1.4 var(--nm-serif);
-  color: var(--nm-ink);
-  text-align: center;
+  font: 600 13px/1.4 var(--nm-serif);
+  color: #F7F1E4;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 35px;
+  min-height: 18px;
 }
 .nm-book-foot {
   display: flex;
   justify-content: space-between;
-  margin-top: 6px;
-  padding-top: 5px;
-  border-top: 1px dashed color-mix(in srgb, var(--ed-tone) 32%, transparent);
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(216, 190, 139, 0.42);
   font: 400 9.5px/1.3 var(--nm-mono);
-  color: var(--nm-ink2);
+  color: #DCC394;
   font-variant-numeric: tabular-nums;
 }
 
@@ -789,23 +855,31 @@ export const CLIENT_CSS = `
   padding: 18px 20px;
   border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 48%, var(--nm-rule));
   border-radius: 10px;
-  background: var(--ed-bg, var(--nm-ticket));
+  background: var(--nm-ticket);
   box-shadow: inset 0 0 0 3px var(--nm-surface), var(--nm-shadow);
 }
-.nm-open-book-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-.nm-open-book-emblem {
+.nm-open-book-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.nm-open-book-cover {
   flex: 0 0 auto;
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 42%, transparent);
-  border-radius: 24px 24px 6px 6px;
-  color: var(--ed-tone, var(--nm-gold));
-  background: color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 10%, transparent);
+  width: 56px;
+  height: 74px;
+  border-radius: 2px 6px 6px 2px;
+  overflow: hidden;
+  border: 1px solid var(--nm-gold-rule);
+  box-shadow: 2px 5px 12px rgba(8, 5, 14, 0.36);
+  position: relative;
 }
-.nm-open-book-emblem .nm-book-plate { width: 38px; height: 36px; }
+.nm-open-book-cover::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 7px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.44), rgba(255, 236, 200, 0.16) 55%, transparent);
+  pointer-events: none;
+}
+.nm-open-book-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
 .nm-open-book-title { margin: 2px 0 0; font: 600 16px/1.35 var(--nm-serif); letter-spacing: .08em; color: var(--nm-ink); }
 .nm-book-toc {
   display: flex;
@@ -836,7 +910,7 @@ export const CLIENT_CSS = `
 .nm-open-book-body { min-height: 60px; }
 
 /* Babel Collector's Ornate Scalloped Ticket Card */
-.nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+.nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; align-items: start; }
 .nm-collector-ticket {
   --tk-jewel: var(--nm-accent);
   position: relative;
@@ -901,6 +975,36 @@ export const CLIENT_CSS = `
 .nm-crest { flex: 0 0 auto; color: var(--tk-jewel, var(--nm-accent)); }
 .nm-ticket-title { flex: 1; min-width: 0; font: 600 14px/1.45 var(--nm-serif); color: var(--nm-ink); letter-spacing: .03em; }
 .nm-ticket-void .nm-ticket-title { text-decoration: line-through; color: var(--nm-ink2); }
+.nm-ticket-stage { display: flex; align-items: flex-start; gap: 12px; }
+.nm-ticket-prose { flex: 1; min-width: 0; }
+.nm-ticket-flora-wrap {
+  flex: 0 0 68px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  user-select: none;
+  pointer-events: none;
+}
+.nm-ticket-flora {
+  width: 66px;
+  max-height: 98px;
+  object-fit: contain;
+  display: block;
+  transform: rotate(-2deg);
+  filter: drop-shadow(0 4px 9px rgba(8, 5, 14, 0.28));
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nm-collector-ticket:hover .nm-ticket-flora { transform: rotate(1deg) scale(1.04); }
+.nm-flora-caption {
+  font: 400 9.5px/1.25 var(--nm-serif);
+  letter-spacing: .12em;
+  color: var(--nm-ink2);
+  opacity: .88;
+}
+.nm-tab .nm-ticket-flora-wrap { flex: 0 0 54px; }
+.nm-tab .nm-ticket-flora { width: 52px; max-height: 78px; }
 .nm-ticket-body { margin: 0 0 8px; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
 .nm-ticket-stub {
   display: flex;
@@ -957,11 +1061,11 @@ export const CLIENT_CSS = `
 .nm-voidnote { font: 400 11.5px/1.6 var(--nm-body); color: var(--nm-warn); margin-bottom: 6px; }
 .nm-revisit-box { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--nm-gold-rule); font: 400 12.5px/1.8 var(--nm-body); color: var(--nm-ink2); white-space: pre-wrap; }
 
-/* Forking Path 1-Hop Vine */
-.nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted var(--nm-gold-rule); }
-.nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-gold); margin-bottom: 6px; }
+/* Forking Path 1-Hop Crimson-Gold Thread */
+.nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted color-mix(in srgb, var(--nm-thread) 50%, var(--nm-gold-rule)); }
+.nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-thread); margin-bottom: 6px; }
 .nm-forkrow { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 5px; }
-.nm-forkvine { flex: 0 0 auto; color: var(--nm-flora); margin-top: -2px; }
+.nm-forkvine { flex: 0 0 auto; color: var(--nm-thread); margin-top: -2px; }
 .nm-forkcard {
   flex: 1;
   text-align: left;
@@ -977,7 +1081,7 @@ export const CLIENT_CSS = `
 .nm-forkcard:hover { border-color: var(--nm-gold); background: var(--nm-gold-soft); }
 .nm-forkwarn { border-color: var(--nm-warn); }
 .nm-forkmeta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; }
-.nm-forkrel { font-size: 10px; color: var(--nm-gold); font-family: var(--nm-mono); }
+.nm-forkrel { font-size: 10.5px; color: var(--nm-thread); font-family: var(--nm-mono); font-weight: 500; }
 .nm-forktitle { font-weight: 500; }
 .nm-forkexcerpt { font-size: 11px; color: var(--nm-ink2); margin-top: 2px; }
 
@@ -1061,7 +1165,35 @@ export const CLIENT_CSS = `
 .nm-diff-add { color: var(--nm-gold); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-gold); margin: 3px 0; }
 .nm-footer-mark { text-align: center; margin-top: 24px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .2em; color: var(--nm-gold); opacity: .75; }
 
+/* Antique Stationery Props (Crimson Wax Seal & Brass Ribbon Key) */
+.nm-seal-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.nm-wax-seal-img {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 6px 14px rgba(10, 4, 14, 0.42));
+}
+.nm-wax-seal-mini {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  vertical-align: middle;
+  margin-right: 6px;
+  filter: drop-shadow(0 3px 8px rgba(10, 4, 14, 0.34));
+}
+.nm-brass-key-accent {
+  height: 40px;
+  width: auto;
+  object-fit: contain;
+  flex: 0 0 auto;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 4px 10px rgba(10, 5, 14, 0.32));
+  pointer-events: none;
+  user-select: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .nm-book-card, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
+  .nm-book-card, .nm-book-img, .nm-ticket-flora, .nm-collector-ticket, .nm-btn, .nm-navbtn { transition: none !important; transform: none !important; }
 }
 `
