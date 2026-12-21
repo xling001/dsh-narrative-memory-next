@@ -14,6 +14,8 @@
 import { unlink } from 'node:fs/promises'
 import {
   expectedRevisionDocForTrack,
+  inspectDreamEvidenceRefs,
+  inspectDreamSessionRefs,
   restoreFileSnapshot,
   snapshotFiles,
   validateDreamRevisionText,
@@ -147,25 +149,7 @@ export class DreamConfirmService {
       throw new DreamConfirmError('thread 梦记缺少证据记忆')
     }
     this.assertSessionsUsable(sourceSessionIds, dream.track, sessionById)
-    const evidenceRecords: MemoryRecord[] = []
-    for (const evidenceId of evidenceIds) {
-      const memory = memoryById.get(evidenceId)
-      if (memory === undefined) throw new DreamConfirmError(`证据记忆不存在：${evidenceId}`)
-      if (memory.track !== dream.track) throw new DreamConfirmError(`证据记忆不在本轨：${evidenceId}`)
-      if (memory.status !== 'active') {
-        throw new DreamConfirmError(`证据记忆不是 active（${memory.status}）：${evidenceId}`)
-      }
-      if (memory.kind === 'verbatim') throw new DreamConfirmError(`证据记忆不可为原话：${evidenceId}`)
-      const originSession = sessionById.get(memory.originSessionId)
-      if (
-        originSession === undefined ||
-        originSession.track !== dream.track ||
-        originSession.status === 'sealed'
-      ) {
-        throw new DreamConfirmError(`证据记忆来源会话不可用：${evidenceId}`)
-      }
-      evidenceRecords.push(memory)
-    }
+    const evidenceRecords = this.assertEvidenceUsable(evidenceIds, dream.track, memoryById, sessionById, true)
 
     const textCheck = validateDreamText({
       title: dream.title,
@@ -310,16 +294,7 @@ export class DreamConfirmService {
     const memoryById = new Map(allMemories.map((memory) => [memory.id, memory]))
     const sessionById = new Map(sessions.map((session) => [session.id, session]))
     this.assertSessionsUsable(sourceSessionIds, dream.track, sessionById)
-
-    for (const evidenceId of evidenceIds) {
-      const memory = memoryById.get(evidenceId)
-      if (memory === undefined) throw new DreamConfirmError(`证据记忆不存在：${evidenceId}`)
-      if (memory.track !== dream.track) throw new DreamConfirmError(`证据记忆不在本轨：${evidenceId}`)
-      if (memory.status !== 'active') {
-        throw new DreamConfirmError(`证据记忆不是 active（${memory.status}）：${evidenceId}`)
-      }
-      if (memory.kind === 'verbatim') throw new DreamConfirmError(`证据记忆不可为原话：${evidenceId}`)
-    }
+    this.assertEvidenceUsable(evidenceIds, dream.track, memoryById, sessionById, false)
     const target = memoryById.get(targetMemoryId)
     if (target === undefined) throw new DreamConfirmError(`未找到目标记忆：${targetMemoryId}`)
     if (target.track !== dream.track) throw new DreamConfirmError('目标记忆不在本轨')
@@ -446,23 +421,7 @@ export class DreamConfirmService {
     this.assertSessionsUsable(sourceSessionIds, dream.track, sessionById)
     const evidenceIds = uniqueSortedIds(dream.evidenceMemoryIds)
     if (evidenceIds.length === 0) throw new DreamConfirmError('revision 梦记缺少证据记忆')
-    for (const evidenceId of evidenceIds) {
-      const memory = memoryById.get(evidenceId)
-      if (memory === undefined) throw new DreamConfirmError(`证据记忆不存在：${evidenceId}`)
-      if (memory.track !== dream.track) throw new DreamConfirmError(`证据记忆不在本轨：${evidenceId}`)
-      if (memory.status !== 'active') {
-        throw new DreamConfirmError(`证据记忆不是 active（${memory.status}）：${evidenceId}`)
-      }
-      if (memory.kind === 'verbatim') throw new DreamConfirmError(`证据记忆不可为原话：${evidenceId}`)
-      const originSession = sessionById.get(memory.originSessionId)
-      if (
-        originSession === undefined ||
-        originSession.track !== dream.track ||
-        originSession.status === 'sealed'
-      ) {
-        throw new DreamConfirmError(`证据记忆来源会话不可用：${evidenceId}`)
-      }
-    }
+    this.assertEvidenceUsable(evidenceIds, dream.track, memoryById, sessionById, true)
 
     const currentText =
       targetDoc === 'portrait'
@@ -650,11 +609,26 @@ export class DreamConfirmService {
     track: DreamRecord['track'],
     sessionById: ReadonlyMap<string, SessionMeta>,
   ): void {
-    for (const sessionId of sessionIds) {
-      const session = sessionById.get(sessionId)
-      if (session === undefined) throw new DreamConfirmError(`来源会话不存在：${sessionId}`)
-      if (session.track !== track) throw new DreamConfirmError(`来源会话不在本轨：${sessionId}`)
-      if (session.status === 'sealed') throw new DreamConfirmError(`来源会话已封存：${sessionId}`)
-    }
+    const problems = inspectDreamSessionRefs(sessionIds, track, sessionById)
+    if (problems.length > 0) throw new DreamConfirmError(problems[0]!)
+  }
+
+  private assertEvidenceUsable(
+    evidenceMemoryIds: readonly string[],
+    track: DreamRecord['track'],
+    memoryById: ReadonlyMap<string, MemoryRecord>,
+    sessionById: ReadonlyMap<string, SessionMeta>,
+    checkOriginSession: boolean,
+  ): readonly MemoryRecord[] {
+    const result = inspectDreamEvidenceRefs({
+      evidenceMemoryIds,
+      track,
+      memoryById,
+      sessionById,
+      disallowVerbatim: true,
+      checkOriginSession,
+    })
+    if (result.problems.length > 0) throw new DreamConfirmError(result.problems[0]!)
+    return result.records
   }
 }

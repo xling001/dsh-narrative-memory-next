@@ -2,7 +2,7 @@
 
 [中文](./README.md) | **English**
 
-[![Version](https://img.shields.io/badge/version-v3.6.1-blue.svg)](https://github.com/xling001/dsh-narrative-memory-next/releases)
+[![Version](https://img.shields.io/badge/version-v3.6.2-blue.svg)](https://github.com/xling001/dsh-narrative-memory-next/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-brightgreen.svg)](./LICENSE)
 
 A lightweight, portable cross-session narrative memory plugin for **DeepSeek Harness (DSH)**, designed primarily for Chinese writing and conversation.
@@ -16,7 +16,7 @@ A lightweight, portable cross-session narrative memory plugin for **DeepSeek Har
 - **Zero-LLM BM25 + 1-hop recall & dual-track metabolic forgetting**: Sparse local BM25 + 1-hop hard-edge expansion prevents superseded conclusions from resurrecting; recall footprints power dual-track vitality (editorial cold-archive/wake on Work; gentle natural fading on Companion).
 - **Classical offline UI (`Memory Garden` & `Session Folio`)**: Dual theme (Midnight Gilded / Warm Cotton), 6 offline hardcover session book covers with a 5-chapter reader, 5 gilded collector's postage stamps in the Vault, a card-pill Memory Constellation Graph (`03 图谱`) on a dot-grid star board — connected memories grouped as tidy hub-and-satellite clusters, isolated memories arranged in an aligned tray, with clear curves, offline explainable auto-linking, shortest-path exploration, and manual Obsidian `related` threads — plus a shortId-gated wax-seal irreversible session seal drawer.
 - **Two-stage dream layer & unified ledger (`07 梦`)**: Manual or optional low-frequency automatic dream runs (auto is off by default and only produces L2 proposals) create `thread` / `doubt` / `drift` / `revision` cards from deterministic candidates with one bounded model call. Confirm a `thread` with optional "adopt perspective only" (`mergeSources: false`) to skip digesting its source memories; `revision` cards may propose a complete rewrite of `Portrait` (work) or `Us 近况` (companion) and only a human confirmation writes the living doc. Dismissal writes a suppression tombstone; deleting removes an unconfirmed dream file only; lifting suppression removes only the tombstone. Digest and dream events share one read-only ledger.
-- **Compatibility**: DSH `>=0.2.1-rc.3 <0.4.0-0` (v3.6.1 verified on `0.3.0-rc.3`), Node.js `>=24.22.3`.
+- **Compatibility**: DSH `>=0.2.1-rc.3 <0.4.0-0` (v3.6.2 verified on `0.3.0-rc.3`), Node.js `>=24.22.3`.
 
 ## Development & Verification
 

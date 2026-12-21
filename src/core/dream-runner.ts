@@ -18,6 +18,8 @@ import {
   dreamFingerprint,
   dreamRecordFingerprint,
   expectedRevisionDocForTrack,
+  inspectDreamEvidenceRefs,
+  inspectDreamSessionRefs,
   isDreamRevisionDoc,
   isValidIsoTimestamp,
   restoreFileSnapshot,
@@ -188,31 +190,20 @@ function validateRawCard(raw: unknown, ctx: DreamValidationContext): CardValidat
 
   const evidenceMemoryIds = normalizeIdList(rec['evidenceMemoryIds'])
   if (evidenceMemoryIds.length === 0) return { ok: false, reason: '缺少证据记忆（evidenceMemoryIds）' }
-  for (const evidenceId of evidenceMemoryIds) {
-    if (!ctx.evidenceWhitelist.has(evidenceId)) {
-      return { ok: false, reason: `证据记忆不在本次输入白名单或不可用：${evidenceId}` }
-    }
-    const memory = ctx.eligibleById.get(evidenceId)
-    if (memory === undefined) return { ok: false, reason: `证据记忆不可用：${evidenceId}` }
-    if (memory.kind === 'verbatim') return { ok: false, reason: `证据记忆不可为原话（verbatim）：${evidenceId}` }
-    const originSession = ctx.sessionById.get(memory.originSessionId)
-    if (
-      originSession === undefined ||
-      originSession.track !== ctx.track ||
-      originSession.status === 'sealed'
-    ) {
-      return { ok: false, reason: `证据记忆来源会话不可用：${evidenceId}` }
-    }
-  }
+  const evidenceCheck = inspectDreamEvidenceRefs({
+    evidenceMemoryIds,
+    track: ctx.track,
+    memoryById: ctx.eligibleById,
+    sessionById: ctx.sessionById,
+    disallowVerbatim: true,
+    whitelist: ctx.evidenceWhitelist,
+  })
+  if (evidenceCheck.problems.length > 0) return { ok: false, reason: evidenceCheck.problems[0]! }
 
   const sourceSessionIds = normalizeIdList(rec['sourceSessionIds'])
   if (sourceSessionIds.length === 0) return { ok: false, reason: '缺少来源会话（sourceSessionIds）' }
-  for (const sessionId of sourceSessionIds) {
-    const session = ctx.sessionById.get(sessionId)
-    if (session === undefined) return { ok: false, reason: `来源会话不存在：${sessionId}` }
-    if (session.track !== ctx.track) return { ok: false, reason: `来源会话不在本轨：${sessionId}` }
-    if (session.status === 'sealed') return { ok: false, reason: `来源会话已封存：${sessionId}` }
-  }
+  const sessionProblems = inspectDreamSessionRefs(sourceSessionIds, ctx.track, ctx.sessionById)
+  if (sessionProblems.length > 0) return { ok: false, reason: sessionProblems[0]! }
   const evidenceOrigins = new Set(
     evidenceMemoryIds.map((id) => ctx.eligibleById.get(id)!.originSessionId),
   )
@@ -471,6 +462,8 @@ function buildDreamPrompt(input: {
 }
 
 export class DreamRunner {
+  private readonly inflight = new Map<MemoryTrack, Promise<DreamRunResult>>()
+
   constructor(
     private readonly paths: VaultPaths,
     private readonly dreamStore: DreamStore,
@@ -480,7 +473,17 @@ export class DreamRunner {
     private readonly livingDocs: Pick<LivingDocStore, 'appendJournal' | 'readPortrait' | 'readUs'>,
   ) {}
 
-  async run(input: DreamRunInput): Promise<DreamRunResult> {
+  run(input: DreamRunInput): Promise<DreamRunResult> {
+    const existing = this.inflight.get(input.track)
+    if (existing !== undefined) return existing
+    const execution = this.executeRun(input).finally(() => {
+      this.inflight.delete(input.track)
+    })
+    this.inflight.set(input.track, execution)
+    return execution
+  }
+
+  private async executeRun(input: DreamRunInput): Promise<DreamRunResult> {
     const track = input.track
     const now = input.now ?? new Date()
     const sealedSnippets = input.sealedSnippets ?? []

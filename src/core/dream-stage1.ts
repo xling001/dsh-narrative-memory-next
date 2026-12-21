@@ -15,6 +15,8 @@
 
 import {
   dreamRecordFingerprint,
+  inspectDreamEvidenceRefs,
+  inspectDreamSessionRefs,
   isValidIsoTimestamp,
   restoreFileSnapshot,
   snapshotFiles,
@@ -243,43 +245,16 @@ export class DreamStage1Runner {
     for (const dream of activeAfterSuppress) {
       const problems: string[] = []
       if (dream.evidenceMemoryIds.length === 0) problems.push('缺少证据记忆')
-      for (const evidenceId of dream.evidenceMemoryIds) {
-        const memory = memoryById.get(evidenceId)
-        if (memory === undefined) {
-          problems.push(`证据记忆不存在：${evidenceId}`)
-          continue
-        }
-        if (memory.track !== track) {
-          problems.push(`证据记忆不在本轨：${evidenceId}`)
-          continue
-        }
-        if (memory.status !== 'active') {
-          problems.push(`证据记忆状态为 ${memory.status}：${evidenceId}`)
-        }
-        const originSession = sessionById.get(memory.originSessionId)
-        if (originSession === undefined) {
-          problems.push(`证据记忆来源会话不存在：${evidenceId}`)
-        } else if (originSession.track !== track) {
-          problems.push(`证据记忆来源会话不在本轨：${evidenceId}`)
-        } else if (originSession.status === 'sealed') {
-          problems.push(`证据记忆来源会话已封存：${evidenceId}`)
-        }
-      }
+      problems.push(
+        ...inspectDreamEvidenceRefs({
+          evidenceMemoryIds: dream.evidenceMemoryIds,
+          track,
+          memoryById,
+          sessionById,
+        }).problems,
+      )
       if (dream.sourceSessionIds.length === 0) problems.push('缺少来源会话')
-      for (const sessionId of dream.sourceSessionIds) {
-        const session = sessionById.get(sessionId)
-        if (session === undefined) {
-          problems.push(`来源会话不存在：${sessionId}`)
-          continue
-        }
-        if (session.track !== track) {
-          problems.push(`来源会话不在本轨：${sessionId}`)
-          continue
-        }
-        if (session.status === 'sealed') {
-          problems.push(`来源会话已封存：${sessionId}`)
-        }
-      }
+      problems.push(...inspectDreamSessionRefs(dream.sourceSessionIds, track, sessionById))
       if (problems.length > 0) {
         const staleReason = problems.join('；')
         if (dream.staleEvidence !== true || dream.staleReason !== staleReason) {

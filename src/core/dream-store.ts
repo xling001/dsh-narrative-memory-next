@@ -38,7 +38,9 @@ import {
   type DreamSuggestedAction,
   type DreamTombstone,
   type DreamTombstoneFile,
+  type MemoryRecord,
   type MemoryTrack,
+  type SessionMeta,
 } from './types.js'
 import { countVisibleChars, detectSealedLeak, LENGTH_LIMITS, lintCandidate } from './voice.js'
 
@@ -833,4 +835,91 @@ export async function restoreFileSnapshot(snapshot: FileSnapshot): Promise<void>
       await writeFileAtomic(filePath, raw)
     }
   }
+}
+
+// ── Shared read-only evidence & source session validation ────────────────────
+
+export interface InspectDreamEvidenceInput {
+  readonly evidenceMemoryIds: readonly string[]
+  readonly track: MemoryTrack
+  readonly memoryById: ReadonlyMap<string, MemoryRecord>
+  readonly sessionById: ReadonlyMap<string, SessionMeta>
+  readonly disallowVerbatim?: boolean
+  readonly checkOriginSession?: boolean
+  readonly whitelist?: ReadonlySet<string>
+}
+
+export interface DreamEvidenceInspection {
+  readonly problems: readonly string[]
+  readonly records: readonly MemoryRecord[]
+}
+
+/**
+ * Shared read-only validator for dream source session refs across stage 1,
+ * stage 2 runner, and human confirmation.
+ */
+export function inspectDreamSessionRefs(
+  sessionIds: readonly string[],
+  track: MemoryTrack,
+  sessionById: ReadonlyMap<string, SessionMeta>,
+): string[] {
+  const problems: string[] = []
+  for (const sessionId of sessionIds) {
+    const session = sessionById.get(sessionId)
+    if (session === undefined) {
+      problems.push(`来源会话不存在：${sessionId}`)
+      continue
+    }
+    if (session.track !== track) {
+      problems.push(`来源会话不在本轨：${sessionId}`)
+      continue
+    }
+    if (session.status === 'sealed') {
+      problems.push(`来源会话已封存：${sessionId}`)
+    }
+  }
+  return problems
+}
+
+/**
+ * Shared read-only validator for dream evidence memory refs across stage 1
+ * stale checks, stage 2 LLM card validation, and human confirmation.
+ */
+export function inspectDreamEvidenceRefs(input: InspectDreamEvidenceInput): DreamEvidenceInspection {
+  const problems: string[] = []
+  const records: MemoryRecord[] = []
+  const checkOrigin = input.checkOriginSession !== false
+  for (const evidenceId of input.evidenceMemoryIds) {
+    if (input.whitelist !== undefined && !input.whitelist.has(evidenceId)) {
+      problems.push(`证据记忆不在本次输入白名单或不可用：${evidenceId}`)
+      continue
+    }
+    const memory = input.memoryById.get(evidenceId)
+    if (memory === undefined) {
+      problems.push(`证据记忆不存在：${evidenceId}`)
+      continue
+    }
+    if (memory.track !== input.track) {
+      problems.push(`证据记忆不在本轨：${evidenceId}`)
+      continue
+    }
+    if (memory.status !== 'active') {
+      problems.push(`证据记忆状态为 ${memory.status}：${evidenceId}`)
+    }
+    if (input.disallowVerbatim === true && memory.kind === 'verbatim') {
+      problems.push(`证据记忆不可为原话（verbatim）：${evidenceId}`)
+    }
+    if (checkOrigin) {
+      const originSession = input.sessionById.get(memory.originSessionId)
+      if (originSession === undefined) {
+        problems.push(`证据记忆来源会话不存在：${evidenceId}`)
+      } else if (originSession.track !== input.track) {
+        problems.push(`证据记忆来源会话不在本轨：${evidenceId}`)
+      } else if (originSession.status === 'sealed') {
+        problems.push(`证据记忆来源会话已封存：${evidenceId}`)
+      }
+    }
+    records.push(memory)
+  }
+  return { problems, records }
 }

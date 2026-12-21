@@ -388,7 +388,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         },
       ],
       host: {
-        vaultPath: 'E:/DSH data/narrative-vault-v2',
+        vaultPath: '/path/to/narrative-vault',
         enablePromptSection: true,
         enableTools: true,
         enableTurnCapture: true,
@@ -586,8 +586,6 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
       false, null, 'books', 'now', false, false,
-      null,
-      {},
       'work',
       sampleBoard,
       sampleJournal,
@@ -665,7 +663,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
       false, null, 'books', 'now', false, false,
-      null, {}, 'work', doubtBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-doubt01', false,
+      'work', doubtBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-doubt01', false,
     ]
     const { registrations: regsDoubt, resetHooks: resetDoubt } = await loadBuiltClient(doubtSeed)
     const mainDoubt = regsDoubt.find((r) => r.slot === 'main')!
@@ -702,7 +700,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
       false, null, 'books', 'now', false, false,
-      null, {}, 'companion', companionBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-threadc', false,
+      'companion', companionBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-threadc', false,
     ]
     const { registrations: regsComp, resetHooks: resetComp } = await loadBuiltClient(compSeed)
     const mainComp = regsComp.find((r) => r.slot === 'main')!
@@ -744,7 +742,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
       false, null, 'books', 'now', false, false,
-      null, {}, 'work', revisionBoard, { entries: [], limit: 60 }, false, false, revisionId, false, null, false,
+      'work', revisionBoard, { entries: [], limit: 60 }, false, false, revisionId, false, null, false,
     ]
     const { registrations, resetHooks } = await loadBuiltClient(revisionSeed)
     const main = registrations.find((r) => r.slot === 'main')!

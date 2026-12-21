@@ -95,8 +95,9 @@ export const TRACK_QUOTAS: Readonly<Record<MemoryTrack, TrackQuota>> = {
   companion: {
     track: 'companion',
     label: '陪伴轨',
-    maxPerDigest: { decision: 0, verbatim: 3, habit: 2, motif: 2, note: 2 },
-    voiceLine: '陪伴轨：留住人的体温、停顿与细微起伏；意象只在对话里本来就有时才用。',
+    maxPerDigest: { decision: 0, verbatim: 2, habit: 2, motif: 2, note: 2 },
+    voiceLine:
+      '陪伴轨：把目光落在人本身——她在经历什么、怎么看她、对她心里记挂的小猜测或小疑问（拿不准时直说是猜想或疑惑，不硬下结论），以及想替她留心的温柔在意；意象只在对话里本来就有时才用。',
   },
 }
 

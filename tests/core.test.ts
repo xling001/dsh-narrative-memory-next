@@ -18,6 +18,7 @@ import {
   DEFAULT_NARRATIVE_STYLE,
   EMPTY_SESSION_PAGE_SCAFFOLD,
   estimateTokens,
+  inferAllMemoryLinks,
   LENGTH_LIMITS,
   lintCandidate,
   NarrativeEngine,
@@ -1394,5 +1395,75 @@ describe('Portable Core Engine (src/core/)', () => {
     const memFolio = (await engine.folioStore.readFolio(withMemory.meta.id))!
     expect(sessionQualifiesForShelf(memFolio, 1)).toBe(true)
     await expect(engine.deleteEmptySession(withMemory.meta.id)).rejects.toThrow('拒绝物理删除')
+  })
+
+  it('autolink suppresses generic editorial tones while preserving genuine rare motifs and content overlap', async () => {
+    const s1 = await engine.folioStore.createSession({ title: '无关主题甲', workspace: 'ws-a', preset: 'engineering' })
+    const s2 = await engine.folioStore.createSession({ title: '无关主题乙', workspace: 'ws-b', preset: 'engineering' })
+    const s3 = await engine.folioStore.createSession({ title: '同主题丙', workspace: 'ws-c', preset: 'engineering' })
+
+    const m1 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '数据库索引迁移要点',
+      body: '在 PostgreSQL 表结构调整时，新增复合索引应避免全表锁阻塞线上查询。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'ws-a',
+      tones: ['克制', '取舍', '边界'],
+    })
+    const m2 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '商经法真题与错题本安排',
+      body: '民法与商经法交替推进，每天固定两小时刷商经法真题并整理错题本。',
+      provenance: 'derived',
+      originSessionId: s2.meta.id,
+      workspace: 'ws-b',
+      tones: ['克制', '取舍', '边界', '错题复盘'],
+    })
+    const m3 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '商经法错题本复盘节奏',
+      body: '商经法真题刷完后按章归档错题本，复盘高频考点，避免重复掉进法条陷阱。',
+      provenance: 'derived',
+      originSessionId: s3.meta.id,
+      workspace: 'ws-c',
+      tones: ['克制', '错题复盘'],
+    })
+
+    const inferred = inferAllMemoryLinks([m1, m2, m3])
+    const m1Targets = (inferred.get(m1.id) ?? []).map((x) => x.targetId)
+    expect(m1Targets).not.toContain(m2.id)
+    const m2Links = inferred.get(m2.id) ?? []
+    expect(m2Links.map((x) => x.targetId)).toContain(m3.id)
+    expect(m2Links.find((x) => x.targetId === m3.id)?.reason).toContain('错题复盘')
+  })
+
+  it('companion digest prompt centers on the user herself and explicitly flags small guesses/questions as tentative', async () => {
+    const compSession = await engine.folioStore.createSession({
+      title: '夜里轻聊与随笔',
+      workspace: 'dshcompanion',
+      preset: 'companion',
+    })
+    await engine.folioStore.appendTurn(compSession.meta.id, {
+      turn: 1,
+      userText: '今晚写了两段短句又删掉了，总觉得有点累，但说不上来是不是在躲什么。',
+      assistantText: '那就先歇着，不急着把那句话逼出来。',
+    })
+
+    let capturedSystem = ''
+    const fakeLlm: LlmClient = {
+      completeText: async (req) => {
+        capturedSystem = req.system
+        return { text: JSON.stringify({ memories: [], us: { changed: false, reason: 'no change' }, revisit: null }) }
+      },
+    }
+    await engine.digestRunner.digestSession({ sessionId: compSession.meta.id, llm: fakeLlm })
+    expect(capturedSystem).toContain('verbatim（原话）门槛极高')
+    expect(capturedSystem).toContain('严禁把流程推进指令')
+    expect(capturedSystem).toContain('小推测或想留心记住的小疑问')
+    expect(capturedSystem).toContain('绝不把疑惑写成板上钉钉的判断')
   })
 })

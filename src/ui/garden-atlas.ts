@@ -1,8 +1,8 @@
 /**
  * «03 图谱» True Memory-to-Memory Constellation Workbench (`src/ui/garden-atlas.ts`):
  *  - Obsidian-style relational graph over real memories ONLY (no directory/folder shell nodes).
- *  - Frozen deterministic force-directed constellation layout (Golden-angle phyllotaxis seed +
- *    community cohesion + 120 synchronous ticks, then frozen — zero perpetual animation).
+ *  - Deterministic card-pill constellation layout computed by `atlas-geometry.ts`
+ *    (component clustering + non-overlapping pill packing + side-edge curves — zero perpetual animation).
  *  - Four truthful relation layers: `supersedes` (翻案), `digested` (织合),
  *    `manual`/`wikilink` (手牵/双链), and offline explainable `inferred` (语义推断 + 理由).
  *  - Interactive global / 1–2 hop local focus, two-node shortest-path exploration,

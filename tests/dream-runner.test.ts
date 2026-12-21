@@ -630,4 +630,45 @@ describe('DreamRunner (stage 2)', () => {
     expect(entries.some((entry) => entry.event === 'dream.run' && entry.meta?.['status'] === 'failed')).toBe(true)
     expect(entries.some((entry) => entry.event === 'dream.run' && entry.meta?.['status'] === 'completed')).toBe(false)
   })
+
+  it('deduplicates concurrent dream runs on the same track so manual and auto triggers never race', async () => {
+    const { s1, s2, m1, m2 } = await seedCluster()
+    let llmCalls = 0
+    let releaseLlm!: () => void
+    const gate = new Promise<void>((resolve) => {
+      releaseLlm = resolve
+    })
+    const slowLlm: LlmClient = {
+      async completeText() {
+        llmCalls += 1
+        await gate
+        return {
+          text: JSON.stringify({
+            dreams: [
+              {
+                kind: 'thread',
+                title: '并发去重测试梦记',
+                body: '两条并发同轨请求应当共享同一轮做梦，不重复调用模型也不覆写账本。',
+                evidenceMemoryIds: [m1.id, m2.id],
+                sourceSessionIds: [s1.meta.id, s2.meta.id],
+              },
+            ],
+          }),
+          provider: 'mock',
+          model: 'dream-test',
+        }
+      },
+    }
+
+    const p1 = runner.run({ track: 'work', llm: slowLlm, now: NOW, runId: 'run-20261217-conc01' })
+    const p2 = runner.run({ track: 'work', llm: slowLlm, now: NOW, runId: 'run-20261217-conc02' })
+    releaseLlm()
+    const [r1, r2] = await Promise.all([p1, p2])
+
+    expect(llmCalls).toBe(1)
+    expect(r1.runId).toBe('run-20261217-conc01')
+    expect(r2.runId).toBe(r1.runId)
+    expect(r1.createdDreamIds).toHaveLength(1)
+    expect((await dreamStore.listDreams({ tracks: ['work'] })).dreams).toHaveLength(1)
+  })
 })

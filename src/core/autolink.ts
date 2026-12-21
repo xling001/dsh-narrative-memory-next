@@ -30,6 +30,12 @@ const STOP_TERMS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'not', 'are', 'was',
 ])
 
+/** Generic editorial/mood tones that appear across unrelated memories and must not drive false links. */
+const GENERIC_EDITORIAL_TONES = new Set([
+  '克制', '取舍', '边界', '利落', '收口', '具体', '清晰', '核对', '整理', '留白',
+  '温和', '温柔', '坦诚', '稳定', '实在', '平实', '简洁', '冷静', '谨慎', '务实',
+])
+
 /** Tokenizes Chinese (2-char bigrams) and Latin/number identifiers for offline TF-IDF. */
 export function tokenizeGraphText(text: string): string[] {
   const norm = text.normalize('NFKC').toLowerCase()
@@ -97,15 +103,23 @@ export function inferAllMemoryLinks(
   const activePool = memories.filter((m) => m.status !== 'archived')
   if (activePool.length < 2) return result
 
-  // 1. Build IDF over terms and rare tones across the pool
+  // 1. Build IDF over terms and per-track rare tones across the pool
   const N = activePool.length
   const rawTermsById = new Map<string, Map<string, number>>()
   const df = new Map<string, number>()
-  const toneDf = new Map<string, number>()
+  const toneDfByTrack: Record<MemoryRecord['track'], Map<string, number>> = {
+    work: new Map<string, number>(),
+    companion: new Map<string, number>(),
+  }
+  const trackCountByTrack: Record<MemoryRecord['track'], number> = {
+    work: 0,
+    companion: 0,
+  }
   const titleNormById = new Map<string, string>()
   const fullTextNormById = new Map<string, string>()
 
   for (const m of activePool) {
+    trackCountByTrack[m.track] += 1
     const titleToks = tokenizeGraphText(m.title)
     const bodyToks = tokenizeGraphText(`${m.body} ${m.quote ?? ''}`)
     const tf = new Map<string, number>()
@@ -113,8 +127,9 @@ export function inferAllMemoryLinks(
     for (const t of titleToks) tf.set(t, (tf.get(t) ?? 0) + 2.2)
     rawTermsById.set(m.id, tf)
     for (const term of tf.keys()) df.set(term, (df.get(term) ?? 0) + 1)
+    const trackToneDf = toneDfByTrack[m.track]
     for (const tone of new Set(m.tones.map(normalizeMatchText).filter((x) => x.length > 0))) {
-      toneDf.set(tone, (toneDf.get(tone) ?? 0) + 1)
+      trackToneDf.set(tone, (trackToneDf.get(tone) ?? 0) + 1)
     }
     titleNormById.set(m.id, normalizeMatchText(m.title))
     fullTextNormById.set(m.id, normalizeMatchText(`${m.title}\n${m.body}\n${m.quote ?? ''}`))
@@ -157,9 +172,12 @@ export function inferAllMemoryLinks(
     }
   }
 
-  const hubToneCeiling = Math.max(4, Math.ceil(N * 0.5))
+  const hubToneCeilingFor = (track: MemoryRecord['track']): number =>
+    Math.max(4, Math.ceil(trackCountByTrack[track] * 0.22))
 
   for (const src of activePool) {
+    const trackToneDf = toneDfByTrack[src.track]
+    const hubToneCeiling = hubToneCeilingFor(src.track)
     const srcText = fullTextNormById.get(src.id) ?? ''
     const srcVec = tfidfById.get(src.id) ?? new Map<string, number>()
     const srcTones = new Set(src.tones.map(normalizeMatchText).filter((x) => x.length > 0))
@@ -182,13 +200,19 @@ export function inferAllMemoryLinks(
         reasons.push(`正文提及「${dst.title}」`)
       }
 
-      // Signal 2: Shared rare tones / motifs
+      // Signal 2: Shared rare, non-generic tones / motifs (track-scoped DF ceiling)
       const sharedTones = dst.tones
         .map(normalizeMatchText)
-        .filter((t) => t.length > 0 && srcTones.has(t) && (toneDf.get(t) ?? 0) < hubToneCeiling)
+        .filter(
+          (t) =>
+            t.length > 0 &&
+            !GENERIC_EDITORIAL_TONES.has(t) &&
+            srcTones.has(t) &&
+            (trackToneDf.get(t) ?? 0) < hubToneCeiling,
+        )
       if (sharedTones.length > 0) {
         let tScore = 0
-        for (const t of sharedTones) tScore += 18 / (1 + Math.log1p(toneDf.get(t) ?? 1))
+        for (const t of sharedTones) tScore += 18 / (1 + Math.log1p(trackToneDf.get(t) ?? 1))
         score += Math.min(30, tScore)
         reasons.push(`共享意象：${sharedTones.slice(0, 2).join('、')}`)
       }

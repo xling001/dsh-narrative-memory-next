@@ -221,7 +221,7 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(styleBlocked.status).toBe(409)
 
     const styleReset = await invokeRoute(handler, 'POST', '/style', {
-      style: { ...DEFAULT_NARRATIVE_STYLE, userReferenceLabel: '溪泠' },
+      style: { ...DEFAULT_NARRATIVE_STYLE, userReferenceLabel: '小岚' },
       backupAndResetCorrupted: true,
     })
     expect(styleReset.status).toBe(200)

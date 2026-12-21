@@ -20,6 +20,8 @@ const MODULE_ORDER = [
   'theme.js',
   'atlas-geometry.js',
   'garden-atlas.js',
+  'garden-dreams.js',
+  'garden-settings.js',
   'session-folio.js',
   'garden-archive.js',
   'entry.js',
