@@ -19,9 +19,11 @@ export const RUNTIME_SETTING_KEYS = [
   'dreamEnabled',
   'dreamIntervalMs',
   'dreamCandidateLimit',
+  'backgroundModel',
 ] as const
 
 export type RuntimeSettingKey = (typeof RUNTIME_SETTING_KEYS)[number]
+export type RuntimeSettingValue = number | boolean | string
 
 export interface RuntimeSettings {
   readonly standingBudgetTokens: number
@@ -33,6 +35,7 @@ export interface RuntimeSettings {
   readonly dreamEnabled: boolean
   readonly dreamIntervalMs: number
   readonly dreamCandidateLimit: number
+  readonly backgroundModel: string
 }
 
 export type RuntimeSettingsOverrides = Partial<RuntimeSettings>
@@ -42,13 +45,14 @@ export interface RuntimeSettingDefinition {
   readonly key: RuntimeSettingKey
   readonly label: string
   readonly description: string
-  readonly kind: 'number' | 'boolean'
-  readonly defaultValue: number | boolean
+  readonly kind: 'number' | 'boolean' | 'string'
+  readonly defaultValue: RuntimeSettingValue
   readonly min?: number
   readonly max?: number
   readonly step?: number
   readonly unit?: string
   readonly displayDivisor?: number
+  readonly placeholder?: string
 }
 
 export const DEFAULT_RUNTIME_SETTINGS: RuntimeSettings = {
@@ -61,6 +65,23 @@ export const DEFAULT_RUNTIME_SETTINGS: RuntimeSettings = {
   dreamEnabled: false,
   dreamIntervalMs: 24 * 60 * 60_000,
   dreamCandidateLimit: 5,
+  backgroundModel: '',
+}
+
+/**
+ * Parse a `provider/model` spec for background digest/dream LLM calls.
+ * Empty string means "follow host default model" (returns null).
+ * Splits on the first `/` so multi-segment model IDs (e.g. `openrouter/vendor/model`) stay intact.
+ */
+export function parseBackgroundModelSpec(raw: string): { readonly provider: string; readonly model: string } | null {
+  const clean = raw.trim()
+  if (clean.length === 0 || clean.length > 160 || /\s/.test(clean)) return null
+  const slash = clean.indexOf('/')
+  if (slash <= 0 || slash >= clean.length - 1) return null
+  return {
+    provider: clean.slice(0, slash),
+    model: clean.slice(slash + 1),
+  }
 }
 
 export const RUNTIME_SETTING_DEFINITIONS: readonly RuntimeSettingDefinition[] = [
@@ -158,6 +179,15 @@ export const RUNTIME_SETTING_DEFINITIONS: readonly RuntimeSettingDefinition[] = 
     step: 1,
     unit: '个',
   },
+  {
+    key: 'backgroundModel',
+    label: '后台整理与做梦模型',
+    description:
+      '留空则跟随 DSH 当前默认模型；填写 provider/model（例如 deepseek/deepseek-chat）后，单场整理与做梦都会改用这个模型，保存后立即生效。',
+    kind: 'string',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.backgroundModel,
+    placeholder: '留空 = 跟随 DSH 默认模型（格式：provider/model）',
+  },
 ]
 
 const DEFINITION_BY_KEY = new Map<RuntimeSettingKey, RuntimeSettingDefinition>(
@@ -202,9 +232,20 @@ function clampValue(def: RuntimeSettingDefinition, raw: number): { value: number
 function normalizeFileValue(
   def: RuntimeSettingDefinition,
   raw: unknown,
-): { value?: number | boolean; warning?: string } {
+): { value?: RuntimeSettingValue; warning?: string } {
   if (def.kind === 'boolean') {
     return typeof raw === 'boolean' ? { value: raw } : { warning: `设置项 ${def.key} 需要布尔值，已忽略` }
+  }
+  if (def.kind === 'string') {
+    if (typeof raw !== 'string') {
+      return { warning: `设置项 ${def.key} 需要字符串，已忽略` }
+    }
+    const trimmed = raw.trim()
+    if (trimmed.length === 0) return { value: '' }
+    if (def.key === 'backgroundModel' && parseBackgroundModelSpec(trimmed) === null) {
+      return { warning: `设置项 ${def.key} 格式无效（需留空或 provider/model），已忽略` }
+    }
+    return { value: trimmed }
   }
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {
     return { warning: `设置项 ${def.key} 需要数字，已忽略` }
@@ -216,18 +257,38 @@ function normalizeFileValue(
   return { value }
 }
 
-function normalizePluginValue(def: RuntimeSettingDefinition, raw: unknown): number | boolean | undefined {
+function normalizePluginValue(def: RuntimeSettingDefinition, raw: unknown): RuntimeSettingValue | undefined {
   if (def.kind === 'boolean') return typeof raw === 'boolean' ? raw : undefined
+  if (def.kind === 'string') {
+    if (typeof raw !== 'string') return undefined
+    const trimmed = raw.trim()
+    if (trimmed.length === 0) return ''
+    if (def.key === 'backgroundModel' && parseBackgroundModelSpec(trimmed) === null) return undefined
+    return trimmed
+  }
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined
   return clampValue(def, raw).value
 }
 
-function validatePatchValue(def: RuntimeSettingDefinition, raw: unknown): number | boolean {
+function validatePatchValue(def: RuntimeSettingDefinition, raw: unknown): RuntimeSettingValue {
   if (def.kind === 'boolean') {
     if (typeof raw !== 'boolean') {
       throw new SettingsValidationError(`设置项 ${def.key} 必须是布尔值`)
     }
     return raw
+  }
+  if (def.kind === 'string') {
+    if (typeof raw !== 'string') {
+      throw new SettingsValidationError(`设置项 ${def.key} 必须是字符串`)
+    }
+    const trimmed = raw.trim()
+    if (trimmed.length === 0) return ''
+    if (def.key === 'backgroundModel' && parseBackgroundModelSpec(trimmed) === null) {
+      throw new SettingsValidationError(
+        '设置项 backgroundModel 需留空或写成 provider/model 形式（例如 deepseek/deepseek-chat）',
+      )
+    }
+    return trimmed
   }
   if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw)) {
     throw new SettingsValidationError(`设置项 ${def.key} 必须是整数`)
@@ -264,7 +325,7 @@ export async function readRuntimeSettingsFile(paths: VaultPaths): Promise<Runtim
       warnings: [],
     }
   }
-  const values: Record<string, number | boolean> = {}
+  const values: Record<string, RuntimeSettingValue> = {}
   const warnings: string[] = []
   for (const [key, raw] of Object.entries(parsed)) {
     const def = DEFINITION_BY_KEY.get(key as RuntimeSettingKey)
@@ -289,7 +350,7 @@ export async function resolveRuntimeSettings(
 ): Promise<RuntimeSettingsSnapshot> {
   const file = await readRuntimeSettingsFile(paths)
 
-  const plugin: Record<string, number | boolean> = {}
+  const plugin: Record<string, RuntimeSettingValue> = {}
   for (const def of RUNTIME_SETTING_DEFINITIONS) {
     const raw = overrides[def.key]
     if (raw === undefined) continue
@@ -297,7 +358,7 @@ export async function resolveRuntimeSettings(
     if (normalized !== undefined) plugin[def.key] = normalized
   }
 
-  const effectiveValues: Record<string, number | boolean> = {}
+  const effectiveValues: Record<string, RuntimeSettingValue> = {}
   const sources = {} as Record<RuntimeSettingKey, RuntimeSettingSource>
   for (const def of RUNTIME_SETTING_DEFINITIONS) {
     const fromFile = file.values[def.key]
@@ -346,7 +407,7 @@ export async function writeRuntimeSettings(
   }
 
   const current = await readRuntimeSettingsFile(paths)
-  const next: Record<string, number | boolean> = {}
+  const next: Record<string, RuntimeSettingValue> = {}
 
   if (!reset) {
     for (const key of RUNTIME_SETTING_KEYS) {
@@ -370,7 +431,7 @@ export async function writeRuntimeSettings(
   if (rawBefore !== null) {
     await writeFileAtomic(paths.settingsBackupFile(), rawBefore)
   }
-  const ordered: Record<string, number | boolean> = {}
+  const ordered: Record<string, RuntimeSettingValue> = {}
   for (const key of RUNTIME_SETTING_KEYS) {
     const v = next[key]
     if (v !== undefined) ordered[key] = v

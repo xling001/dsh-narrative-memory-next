@@ -223,6 +223,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('梦的余响线索')
     expect(text).toContain('来自梦层的只读提案')
     expect(text).toContain('确认请到「记忆花园 · 07 梦」')
+    expect(text).toContain('✦ 整理本场')
     expect(text).toContain('封存本场敏感对话')
     // Verify inline note editor expands directly below the clicked decision ticket
     const { registrations: regsInline, resetHooks: resetInline } = await loadBuiltClient([
@@ -291,6 +292,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         dreamEnabled: false,
         dreamIntervalMs: 86400000,
         dreamCandidateLimit: 5,
+        backgroundModel: '',
       },
       effective: {
         standingBudgetTokens: 1600,
@@ -302,6 +304,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         dreamEnabled: false,
         dreamIntervalMs: 86400000,
         dreamCandidateLimit: 5,
+        backgroundModel: '',
       },
       sources: {
         standingBudgetTokens: 'file',
@@ -313,6 +316,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         dreamEnabled: 'default',
         dreamIntervalMs: 'default',
         dreamCandidateLimit: 'default',
+        backgroundModel: 'default',
       },
       definitions: [
         {
@@ -386,6 +390,14 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
           step: 1,
           unit: '个',
         },
+        {
+          key: 'backgroundModel',
+          label: '后台整理与做梦模型',
+          description: '留空则跟随 DSH 当前默认模型。',
+          kind: 'string',
+          defaultValue: '',
+          placeholder: '留空 = 跟随 DSH 默认模型（格式：provider/model）',
+        },
       ],
       host: {
         vaultPath: '/path/to/narrative-vault',
@@ -394,6 +406,13 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         enableTurnCapture: true,
         companionPresets: ['companion-preset'],
         companionWorkspaces: ['dshCompanion'],
+      },
+      hostModels: {
+        defaultModel: 'deepseek/deepseek-chat',
+        availableModels: [
+          { id: 'anthropic/claude-haiku-4-5', label: 'Claude Haiku 4.5 (anthropic/claude-haiku-4-5)' },
+          { id: 'deepseek/deepseek-chat', label: 'deepseek/deepseek-chat' },
+        ],
       },
     }
     const seed: unknown[] = [
@@ -423,6 +442,9 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('自动做梦')
     expect(text).toContain('自动做梦间隔')
     expect(text).toContain('单次做梦候选上限')
+    expect(text).toContain('后台整理与做梦模型')
+    expect(text).toContain('跟随 DSH 默认模型（当前：deepseek/deepseek-chat）')
+    expect(text).toContain('Claude Haiku 4.5')
     expect(text).toContain('只写 L2 提案，绝不自动确认。')
     expect(text).toContain('保存运行设置')
     expect(text).toContain('恢复默认（清空库内覆盖）')

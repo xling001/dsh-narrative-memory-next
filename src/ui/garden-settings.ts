@@ -11,7 +11,7 @@ import { FrameCorners } from './theme.js'
 
 export function GardenSettingsPane(): VNode {
   const [settingsState, setSettingsState] = useState<RuntimeSettingsPayload | null>(null)
-  const [settingsDraft, setSettingsDraft] = useState<Record<string, number | boolean>>({})
+  const [settingsDraft, setSettingsDraft] = useState<Record<string, number | boolean | string>>({})
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null)
 
@@ -35,21 +35,22 @@ export function GardenSettingsPane(): VNode {
     if (reset) {
       body = { reset: true }
     } else {
-      const values: Record<string, number | boolean | null> = {}
+      const values: Record<string, number | boolean | string | null> = {}
       for (const def of settingsState.definitions) {
         const draftValue = settingsDraft[def.key]
         if (draftValue === undefined) continue
+        const normalizedDraft = typeof draftValue === 'string' ? draftValue.trim() : draftValue
         const effectiveValue = settingsState.effective[def.key]
-        if (draftValue === effectiveValue) continue
+        if (normalizedDraft === effectiveValue) continue
         if (settingsState.sources[def.key] === 'file') {
           const pluginValue = settingsState.plugin[def.key]
           const lowerValue = pluginValue !== undefined ? pluginValue : settingsState.defaults[def.key]
-          if (draftValue === lowerValue) {
+          if (normalizedDraft === lowerValue) {
             values[def.key] = null
             continue
           }
         }
-        values[def.key] = draftValue
+        values[def.key] = normalizedDraft
       }
       if (Object.keys(values).length === 0) {
         setSettingsNotice('没有需要保存的改动。')
@@ -84,33 +85,80 @@ export function GardenSettingsPane(): VNode {
       let hint = ''
       if (def.kind === 'boolean') {
         hint = `默认${def.defaultValue ? '开启' : '关闭'}`
+      } else if (def.kind === 'string') {
+        const defaultHostModel = settingsState.hostModels?.defaultModel ?? null
+        hint =
+          def.key === 'backgroundModel'
+            ? `默认：跟随 DSH 默认模型${defaultHostModel ? `（当前：${defaultHostModel}）` : ''}`
+            : `默认：${String(def.defaultValue || '留空')}`
       } else {
         hint = `默认 ${String(Number(def.defaultValue) / divisor)}${def.unit ?? ''}`
         if (def.min !== undefined && def.max !== undefined) {
           hint += ` · 范围 ${String(def.min / divisor)}–${String(def.max / divisor)}${def.unit ?? ''}`
         }
       }
-      const control = def.kind === 'boolean'
-        ? h('input', {
-            type: 'checkbox',
-            checked: Boolean(draftValue),
-            onChange: (e: Event) =>
-              setSettingsDraft({ ...settingsDraft, [def.key]: (e.target as HTMLInputElement).checked }),
-          })
-        : h('input', {
+      let control: VNode
+      if (def.kind === 'boolean') {
+        control = h('input', {
+          type: 'checkbox',
+          checked: Boolean(draftValue),
+          onChange: (e: Event) =>
+            setSettingsDraft({ ...settingsDraft, [def.key]: (e.target as HTMLInputElement).checked }),
+        })
+      } else if (def.kind === 'string') {
+        const strVal = String(draftValue ?? '')
+        const modelOptions = def.key === 'backgroundModel' ? (settingsState.hostModels?.availableModels ?? []) : []
+        const defaultHostModel = settingsState.hostModels?.defaultModel ?? null
+        const hasExactOption = strVal.length === 0 || modelOptions.some((opt) => opt.id === strVal)
+        control = h(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' } },
+          modelOptions.length > 0
+            ? h(
+                'select',
+                {
+                  className: 'nm-input',
+                  value: hasExactOption ? strVal : '__custom__',
+                  onChange: (e: Event) => {
+                    const picked = (e.target as HTMLSelectElement).value
+                    if (picked === '__custom__') return
+                    setSettingsDraft({ ...settingsDraft, [def.key]: picked })
+                  },
+                },
+                h(
+                  'option',
+                  { value: '' },
+                  defaultHostModel ? `跟随 DSH 默认模型（当前：${defaultHostModel}）` : '跟随 DSH 默认模型',
+                ),
+                ...modelOptions.map((opt) => h('option', { key: opt.id, value: opt.id }, opt.label)),
+                !hasExactOption ? h('option', { value: '__custom__' }, `自定义：${strVal}`) : null,
+              )
+            : null,
+          h('input', {
             className: 'nm-input',
-            type: 'number',
-            min: def.min !== undefined ? def.min / divisor : undefined,
-            max: def.max !== undefined ? def.max / divisor : undefined,
-            step: def.step !== undefined ? def.step / divisor : 1,
-            value: String(Number(draftValue) / divisor),
-            onInput: (e: Event) => {
-              const raw = (e.target as HTMLInputElement).value.trim()
-              const parsed = Number(raw)
-              if (raw.length === 0 || !Number.isFinite(parsed)) return
-              setSettingsDraft({ ...settingsDraft, [def.key]: Math.round(parsed * divisor) })
-            },
-          })
+            type: 'text',
+            placeholder: def.placeholder ?? '',
+            value: strVal,
+            onInput: (e: Event) =>
+              setSettingsDraft({ ...settingsDraft, [def.key]: (e.target as HTMLInputElement).value }),
+          }),
+        )
+      } else {
+        control = h('input', {
+          className: 'nm-input',
+          type: 'number',
+          min: def.min !== undefined ? def.min / divisor : undefined,
+          max: def.max !== undefined ? def.max / divisor : undefined,
+          step: def.step !== undefined ? def.step / divisor : 1,
+          value: String(Number(draftValue) / divisor),
+          onInput: (e: Event) => {
+            const raw = (e.target as HTMLInputElement).value.trim()
+            const parsed = Number(raw)
+            if (raw.length === 0 || !Number.isFinite(parsed)) return
+            setSettingsDraft({ ...settingsDraft, [def.key]: Math.round(parsed * divisor) })
+          },
+        })
+      }
       return h(
         'div',
         { key: def.key, className: 'nm-setting-row' },

@@ -67,6 +67,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
   const [titleEditing, setTitleEditing] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
+  const [digesting, setDigesting] = useState(false)
 
   const refresh = async (): Promise<void> => {
     if (!hostId) return
@@ -94,6 +95,40 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       await refresh()
     } else {
       setNotice({ area: 'notes', text: res.message ?? '修改会话标题失败' })
+    }
+  }
+
+  const runManualDigest = async (): Promise<void> => {
+    if (!hostId || busy || digesting) return
+    setDigesting(true)
+    setNotice({ area: 'digest', text: '正在后台静默整理本场记忆…' })
+    const res = await apiRequest<{
+      skipped: boolean
+      skipReason?: string
+      createdCount: number
+      supersededCount: number
+      revisitedCount: number
+      remainingTurns: number
+      warnings: readonly string[]
+    }>('/session-digest', {
+      method: 'POST',
+      body: { hostId },
+    })
+    setDigesting(false)
+    if (res.ok && res.value) {
+      const v = res.value
+      if (v.skipped) {
+        setNotice({ area: 'digest', text: '本场暂无新的未整理内容。' })
+      } else {
+        const parts = [`新增 ${String(v.createdCount)} 条`]
+        if (v.supersededCount > 0) parts.push(`翻案 ${String(v.supersededCount)} 条`)
+        if (v.revisitedCount > 0) parts.push(`后来再看 ${String(v.revisitedCount)} 条`)
+        const tail = v.remainingTurns > 0 ? `（还有 ${String(v.remainingTurns)} 轮待下次继续）` : ''
+        setNotice({ area: 'digest', text: `已完成本场静默整理：${parts.join('、')}${tail}。` })
+        await refresh()
+      }
+    } else {
+      setNotice({ area: 'digest', text: res.message ?? '整理本场失败' })
     }
   }
 
@@ -477,6 +512,23 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
               : null,
           ),
       h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` }),
+      d.status !== 'sealed'
+        ? h(
+            'div',
+            { className: 'nm-row', style: { justifyContent: 'center', marginTop: '6px' } },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                title: '静默后台整理本场记忆（不占主会话对话）',
+                disabled: busy || digesting,
+                onClick: () => void runManualDigest(),
+              },
+              digesting ? '整理本场中…' : '✦ 整理本场',
+            ),
+          )
+        : null,
     ),
     h(
       'nav',
@@ -491,7 +543,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
         : null,
       h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存'),
     ),
-    notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null,
+    notice && (notice.area === 'notes' || notice.area === 'digest') ? h('div', { className: 'nm-notice' }, notice.text) : null,
 
     // 1. Interweaving Marginalia (工作记录)
     h(

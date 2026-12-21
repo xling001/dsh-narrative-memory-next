@@ -28,6 +28,7 @@ import {
   type NarrativeEngine,
   type NarrativeStyle,
 } from '../../core/index.js'
+import type { HostModelCatalog } from './llm.js'
 
 export const NARRATIVE_API_PREFIX = '/dsh-narrative-memory/api'
 
@@ -51,12 +52,15 @@ export interface HostReadonlyConfig {
 export interface HttpAdapterDeps {
   readonly engine: NarrativeEngine
   readonly hostConfig?: HostReadonlyConfig
-  /** Host LLM adapter used only by the human-triggered `POST /dreams/run` route. */
+  /** Host LLM adapter used by human-triggered `POST /dreams/run` and `POST /session-digest` routes. */
   readonly llm?: LlmClient
+  readonly getHostModels?: () => Promise<HostModelCatalog>
   readonly resolveSessionId: (hostOrNsId: string) => string | null
   /** Lazily create/mapping a session book when the user annotates a fresh session before any turn. */
   readonly ensureSessionId?: (hostOrNsId: string) => Promise<string | null>
   readonly getLiveHostTitle?: (hostOrNsId: string) => Promise<string | null>
+  readonly onBeforeDigest?: (nsId: string) => void | Promise<void>
+  readonly onAfterDigest?: (nsId: string) => void | Promise<void>
   readonly onAfterSeal?: (nsId: string) => void
   readonly onAfterSessionDeleted?: (nsId: string) => void | Promise<void>
   readonly onAfterSessionStatusChanged?: (nsId: string) => void
@@ -396,6 +400,39 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         return ok(res, { id: nsId, status: updated.status })
       }
 
+      if (route === '/session-digest' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const hostId = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
+        const nsId = resolveNsId(hostId.length > 0 ? hostId : null)
+        if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
+        const folio = await engine.folioStore.readFolio(nsId)
+        if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
+        if (folio.meta.status === 'sealed') return fail(res, 400, 'sealed_session', '已封存会话不可整理')
+        if (deps.llm === undefined) {
+          return fail(res, 503, 'llm_unavailable', '宿主模型不可用，无法整理本场记忆')
+        }
+        await deps.onBeforeDigest?.(nsId)
+        const force = body['force'] === true
+        const result = await engine.digestSession({
+          sessionId: nsId,
+          llm: deps.llm,
+          ...(force ? { force: true } : {}),
+        })
+        if (!result.skipped) {
+          await deps.onAfterDigest?.(nsId)
+        }
+        return ok(res, {
+          sessionId: nsId,
+          skipped: result.skipped,
+          ...(result.skipReason === undefined ? {} : { skipReason: result.skipReason }),
+          createdCount: result.createdMemoryIds.length,
+          supersededCount: result.supersededMemoryIds.length,
+          revisitedCount: result.revisitedMemoryIds.length,
+          remainingTurns: result.remainingTurns ?? 0,
+          warnings: result.warnings,
+        })
+      }
+
       // ── 2. Workspaces & Historical Session List ────────────────────────────
       if (route === '/workspaces' && method === 'GET') {
         const [sessions, climateSlugs, styleRes, memCounts] = await Promise.all([
@@ -703,8 +740,11 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       }
 
       if (route === '/settings' && method === 'GET') {
-        const snapshot = await engine.getRuntimeSettings()
-        return ok(res, { ...snapshot, host: deps.hostConfig ?? null })
+        const [snapshot, hostModels] = await Promise.all([
+          engine.getRuntimeSettings(),
+          deps.getHostModels ? deps.getHostModels().catch(() => null) : Promise.resolve(null),
+        ])
+        return ok(res, { ...snapshot, host: deps.hostConfig ?? null, hostModels })
       }
 
       if (route === '/settings' && method === 'POST') {
@@ -715,10 +755,13 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
           return fail(res, 400, 'invalid_input', '缺少 values 对象')
         }
         try {
-          const snapshot = await engine.updateRuntimeSettings({
-            ...(reset ? { reset: true } : { values: rawValues as Record<string, unknown> }),
-          })
-          return ok(res, { ...snapshot, host: deps.hostConfig ?? null })
+          const [snapshot, hostModels] = await Promise.all([
+            engine.updateRuntimeSettings({
+              ...(reset ? { reset: true } : { values: rawValues as Record<string, unknown> }),
+            }),
+            deps.getHostModels ? deps.getHostModels().catch(() => null) : Promise.resolve(null),
+          ])
+          return ok(res, { ...snapshot, host: deps.hostConfig ?? null, hostModels })
         } catch (err) {
           if (err instanceof SettingsValidationError) {
             return fail(res, 400, 'invalid_settings', err.message)

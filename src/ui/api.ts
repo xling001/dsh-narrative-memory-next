@@ -301,25 +301,31 @@ export interface RuntimeSettingDefinition {
   readonly key: string
   readonly label: string
   readonly description: string
-  readonly kind: 'number' | 'boolean'
-  readonly defaultValue: number | boolean
+  readonly kind: 'number' | 'boolean' | 'string'
+  readonly defaultValue: number | boolean | string
   readonly min?: number
   readonly max?: number
   readonly step?: number
   readonly unit?: string
   readonly displayDivisor?: number
+  readonly placeholder?: string
+}
+
+export interface HostModelOptionItem {
+  readonly id: string
+  readonly label: string
 }
 
 export interface RuntimeSettingsPayload {
   readonly file: {
     readonly status: 'missing' | 'ok' | 'corrupted'
     readonly error?: string
-    readonly values: Readonly<Record<string, number | boolean>>
+    readonly values: Readonly<Record<string, number | boolean | string>>
     readonly warnings: readonly string[]
   }
-  readonly plugin: Readonly<Record<string, number | boolean>>
-  readonly defaults: Readonly<Record<string, number | boolean>>
-  readonly effective: Readonly<Record<string, number | boolean>>
+  readonly plugin: Readonly<Record<string, number | boolean | string>>
+  readonly defaults: Readonly<Record<string, number | boolean | string>>
+  readonly effective: Readonly<Record<string, number | boolean | string>>
   readonly sources: Readonly<Record<string, 'file' | 'plugin' | 'default'>>
   readonly definitions: readonly RuntimeSettingDefinition[]
   readonly host: {
@@ -329,6 +335,10 @@ export interface RuntimeSettingsPayload {
     readonly enableTurnCapture: boolean
     readonly companionPresets: readonly string[]
     readonly companionWorkspaces: readonly string[]
+  } | null
+  readonly hostModels?: {
+    readonly defaultModel: string | null
+    readonly availableModels: readonly HostModelOptionItem[]
   } | null
 }
 

@@ -3141,18 +3141,19 @@ window.__ModuleLoader__.load({
                     const draftValue = settingsDraft[def.key];
                     if (draftValue === undefined)
                         continue;
+                    const normalizedDraft = typeof draftValue === 'string' ? draftValue.trim() : draftValue;
                     const effectiveValue = settingsState.effective[def.key];
-                    if (draftValue === effectiveValue)
+                    if (normalizedDraft === effectiveValue)
                         continue;
                     if (settingsState.sources[def.key] === 'file') {
                         const pluginValue = settingsState.plugin[def.key];
                         const lowerValue = pluginValue !== undefined ? pluginValue : settingsState.defaults[def.key];
-                        if (draftValue === lowerValue) {
+                        if (normalizedDraft === lowerValue) {
                             values[def.key] = null;
                             continue;
                         }
                     }
-                    values[def.key] = draftValue;
+                    values[def.key] = normalizedDraft;
                 }
                 if (Object.keys(values).length === 0) {
                     setSettingsNotice('没有需要保存的改动。');
@@ -3185,19 +3186,53 @@ window.__ModuleLoader__.load({
                 if (def.kind === 'boolean') {
                     hint = `默认${def.defaultValue ? '开启' : '关闭'}`;
                 }
+                else if (def.kind === 'string') {
+                    const defaultHostModel = settingsState.hostModels?.defaultModel ?? null;
+                    hint =
+                        def.key === 'backgroundModel'
+                            ? `默认：跟随 DSH 默认模型${defaultHostModel ? `（当前：${defaultHostModel}）` : ''}`
+                            : `默认：${String(def.defaultValue || '留空')}`;
+                }
                 else {
                     hint = `默认 ${String(Number(def.defaultValue) / divisor)}${def.unit ?? ''}`;
                     if (def.min !== undefined && def.max !== undefined) {
                         hint += ` · 范围 ${String(def.min / divisor)}–${String(def.max / divisor)}${def.unit ?? ''}`;
                     }
                 }
-                const control = def.kind === 'boolean'
-                    ? h('input', {
+                let control;
+                if (def.kind === 'boolean') {
+                    control = h('input', {
                         type: 'checkbox',
                         checked: Boolean(draftValue),
                         onChange: (e) => setSettingsDraft({ ...settingsDraft, [def.key]: e.target.checked }),
-                    })
-                    : h('input', {
+                    });
+                }
+                else if (def.kind === 'string') {
+                    const strVal = String(draftValue ?? '');
+                    const modelOptions = def.key === 'backgroundModel' ? (settingsState.hostModels?.availableModels ?? []) : [];
+                    const defaultHostModel = settingsState.hostModels?.defaultModel ?? null;
+                    const hasExactOption = strVal.length === 0 || modelOptions.some((opt) => opt.id === strVal);
+                    control = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' } }, modelOptions.length > 0
+                        ? h('select', {
+                            className: 'nm-input',
+                            value: hasExactOption ? strVal : '__custom__',
+                            onChange: (e) => {
+                                const picked = e.target.value;
+                                if (picked === '__custom__')
+                                    return;
+                                setSettingsDraft({ ...settingsDraft, [def.key]: picked });
+                            },
+                        }, h('option', { value: '' }, defaultHostModel ? `跟随 DSH 默认模型（当前：${defaultHostModel}）` : '跟随 DSH 默认模型'), ...modelOptions.map((opt) => h('option', { key: opt.id, value: opt.id }, opt.label)), !hasExactOption ? h('option', { value: '__custom__' }, `自定义：${strVal}`) : null)
+                        : null, h('input', {
+                        className: 'nm-input',
+                        type: 'text',
+                        placeholder: def.placeholder ?? '',
+                        value: strVal,
+                        onInput: (e) => setSettingsDraft({ ...settingsDraft, [def.key]: e.target.value }),
+                    }));
+                }
+                else {
+                    control = h('input', {
                         className: 'nm-input',
                         type: 'number',
                         min: def.min !== undefined ? def.min / divisor : undefined,
@@ -3212,6 +3247,7 @@ window.__ModuleLoader__.load({
                             setSettingsDraft({ ...settingsDraft, [def.key]: Math.round(parsed * divisor) });
                         },
                     });
+                }
                 return h('div', { key: def.key, className: 'nm-setting-row' }, h('div', { className: 'nm-setting-head' }, h('span', { className: 'nm-setting-label' }, def.label), h('span', { className: 'nm-setting-source' }, sourceLabel(source))), h('div', { className: 'nm-setting-key' }, def.key), h('div', { className: 'nm-setting-control' }, control), h('div', { className: 'nm-setting-desc' }, def.description), h('div', { className: 'nm-setting-hint' }, hint));
             });
             const host = settingsState.host;
@@ -3298,6 +3334,7 @@ window.__ModuleLoader__.load({
         const [confirmDeleteMem, setConfirmDeleteMem] = useState(null);
         const [titleEditing, setTitleEditing] = useState(false);
         const [titleDraft, setTitleDraft] = useState('');
+        const [digesting, setDigesting] = useState(false);
         const refresh = async () => {
             if (!hostId)
                 return;
@@ -3328,6 +3365,36 @@ window.__ModuleLoader__.load({
             }
             else {
                 setNotice({ area: 'notes', text: res.message ?? '修改会话标题失败' });
+            }
+        };
+        const runManualDigest = async () => {
+            if (!hostId || busy || digesting)
+                return;
+            setDigesting(true);
+            setNotice({ area: 'digest', text: '正在后台静默整理本场记忆…' });
+            const res = await apiRequest('/session-digest', {
+                method: 'POST',
+                body: { hostId },
+            });
+            setDigesting(false);
+            if (res.ok && res.value) {
+                const v = res.value;
+                if (v.skipped) {
+                    setNotice({ area: 'digest', text: '本场暂无新的未整理内容。' });
+                }
+                else {
+                    const parts = [`新增 ${String(v.createdCount)} 条`];
+                    if (v.supersededCount > 0)
+                        parts.push(`翻案 ${String(v.supersededCount)} 条`);
+                    if (v.revisitedCount > 0)
+                        parts.push(`后来再看 ${String(v.revisitedCount)} 条`);
+                    const tail = v.remainingTurns > 0 ? `（还有 ${String(v.remainingTurns)} 轮待下次继续）` : '';
+                    setNotice({ area: 'digest', text: `已完成本场静默整理：${parts.join('、')}${tail}。` });
+                    await refresh();
+                }
+            }
+            else {
+                setNotice({ area: 'digest', text: res.message ?? '整理本场失败' });
             }
         };
         useEffect(() => {
@@ -3582,9 +3649,17 @@ window.__ModuleLoader__.load({
                         setTitleEditing(true);
                     },
                 }, '✎')
-                : null), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), dreamEcho.length > 0
+                : null), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` }), d.status !== 'sealed'
+            ? h('div', { className: 'nm-row', style: { justifyContent: 'center', marginTop: '6px' } }, h('button', {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                title: '静默后台整理本场记忆（不占主会话对话）',
+                disabled: busy || digesting,
+                onClick: () => void runManualDigest(),
+            }, digesting ? '整理本场中…' : '✦ 整理本场'))
+            : null), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), dreamEcho.length > 0
             ? h('button', { type: 'button', className: 'nm-tocbtn', onClick: () => scrollToSec('nm-sec-dream-echo') }, `余响(${String(dreamEcho.length)})`)
-            : null, h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
+            : null, h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice && (notice.area === 'notes' || notice.area === 'digest') ? h('div', { className: 'nm-notice' }, notice.text) : null, 
         // 1. Interweaving Marginalia (工作记录)
         h('section', { id: 'nm-sec-notes', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
             ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `r-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))

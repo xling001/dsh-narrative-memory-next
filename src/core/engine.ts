@@ -116,6 +116,7 @@ export interface EngineOptions {
   readonly dreamEnabled?: boolean
   readonly dreamIntervalMs?: number
   readonly dreamCandidateLimit?: number
+  readonly backgroundModel?: string
 }
 
 export class NarrativeEngine {
@@ -181,6 +182,7 @@ export class NarrativeEngine {
       ...(options.dreamCandidateLimit === undefined
         ? {}
         : { dreamCandidateLimit: options.dreamCandidateLimit }),
+      ...(options.backgroundModel === undefined ? {} : { backgroundModel: options.backgroundModel }),
     }
   }
 

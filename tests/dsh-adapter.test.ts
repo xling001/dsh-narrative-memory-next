@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { probeHostModelCatalog } from '../src/adapters/dsh/llm.js'
 import {
   apply,
   createDshToolHandlers,
@@ -1392,5 +1393,98 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(noteRes.status).toBe(200)
     expect(ensureCalls).toBe(1)
     expect((await engine.folioStore.readNotes(lazyTarget.meta.id)).length).toBe(1)
+  })
+
+  it('POST /session-digest runs silent background digest and GET /settings returns hostModels', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '手动静默整理测试',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.folioStore.appendTurn(folio.meta.id, {
+      turn: 1,
+      userText: '今天先做到这里，把这轮的核心结论收进记忆库吧。',
+      assistantText: '好的，已经整理清楚。',
+    })
+
+    let beforeCalled = 0
+    let afterCalled = 0
+    const fakeLlm = {
+      completeText: async () => ({
+        text: JSON.stringify({
+          memories: [
+            {
+              kind: 'note',
+              title: '手动整理按钮验证',
+              body: '右侧栏的手动静默整理按钮通过独立后台接口完成增量整理，不占主会话对话。',
+              provenance: 'derived',
+              originTurnIds: ['turn-1'],
+              tones: ['静默', '收尾'],
+            },
+          ],
+          horizon: { decision: 'no_change', reason: '单场短测试' },
+          portrait: { changed: false, reason: '无变化' },
+          revisit: null,
+        }),
+      }),
+    }
+
+    const catalog = await probeHostModelCatalog({
+      get: (name: string) => {
+        if (name === 'agentDefaultModel') {
+          return { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) }
+        }
+        if (name === 'llm') {
+          return {
+            listModels: () => [
+              { provider: 'anthropic', model: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' },
+              { provider: 'deepseek', model: 'deepseek-chat' },
+            ],
+          }
+        }
+        return undefined
+      },
+    })
+    expect(catalog.defaultModel).toBe('deepseek/deepseek-chat')
+    expect(catalog.availableModels.map((m) => m.id)).toEqual([
+      'anthropic/claude-haiku-4-5',
+      'deepseek/deepseek-chat',
+    ])
+
+    const handler = createNarrativeHttpHandler({
+      engine,
+      llm: fakeLlm,
+      getHostModels: async () => catalog,
+      resolveSessionId: (id) => (id === 'host-digest-1' ? folio.meta.id : null),
+      onBeforeDigest: () => {
+        beforeCalled += 1
+      },
+      onAfterDigest: () => {
+        afterCalled += 1
+      },
+    })
+
+    const settingsRes = await invokeRoute(handler, 'GET', '/settings')
+    expect(settingsRes.status).toBe(200)
+    const settingsVal = settingsRes.json()['value'] as { hostModels: typeof catalog }
+    expect(settingsVal.hostModels.defaultModel).toBe('deepseek/deepseek-chat')
+
+    const digestRes = await invokeRoute(handler, 'POST', '/session-digest', { hostId: 'host-digest-1' })
+    expect(digestRes.status).toBe(200)
+    const digestVal = digestRes.json()['value'] as { skipped: boolean; createdCount: number }
+    expect(digestVal.skipped).toBe(false)
+    expect(digestVal.createdCount).toBe(1)
+    expect(beforeCalled).toBe(1)
+    expect(afterCalled).toBe(1)
+
+    // Second immediate run with no new turns skips cleanly
+    const secondRes = await invokeRoute(handler, 'POST', '/session-digest', { hostId: 'host-digest-1' })
+    expect(secondRes.status).toBe(200)
+    expect((secondRes.json()['value'] as { skipped: boolean }).skipped).toBe(true)
+
+    // Sealed session cannot be digested
+    await engine.sealSession(folio.meta.id, '测试封存拦截')
+    const sealedRes = await invokeRoute(handler, 'POST', '/session-digest', { hostId: 'host-digest-1' })
+    expect(sealedRes.status).toBe(400)
   })
 })

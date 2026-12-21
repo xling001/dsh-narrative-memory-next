@@ -22,6 +22,7 @@ import {
   LENGTH_LIMITS,
   lintCandidate,
   NarrativeEngine,
+  parseBackgroundModelSpec,
   renderMemoryReadingFrame,
   renderRecallPayload,
   renderStyleGuidance,
@@ -1465,5 +1466,38 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(capturedSystem).toContain('严禁把流程推进指令')
     expect(capturedSystem).toContain('小推测或想留心记住的小疑问')
     expect(capturedSystem).toContain('绝不把疑惑写成板上钉钉的判断')
+  })
+
+  it('Runtime settings: backgroundModel defaults empty, validates provider/model specs, and follows precedence', async () => {
+    expect(parseBackgroundModelSpec('')).toBeNull()
+    expect(parseBackgroundModelSpec('deepseek/deepseek-chat')).toEqual({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    })
+    expect(parseBackgroundModelSpec('openrouter/google/gemini-2.5-flash')).toEqual({
+      provider: 'openrouter',
+      model: 'google/gemini-2.5-flash',
+    })
+    expect(parseBackgroundModelSpec('missing-slash')).toBeNull()
+    expect(parseBackgroundModelSpec('bad /model')).toBeNull()
+
+    const initial = await engine.getRuntimeSettings()
+    expect(initial.effective.backgroundModel).toBe('')
+    expect(initial.sources.backgroundModel).toBe('default')
+
+    const saved = await engine.updateRuntimeSettings({
+      values: { backgroundModel: 'deepseek/deepseek-chat' },
+    })
+    expect(saved.effective.backgroundModel).toBe('deepseek/deepseek-chat')
+    expect(saved.sources.backgroundModel).toBe('file')
+
+    await expect(
+      engine.updateRuntimeSettings({ values: { backgroundModel: 'not-a-valid-model' } }),
+    ).rejects.toThrow(SettingsValidationError)
+
+    const cleared = await engine.updateRuntimeSettings({
+      values: { backgroundModel: '' },
+    })
+    expect(cleared.effective.backgroundModel).toBe('')
   })
 })

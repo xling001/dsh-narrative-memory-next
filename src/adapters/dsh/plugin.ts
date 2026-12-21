@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import {
   isSyntheticHarnessMessage,
   NarrativeEngine,
+  parseBackgroundModelSpec,
   parseSessionId,
   readTextIfExists,
   redactSecrets,
@@ -25,7 +26,7 @@ import {
 } from '../../core/index.js'
 import { createNarrativeHttpHandler, NARRATIVE_API_PREFIX } from './http.js'
 import { createAutoDreamController, type AutoDreamController } from './dream-auto.js'
-import { createDshLlmAdapter, type CordisLike, type DshLlmAdapter } from './llm.js'
+import { createDshLlmAdapter, probeHostModelCatalog, type CordisLike, type DshLlmAdapter } from './llm.js'
 import { createDshToolHandlers, DSH_TOOL_SPECS } from './tools.js'
 
 export const name = 'narrative-memory'
@@ -48,6 +49,7 @@ export interface DshPluginConfig extends TrackRules {
   readonly dreamEnabled?: boolean
   readonly dreamIntervalMs?: number
   readonly dreamCandidateLimit?: number
+  readonly backgroundModel?: string
 }
 
 export interface DshPluginRuntime {
@@ -306,8 +308,14 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     ...(config.dreamCandidateLimit === undefined
       ? {}
       : { dreamCandidateLimit: config.dreamCandidateLimit }),
+    ...(config.backgroundModel === undefined ? {} : { backgroundModel: config.backgroundModel }),
   })
-  const llm = createDshLlmAdapter(ctx)
+  const llm = createDshLlmAdapter(ctx, {
+    resolveModelOverride: async () => {
+      const runtime = await engine.getEffectiveSettings()
+      return parseBackgroundModelSpec(runtime.backgroundModel)
+    },
+  })
 
   // Thin persistent hostSessionId -> nsSessionId map + live standing text cache
   const hostToNs = new Map<string, string>()
@@ -699,6 +707,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const handler = createNarrativeHttpHandler({
       engine,
       llm,
+      getHostModels: () => probeHostModelCatalog(ctx),
       hostConfig: {
         vaultPath: engine.paths.root,
         enablePromptSection: config.enablePromptSection !== false,
@@ -721,6 +730,15 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         const nsId = lookupNsId(hostOrNsId)
         if (nsId === null) return null
         return syncSessionTitle(nsId, parseSessionId(hostOrNsId) !== null ? undefined : hostOrNsId)
+      },
+      onBeforeDigest: async (nsId) => {
+        const folioBefore = await engine.folioStore.readFolio(nsId)
+        if (folioBefore !== null) {
+          await toolHandlers.flushPendingPageUpdate(nsId, folioBefore.meta.turnCount, true)
+        }
+      },
+      onAfterDigest: async (nsId) => {
+        await warmSnapshot(nsId)
       },
       onAfterSeal: (nsId) => {
         engine.snapshotManager.clear(nsId)
