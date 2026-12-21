@@ -1032,6 +1032,13 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(styleText).toContain('.nm-atlas-svg')
     expect(styleText).toContain('.nm-edge-inferred')
     expect(styleText).toContain('.nm-metab-card')
+    // Card-pill constellation board: navy dot grid, aligned zone captions, route highlights.
+    expect(styleText).toContain('.nm-node-pill')
+    expect(styleText).toContain('.nm-atlas-zone-label')
+    expect(styleText).toContain('.nm-atlas-divider')
+    expect(styleText).toContain('--nm-atlas-canvas')
+    expect(styleText).toContain('--nm-edge-inf')
+    expect(styleText).toContain('--nm-atlas-pill-text')
   })
 
   it('keeps unformed drafts and archived books out of the main shelf with collapsed drawers', async () => {

@@ -18,6 +18,7 @@ const MODULE_ORDER = [
   'api.js',
   'artwork.js',
   'theme.js',
+  'atlas-geometry.js',
   'garden-atlas.js',
   'session-folio.js',
   'garden-archive.js',

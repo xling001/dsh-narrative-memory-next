@@ -472,6 +472,20 @@ window.__ModuleLoader__.load({
       --nm-warn: #DFA46E;
       --nm-danger: #DF8282;
       --nm-thread: #C86D7A;
+      --nm-edge-sup: #E8877E;
+      --nm-edge-dig: #E6BB6A;
+      --nm-edge-man: #6FC7B5;
+      --nm-edge-inf: #88ABDB;
+      --nm-atlas-canvas: #0C1320;
+      --nm-atlas-canvas-glow: #16233A;
+      --nm-atlas-dot: rgba(132, 162, 205, 0.16);
+      --nm-atlas-pill-bg: #172235;
+      --nm-atlas-pill-bg-hub: #1C2C44;
+      --nm-atlas-pill-stroke: #354964;
+      --nm-atlas-pill-text: #EDF3FC;
+      --nm-atlas-zone-text: #9FB2CC;
+      --nm-atlas-zone-line: rgba(142, 170, 212, 0.24);
+      --nm-atlas-inset: rgba(3, 8, 16, 0.5);
       --nm-jewel-decision: #D8BE8B;
       --nm-jewel-verbatim: #8FB4DC;
       --nm-jewel-note: #8EC0A9;
@@ -510,6 +524,20 @@ window.__ModuleLoader__.load({
         --nm-warn: #9E622B;
         --nm-danger: #A63A3A;
         --nm-thread: #A44454;
+        --nm-edge-sup: #B4473F;
+        --nm-edge-dig: #9A6B22;
+        --nm-edge-man: #2F7E6B;
+        --nm-edge-inf: #3F5F88;
+        --nm-atlas-canvas: #FAF7F0;
+        --nm-atlas-canvas-glow: #FFFDF8;
+        --nm-atlas-dot: rgba(112, 94, 68, 0.19);
+        --nm-atlas-pill-bg: #FFFEFB;
+        --nm-atlas-pill-bg-hub: #FFFFFF;
+        --nm-atlas-pill-stroke: #C4B7A2;
+        --nm-atlas-pill-text: #1B2534;
+        --nm-atlas-zone-text: #786957;
+        --nm-atlas-zone-line: rgba(122, 102, 74, 0.3);
+        --nm-atlas-inset: rgba(80, 56, 28, 0.07);
         --nm-jewel-decision: #9A7437;
         --nm-jewel-verbatim: #3A648F;
         --nm-jewel-note: #3A765F;
@@ -538,6 +566,20 @@ window.__ModuleLoader__.load({
       --nm-warn: #9E622B;
       --nm-danger: #A63A3A;
       --nm-thread: #A44454;
+      --nm-edge-sup: #B4473F;
+      --nm-edge-dig: #9A6B22;
+      --nm-edge-man: #2F7E6B;
+      --nm-edge-inf: #3F5F88;
+      --nm-atlas-canvas: #FAF7F0;
+      --nm-atlas-canvas-glow: #FFFDF8;
+      --nm-atlas-dot: rgba(112, 94, 68, 0.19);
+      --nm-atlas-pill-bg: #FFFEFB;
+      --nm-atlas-pill-bg-hub: #FFFFFF;
+      --nm-atlas-pill-stroke: #C4B7A2;
+      --nm-atlas-pill-text: #1B2534;
+      --nm-atlas-zone-text: #786957;
+      --nm-atlas-zone-line: rgba(122, 102, 74, 0.3);
+      --nm-atlas-inset: rgba(80, 56, 28, 0.07);
       --nm-jewel-decision: #9A7437;
       --nm-jewel-verbatim: #3A648F;
       --nm-jewel-note: #3A765F;
@@ -1202,15 +1244,18 @@ window.__ModuleLoader__.load({
     }
 
     /* «03 图谱» Four-Tier Genealogy Tree & Celestial Astrolabe */
+    /* «03 图谱» Tidy Relational Atlas: midnight dot-grid board + gilt card pills */
     .nm-atlas-bar {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 9px;
       margin-bottom: 12px;
-      padding-bottom: 10px;
-      border-bottom: 1px dashed var(--nm-rule);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--nm-gold) 16%, var(--nm-rule));
+      background: color-mix(in srgb, var(--nm-card) 72%, transparent);
     }
-    .nm-atlas-sep { width: 1px; height: 14px; background: var(--nm-rule-strong); margin: 0 2px; }
+    .nm-atlas-sep { width: 1px; height: 14px; background: var(--nm-rule-strong); margin: 0 3px; }
     .nm-atlas-legend-btn {
       display: inline-flex;
       align-items: center;
@@ -1222,7 +1267,7 @@ window.__ModuleLoader__.load({
       color: var(--nm-ink2);
       cursor: pointer;
       font: 400 10.5px/1.5 var(--nm-body);
-      opacity: .56;
+      opacity: .58;
       transition: opacity 160ms ease, border-color 160ms ease, background-color 160ms ease;
     }
     .nm-atlas-legend-btn.nm-on {
@@ -1231,81 +1276,83 @@ window.__ModuleLoader__.load({
       border-color: var(--nm-gold-rule);
       background: var(--nm-gold-soft);
     }
-    .nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-    .nm-dot-sup { background: var(--nm-danger); }
-    .nm-dot-dig { background: #E3B668; box-shadow: 0 0 6px rgba(227, 182, 104, 0.65); }
-    .nm-dot-man { background: var(--nm-thread); }
-    .nm-dot-inf { background: color-mix(in srgb, var(--nm-gold) 70%, var(--nm-accent)); border: 1px dashed var(--nm-ink2); }
+    .nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-sizing: border-box; }
+    .nm-dot-sup { background: var(--nm-edge-sup); }
+    .nm-dot-dig { background: var(--nm-edge-dig); box-shadow: 0 0 6px color-mix(in srgb, var(--nm-edge-dig) 60%, transparent); }
+    .nm-dot-man { background: var(--nm-edge-man); }
+    .nm-dot-inf { background: transparent; border: 1.5px dashed var(--nm-edge-inf); }
 
     .nm-atlas-stage {
       position: relative;
-      border: 1px solid var(--nm-gold-rule);
-      border-radius: 9px;
-      background:
-        radial-gradient(ellipse 64% 58% at 50% 48%, color-mix(in srgb, var(--nm-accent) 11%, #231C2B), #15111B 78%);
+      border: 1px solid color-mix(in srgb, var(--nm-gold) 30%, transparent);
+      border-radius: 12px;
+      background-color: var(--nm-atlas-canvas);
+      background-image:
+        radial-gradient(circle at 1px 1px, var(--nm-atlas-dot) 1.1px, transparent 1.5px),
+        radial-gradient(ellipse 72% 66% at 50% 38%, var(--nm-atlas-canvas-glow), transparent 78%);
+      background-size: 22px 22px, 100% 100%;
       overflow: hidden;
       cursor: grab;
       user-select: none;
-      box-shadow: inset 0 0 36px rgba(6, 3, 12, 0.45);
+      box-shadow: inset 0 0 70px var(--nm-atlas-inset);
     }
     .nm-atlas-stage.nm-dragging { cursor: grabbing; }
-    @media (prefers-color-scheme: light) {
-      .nm-atlas-stage {
-        background:
-          radial-gradient(circle at 50% 48%, rgba(138, 100, 41, 0.07), transparent 64%),
-          #FBF8F1;
-        box-shadow: inset 0 0 24px rgba(80, 56, 28, 0.07);
-      }
+    .nm-atlas-svg { width: 100%; height: auto; display: block; }
+
+    .nm-atlas-divider { stroke: var(--nm-atlas-zone-line); stroke-width: 1; stroke-dasharray: 2 7; stroke-linecap: round; }
+    .nm-atlas-zone-label {
+      fill: var(--nm-atlas-zone-text);
+      font: 500 11.5px/1 var(--nm-body);
+      letter-spacing: .1em;
     }
-    :root[data-theme="light"] .nm-atlas-stage, .light .nm-atlas-stage {
-      background:
-        radial-gradient(circle at 50% 48%, rgba(138, 100, 41, 0.07), transparent 64%),
-        #FBF8F1;
-      box-shadow: inset 0 0 24px rgba(80, 56, 28, 0.07);
-    }
-    .nm-atlas-svg { width: 100%; height: 490px; display: block; }
-    .nm-atlas-guide { stroke: var(--nm-rule); stroke-width: 0.75; stroke-dasharray: 3 5; }
-    .nm-atlas-orbit { fill: none; stroke: var(--nm-gold-rule); stroke-width: 0.85; stroke-dasharray: 2 4; }
+    .nm-atlas-orbit { fill: none; stroke: color-mix(in srgb, var(--nm-gold) 30%, transparent); stroke-width: 1; stroke-dasharray: 3 7; opacity: .75; }
 
     .nm-atlas-edge {
       fill: none;
       stroke-linecap: round;
       transition: opacity 180ms ease, stroke-width 180ms ease;
     }
-    .nm-edge-supersedes { stroke: var(--nm-danger); stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .88; }
-    .nm-edge-digested { stroke: var(--nm-gold); stroke-width: 1.85; opacity: .92; }
-    .nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-thread); stroke-width: 1.75; opacity: .92; }
-    .nm-edge-inferred { stroke: color-mix(in srgb, var(--nm-gold) 62%, var(--nm-accent)); stroke-width: 1.2; stroke-dasharray: 2 4; opacity: .72; }
-    .nm-edge-lit { stroke-width: 2.4; opacity: 1 !important; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--nm-gold) 50%, transparent)); }
-    .nm-atlas-dim { opacity: .16 !important; }
-    .nm-node-faded .nm-node-disc { stroke-dasharray: 3 2; }
+    .nm-edge-supersedes { stroke: var(--nm-edge-sup); stroke-width: 1.8; stroke-dasharray: 5 4; opacity: .92; }
+    .nm-edge-digested { stroke: var(--nm-edge-dig); stroke-width: 1.9; opacity: .94; }
+    .nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-edge-man); stroke-width: 1.9; opacity: .94; }
+    .nm-edge-inferred { stroke: var(--nm-edge-inf); stroke-width: 1.5; stroke-dasharray: 3.5 4; opacity: .84; }
+    .nm-edge-lit { stroke-width: 2.6; opacity: 1 !important; filter: drop-shadow(0 0 4px rgba(147, 188, 242, 0.42)); }
+    .nm-atlas-dim { opacity: .15 !important; }
 
-    .nm-atlas-node { cursor: pointer; transition: opacity 180ms ease; }
-    .nm-star-aura { opacity: .13; pointer-events: none; transition: opacity 180ms ease; }
-    .nm-atlas-node:hover .nm-star-aura, .nm-star-aura.nm-aura-sel { opacity: .28; }
-    .nm-node-disc {
-      stroke-width: 1.6;
-      transition: stroke-width 160ms ease, fill-opacity 160ms ease;
+    .nm-atlas-node { cursor: pointer; transition: opacity 160ms ease; }
+    .nm-node-pill {
+      fill: var(--nm-atlas-pill-bg);
+      stroke: color-mix(in srgb, var(--nm-node-tone, var(--nm-gold)) 58%, var(--nm-atlas-pill-stroke));
+      stroke-width: 1.15;
+      transition: fill 160ms ease, stroke-width 160ms ease, stroke 160ms ease;
     }
-    .nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.3; }
-    .nm-star-core { opacity: .88; pointer-events: none; }
-    .nm-node-halo { fill: none; stroke-width: 0.9; stroke-dasharray: 2.5 3; opacity: .72; pointer-events: none; }
+    .nm-node-hub .nm-node-pill { fill: var(--nm-atlas-pill-bg-hub); stroke-width: 1.4; }
+    .nm-atlas-node:hover .nm-node-pill { stroke: var(--nm-node-tone, var(--nm-gold)); stroke-width: 1.9; }
+    .nm-node-sel-pill {
+      fill: color-mix(in srgb, var(--nm-node-tone, var(--nm-gold)) 24%, var(--nm-atlas-pill-bg-hub)) !important;
+      stroke: var(--nm-node-tone, var(--nm-gold)) !important;
+      stroke-width: 2 !important;
+    }
+    .nm-node-faded .nm-node-pill { stroke-dasharray: 4 3; }
+    .nm-node-halo { fill: none; stroke-width: 1.1; opacity: .5; pointer-events: none; }
+    .nm-node-halo-pin { opacity: .78; stroke-dasharray: 2 3; }
+    .nm-node-halo-sel {
+      stroke-width: 1.8;
+      opacity: 1;
+      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nm-gold) 55%, transparent));
+    }
+    .nm-node-dot, .nm-pin-dot { pointer-events: none; }
     .nm-node-label {
-      fill: var(--nm-ink);
-      font: 500 10.5px/1 var(--nm-serif);
-      paint-order: stroke;
-      stroke: var(--nm-surface);
-      stroke-width: 3.6px;
-      stroke-linejoin: round;
+      fill: var(--nm-atlas-pill-text);
+      font: 500 12.5px/1 var(--nm-body);
+      letter-spacing: .012em;
       pointer-events: none;
     }
     .nm-atlas-hint {
-      position: absolute;
-      left: 12px;
-      bottom: 8px;
-      font: 400 10px/1.4 var(--nm-body);
-      color: var(--nm-ink2);
-      opacity: .78;
+      padding: 2px 16px 11px;
+      font: 400 10.5px/1.5 var(--nm-body);
+      color: var(--nm-atlas-zone-text);
+      opacity: .86;
       pointer-events: none;
     }
 
@@ -1497,6 +1544,492 @@ window.__ModuleLoader__.load({
       .nm-frame { animation: none !important; }
     }
     `;
+    // ── atlas-geometry.js ───────────────────────────────────────────
+    /**
+     * Pure geometry for «03 图谱» card-pill constellation (`src/ui/atlas-geometry.ts`).
+     *
+     *  - Zero DOM / zero host dependencies: deterministic, unit-testable.
+     *  - Global mode: each connected component renders as a tidy hub-and-satellites
+     *    card (hub pill on the left, satellites stacked in columns on the right),
+     *    clusters are shelf-packed and centered; nodes with no visible edge fall into
+     *    an aligned "散星" grid beneath them, so isolated memories never pile up into
+     *    an unreadable arc.
+     *  - Local mode: focus pill centered, 1-hop and 2-hop neighbors on clean rings.
+     */
+    const FONT_SIZE = 12.5;
+    const PILL_H = 32;
+    const PILL_RADIUS = 10;
+    const PILL_PAD_X = 12;
+    const DOT_D = 6;
+    const DOT_TEXT_GAP = 7;
+    const MAX_LABEL_PX = 140;
+    const CLUSTER_COL_GAP = 54;
+    const CLUSTER_ROW_GAP = 12;
+    const CLUSTER_COLS_MAX_ROWS = 4;
+    const PAIR_GAP_Y = 30;
+    const SHELF_GAP_X = 22;
+    const SHELF_GAP_Y = 24;
+    const GRID_GAP_X = 10;
+    const GRID_GAP_Y = 10;
+    const CONTENT_W = 1220;
+    const MARGIN_X = 34;
+    const MARGIN_TOP = 34;
+    const MARGIN_BOTTOM = 30;
+    const LOCAL_MARGIN = 46;
+    /** Approximate rendered width of a label in the pill's UI sans font. */
+    function estimatePillTextWidth(text) {
+        let width = 0;
+        for (const ch of text) {
+            const code = ch.codePointAt(0) ?? 0;
+            if (code >= 0x2e80)
+                width += FONT_SIZE;
+            else if (ch === ' ')
+                width += FONT_SIZE * 0.34;
+            else if (/[A-Z0-9]/.test(ch))
+                width += FONT_SIZE * 0.64;
+            else
+                width += FONT_SIZE * 0.56;
+        }
+        return width;
+    }
+    /** Truncates a title to fit `maxPx` with a typographic ellipsis. */
+    function truncatePillLabel(label, maxPx = MAX_LABEL_PX) {
+        const clean = label.trim().replace(/\s+/g, ' ');
+        if (clean.length === 0)
+            return '（无标题）';
+        if (estimatePillTextWidth(clean) <= maxPx)
+            return clean;
+        const ellipsisW = estimatePillTextWidth('…');
+        let out = '';
+        let used = 0;
+        for (const ch of clean) {
+            const cw = estimatePillTextWidth(ch);
+            if (used + cw > maxPx - ellipsisW)
+                break;
+            out += ch;
+            used += cw;
+        }
+        return `${out.trimEnd()}…`;
+    }
+    function pillWidthForDisplay(display) {
+        return Math.round(PILL_PAD_X + DOT_D + DOT_TEXT_GAP + estimatePillTextWidth(display) + PILL_PAD_X);
+    }
+    const KIND_ORDER = { decision: 0, habit: 1, motif: 2, note: 3, verbatim: 4 };
+    const TRACK_ORDER = { work: 0, companion: 1 };
+    function sortIsolatedNodes(nodes) {
+        return [...nodes].sort((a, b) => {
+            const track = (TRACK_ORDER[a.track] ?? 9) - (TRACK_ORDER[b.track] ?? 9);
+            if (track !== 0)
+                return track;
+            const kind = (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9);
+            if (kind !== 0)
+                return kind;
+            const date = (b.dateStamp ?? '').localeCompare(a.dateStamp ?? '');
+            if (date !== 0)
+                return date;
+            return a.id.localeCompare(b.id);
+        });
+    }
+    function buildClusterPlan(memberIds, nodeById, adjacency, metrics) {
+        const orderedIds = [...memberIds].sort((a, b) => {
+            const na = nodeById.get(a);
+            const nb = nodeById.get(b);
+            return (adjacency.get(b).length - adjacency.get(a).length ||
+                Number(nb.pinned === true) - Number(na.pinned === true) ||
+                nb.degree - na.degree ||
+                a.localeCompare(b));
+        });
+        const hubId = orderedIds[0];
+        const hub = nodeById.get(hubId);
+        const hubM = metrics.get(hubId);
+        const sats = orderedIds.slice(1).map((id) => nodeById.get(id));
+        const local = [];
+        const push = (n, cx, cy, hubFlag) => {
+            const m = metrics.get(n.id);
+            local.push({ id: n.id, cx, cy, w: m.w, h: PILL_H, displayLabel: m.display, hub: hubFlag });
+        };
+        if (sats.length === 0) {
+            push(hub, 0, 0, true);
+        }
+        else if (sats.length === 1) {
+            // Single pair: stacked vertically, hub above its one linked memory.
+            const sat = sats[0];
+            const offsetY = PILL_H / 2 + PAIR_GAP_Y + PILL_H / 2;
+            push(hub, 0, 0, true);
+            push(sat, 0, offsetY, false);
+        }
+        else {
+            // Hub on the left; satellites in one or more tidy columns on the right.
+            push(hub, 0, 0, true);
+            const columnCount = Math.ceil(sats.length / CLUSTER_COLS_MAX_ROWS);
+            let cursorX = hubM.w / 2 + CLUSTER_COL_GAP;
+            for (let col = 0; col < columnCount; col += 1) {
+                const chunk = sats.slice(col * CLUSTER_COLS_MAX_ROWS, (col + 1) * CLUSTER_COLS_MAX_ROWS);
+                const colW = Math.max(...chunk.map((n) => metrics.get(n.id).w));
+                const colH = chunk.length * PILL_H + (chunk.length - 1) * CLUSTER_ROW_GAP;
+                const startY = -colH / 2;
+                chunk.forEach((n, idx) => {
+                    push(n, cursorX + colW / 2, startY + PILL_H / 2 + idx * (PILL_H + CLUSTER_ROW_GAP), false);
+                });
+                cursorX += colW + CLUSTER_COL_GAP;
+            }
+        }
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const b of local) {
+            minX = Math.min(minX, b.cx - b.w / 2);
+            maxX = Math.max(maxX, b.cx + b.w / 2);
+            minY = Math.min(minY, b.cy - b.h / 2);
+            maxY = Math.max(maxY, b.cy + b.h / 2);
+        }
+        const normalized = local.map((b) => ({
+            ...b,
+            cx: b.cx - minX,
+            cy: b.cy - minY,
+        }));
+        return { hubId, width: maxX - minX, height: maxY - minY, members: normalized };
+    }
+    function computeGlobalLayout(input, nodeById, metrics) {
+        const presentIds = new Set(input.nodes.map((n) => n.id));
+        const adjacency = new Map();
+        for (const n of input.nodes)
+            adjacency.set(n.id, []);
+        for (const e of input.edges) {
+            if (!presentIds.has(e.source) || !presentIds.has(e.target) || e.source === e.target)
+                continue;
+            adjacency.get(e.source).push(e.target);
+            adjacency.get(e.target).push(e.source);
+        }
+        // Connected components (deterministic traversal).
+        const seen = new Set();
+        const components = [];
+        for (const n of input.nodes) {
+            if (seen.has(n.id))
+                continue;
+            const stack = [n.id];
+            seen.add(n.id);
+            const comp = [];
+            while (stack.length > 0) {
+                const cur = stack.pop();
+                comp.push(cur);
+                for (const peer of adjacency.get(cur)) {
+                    if (!seen.has(peer)) {
+                        seen.add(peer);
+                        stack.push(peer);
+                    }
+                }
+            }
+            components.push(comp);
+        }
+        const clusterComponents = components.filter((c) => c.length > 1);
+        const isolatedNodes = input.nodes.filter((n) => adjacency.get(n.id).length === 0);
+        const boxes = new Map();
+        const putBox = (box) => {
+            const off = input.offsets?.[box.id];
+            boxes.set(box.id, off === undefined ? box : { ...box, x: box.x + off.x, y: box.y + off.y });
+        };
+        // ── Connected clusters: plan, shelf-pack, center each row ────────────────
+        const plans = clusterComponents
+            .map((comp) => buildClusterPlan(comp, nodeById, adjacency, metrics))
+            .sort((a, b) => b.height - a.height || b.width - a.width || a.hubId.localeCompare(b.hubId));
+        const rows = [];
+        let rowItems = [];
+        let rowW = 0;
+        let rowH = 0;
+        for (const plan of plans) {
+            const extraW = rowItems.length > 0 ? SHELF_GAP_X + plan.width : plan.width;
+            if (rowItems.length > 0 && rowW + extraW > CONTENT_W) {
+                rows.push({ items: rowItems, width: rowW, height: rowH });
+                rowItems = [];
+                rowW = 0;
+                rowH = 0;
+            }
+            rowW += rowItems.length > 0 ? SHELF_GAP_X + plan.width : plan.width;
+            rowH = Math.max(rowH, plan.height);
+            rowItems.push(plan);
+        }
+        if (rowItems.length > 0)
+            rows.push({ items: rowItems, width: rowW, height: rowH });
+        let cursorY = MARGIN_TOP;
+        for (const row of rows) {
+            let cursorX = MARGIN_X + (CONTENT_W - row.width) / 2;
+            for (const plan of row.items) {
+                const yOffset = cursorY + (row.height - plan.height) / 2;
+                for (const m of plan.members) {
+                    putBox({
+                        id: m.id,
+                        x: cursorX + m.cx,
+                        y: yOffset + m.cy,
+                        w: m.w,
+                        h: m.h,
+                        displayLabel: m.displayLabel,
+                        zone: 'cluster',
+                        hub: m.hub,
+                    });
+                }
+                cursorX += plan.width + SHELF_GAP_X;
+            }
+            cursorY += row.height + SHELF_GAP_Y;
+        }
+        const clustersBottom = rows.length > 0 ? cursorY - SHELF_GAP_Y : MARGIN_TOP;
+        // ── Isolated memories: uniform aligned grid in a quiet tray ──────────────
+        let gridBottom = clustersBottom;
+        let dividerY = null;
+        let isolatedHeadingY = null;
+        if (isolatedNodes.length > 0) {
+            const sorted = sortIsolatedNodes(isolatedNodes);
+            const rawCellW = Math.max(...sorted.map((n) => metrics.get(n.id).w));
+            const cellW = Math.min(rawCellW, pilMaxWidth());
+            const textBudget = cellW - (PILL_PAD_X * 2 + DOT_D + DOT_TEXT_GAP);
+            const cols = Math.max(1, Math.min(sorted.length, Math.floor((CONTENT_W + GRID_GAP_X) / (cellW + GRID_GAP_X))));
+            const rowsCount = Math.ceil(sorted.length / cols);
+            const gridW = cols * cellW + (cols - 1) * GRID_GAP_X;
+            const gridH = rowsCount * PILL_H + (rowsCount - 1) * GRID_GAP_Y;
+            const startX = MARGIN_X + (CONTENT_W - gridW) / 2;
+            if (rows.length > 0) {
+                dividerY = clustersBottom + 26;
+                isolatedHeadingY = dividerY + 21;
+                gridBottom = isolatedHeadingY + 24 + gridH;
+            }
+            else {
+                isolatedHeadingY = MARGIN_TOP + 10;
+                gridBottom = isolatedHeadingY + 24 + gridH;
+            }
+            const gridTop = gridBottom - gridH;
+            sorted.forEach((n, idx) => {
+                const col = idx % cols;
+                const row = Math.floor(idx / cols);
+                // Center a partial final row so the tray stays visually balanced.
+                const itemsInRow = row === rowsCount - 1 ? sorted.length - row * cols : cols;
+                const rowOffset = ((cols - itemsInRow) * (cellW + GRID_GAP_X)) / 2;
+                putBox({
+                    id: n.id,
+                    x: startX + rowOffset + col * (cellW + GRID_GAP_X) + cellW / 2,
+                    y: gridTop + PILL_H / 2 + row * (PILL_H + GRID_GAP_Y),
+                    w: cellW,
+                    h: PILL_H,
+                    displayLabel: truncatePillLabel(n.label, Math.max(24, textBudget)),
+                    zone: 'isolated',
+                    hub: false,
+                });
+            });
+        }
+        const height = Math.round(gridBottom + MARGIN_BOTTOM);
+        const width = CONTENT_W + MARGIN_X * 2;
+        const orderedIds = input.nodes
+            .map((n) => n.id)
+            .sort((a, b) => {
+            const ba = boxes.get(a);
+            const bb = boxes.get(b);
+            if (ba === undefined || bb === undefined)
+                return a.localeCompare(b);
+            return ba.y - bb.y || ba.x - bb.x || a.localeCompare(b);
+        });
+        return {
+            boxes,
+            orderedIds,
+            viewBox: { x: 0, y: 0, width, height },
+            orbitRadii: [],
+            focusCenter: null,
+            dividerY,
+            isolatedHeadingY,
+            clusterCount: plans.length,
+            isolatedCount: isolatedNodes.length,
+        };
+    }
+    function pilMaxWidth() {
+        return PILL_PAD_X * 2 + DOT_D + DOT_TEXT_GAP + MAX_LABEL_PX + 1;
+    }
+    function computeLocalLayout(input, nodeById, metrics) {
+        const focusId = input.focusId ?? null;
+        const hops = input.localHops ?? new Map();
+        const visibleAdj = new Map();
+        for (const n of input.nodes)
+            visibleAdj.set(n.id, 0);
+        for (const e of input.edges) {
+            if (visibleAdj.has(e.source) && visibleAdj.has(e.target)) {
+                visibleAdj.set(e.source, (visibleAdj.get(e.source) ?? 0) + 1);
+                visibleAdj.set(e.target, (visibleAdj.get(e.target) ?? 0) + 1);
+            }
+        }
+        const sortedByHop = (hop) => input.nodes
+            .filter((n) => (hops.get(n.id) ?? 0) === hop && n.id !== focusId)
+            .sort((a, b) => {
+            const na = nodeById.get(a.id);
+            const nb = nodeById.get(b.id);
+            return ((visibleAdj.get(b.id) ?? 0) - (visibleAdj.get(a.id) ?? 0) ||
+                Number(nb.pinned === true) - Number(na.pinned === true) ||
+                nb.degree - na.degree ||
+                a.id.localeCompare(b.id));
+        });
+        const focusNode = focusId !== null ? nodeById.get(focusId) : undefined;
+        const local = new Map();
+        const orbitRadii = [];
+        let previousRadius = 0;
+        for (const hop of [1, 2]) {
+            const ring = sortedByHop(hop);
+            if (ring.length === 0)
+                continue;
+            const widths = ring.map((n) => metrics.get(n.id).w);
+            const maxW = Math.max(...widths);
+            const n = ring.length;
+            const chord = n > 1 ? 2 * Math.sin(Math.PI / n) : 1;
+            const needed = n > 1 ? (maxW + 24) / chord : 0;
+            const base = hop === 1 ? 185 : previousRadius + 138;
+            const radius = Math.max(base, needed);
+            orbitRadii.push(radius);
+            previousRadius = radius;
+            ring.forEach((node, idx) => {
+                const m = metrics.get(node.id);
+                const angle = -Math.PI / 2 + (idx / n) * Math.PI * 2;
+                local.set(node.id, {
+                    id: node.id,
+                    cx: Math.cos(angle) * radius,
+                    cy: Math.sin(angle) * radius,
+                    w: m.w,
+                    h: PILL_H,
+                    displayLabel: m.display,
+                    hub: false,
+                    hop,
+                });
+            });
+        }
+        if (focusNode !== undefined) {
+            const fm = metrics.get(focusNode.id);
+            local.set(focusNode.id, {
+                id: focusNode.id,
+                cx: 0,
+                cy: 0,
+                w: fm.w,
+                h: PILL_H,
+                displayLabel: fm.display,
+                hub: true,
+                hop: 0,
+            });
+        }
+        // Keep the focus pill exactly at the canvas centre: grow symmetrically around (0,0).
+        let maxAbsX = 0;
+        let maxAbsY = 0;
+        let hasBoxes = false;
+        for (const b of local.values()) {
+            hasBoxes = true;
+            maxAbsX = Math.max(maxAbsX, Math.abs(b.cx) + b.w / 2);
+            maxAbsY = Math.max(maxAbsY, Math.abs(b.cy) + b.h / 2);
+        }
+        if (!hasBoxes) {
+            return {
+                boxes: new Map(),
+                orderedIds: [],
+                viewBox: { x: 0, y: 0, width: 900, height: 460 },
+                orbitRadii: [],
+                focusCenter: null,
+                dividerY: null,
+                isolatedHeadingY: null,
+                clusterCount: 0,
+                isolatedCount: 0,
+            };
+        }
+        const width = Math.max(760, Math.ceil(maxAbsX * 2 + LOCAL_MARGIN * 2));
+        const height = Math.max(460, Math.ceil(maxAbsY * 2 + LOCAL_MARGIN * 2));
+        const shiftX = width / 2;
+        const shiftY = height / 2;
+        const boxes = new Map();
+        for (const b of local.values()) {
+            const base = {
+                id: b.id,
+                x: b.cx + shiftX,
+                y: b.cy + shiftY,
+                w: b.w,
+                h: PILL_H,
+                displayLabel: b.displayLabel,
+                zone: 'local',
+                hub: b.hub,
+                ...(b.hop === undefined ? {} : { hop: b.hop }),
+            };
+            const off = input.offsets?.[b.id];
+            boxes.set(b.id, off === undefined ? base : { ...base, x: base.x + off.x, y: base.y + off.y });
+        }
+        const orderedIds = [...boxes.keys()].sort((a, b) => {
+            const ba = boxes.get(a);
+            const bb = boxes.get(b);
+            return ba.y - bb.y || ba.x - bb.x || a.localeCompare(b);
+        });
+        return {
+            boxes,
+            orderedIds,
+            viewBox: { x: 0, y: 0, width, height },
+            orbitRadii,
+            focusCenter: { x: width / 2, y: height / 2 },
+            dividerY: null,
+            isolatedHeadingY: null,
+            clusterCount: 0,
+            isolatedCount: 0,
+        };
+    }
+    /** Deterministic tidy constellation layout used by `GardenAtlasPane`. */
+    function layoutAtlas(input) {
+        const nodeById = new Map(input.nodes.map((n) => [n.id, n]));
+        const metrics = new Map();
+        for (const n of input.nodes) {
+            const display = truncatePillLabel(n.label);
+            metrics.set(n.id, { w: pillWidthForDisplay(display), display });
+        }
+        if (input.mode === 'local' && input.focusId !== null && input.focusId !== undefined && nodeById.has(input.focusId)) {
+            return computeLocalLayout(input, nodeById, metrics);
+        }
+        return computeGlobalLayout(input, nodeById, metrics);
+    }
+    function hashString(text) {
+        let h = 2166136261;
+        for (let i = 0; i < text.length; i += 1) {
+            h ^= text.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+    }
+    /** Quadratic curve between two card-pill boundaries, gently bowed for elegance. */
+    function atlasEdgeCurve(from, to, edgeId, kind) {
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        const fromT = Math.min(Math.abs(ux) < 1e-6 ? Infinity : from.w / 2 / Math.abs(ux), Math.abs(uy) < 1e-6 ? Infinity : from.h / 2 / Math.abs(uy));
+        const toT = Math.min(Math.abs(ux) < 1e-6 ? Infinity : to.w / 2 / Math.abs(ux), Math.abs(uy) < 1e-6 ? Infinity : to.h / 2 / Math.abs(uy));
+        const sx = from.x + ux * (fromT + 2);
+        const sy = from.y + uy * (fromT + 2);
+        const ex = to.x - ux * (toT + 3);
+        const ey = to.y - uy * (toT + 3);
+        const h = hashString(edgeId);
+        const sign = (h & 1) === 0 ? 1 : -1;
+        const base = kind === 'supersedes' ? 18 : kind === 'digested' ? 14 : kind === 'inferred' ? 10 : 12;
+        const magnitude = base * (0.72 + ((h >>> 3) % 5) * 0.07);
+        const mx = (sx + ex) / 2;
+        const my = (sy + ey) / 2;
+        const qx = mx - uy * sign * magnitude;
+        const qy = my + ux * sign * magnitude;
+        return {
+            sx,
+            sy,
+            ex,
+            ey,
+            qx,
+            qy,
+            d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+        };
+    }
+    /** Geometry constants re-exported by the renderer (card radius, dot position). */
+    const ATLAS_PILL = {
+        height: PILL_H,
+        radius: PILL_RADIUS,
+        padX: PILL_PAD_X,
+        dotRadius: DOT_D / 2,
+        dotCenterOffset: PILL_PAD_X + DOT_D / 2,
+        textOffset: PILL_PAD_X + DOT_D + DOT_TEXT_GAP,
+        fontSize: FONT_SIZE,
+    };
     // ── garden-atlas.js ───────────────────────────────────────────
     /**
      * «03 图谱» True Memory-to-Memory Constellation Workbench (`src/ui/garden-atlas.ts`):
@@ -1511,15 +2044,7 @@ window.__ModuleLoader__.load({
      */
 
 
-    const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-    const CANVAS_W = 880;
-    const CANVAS_H = 540;
-    const CENTER_X = CANVAS_W / 2;
-    const CENTER_Y = CANVAS_H / 2;
-    function truncateTitle(text, max = 10) {
-        const clean = text.trim();
-        return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-    }
+
     function jewelColorForMemory(n) {
         if (n.kind === 'decision')
             return 'var(--nm-jewel-decision)';
@@ -1612,194 +2137,6 @@ window.__ModuleLoader__.load({
             }
         }
         return null;
-    }
-    /**
-     * Deterministic frozen constellation layout:
-     *  - Global mode: Golden-angle seed + 120 synchronous force iterations (community & edge attraction,
-     *    node repulsion, soft outer-ring placement for isolated stars).
-     *  - Local ego mode: Pins focus star to center and places 1-hop & 2-hop neighbors on engraved brass rings.
-     */
-    function computeConstellationLayout(input) {
-        const { nodes, edges, scope, focusId, localHops, offsets, priorityIds } = input;
-        const raw = new Map();
-        if (nodes.length === 0)
-            return new Map();
-        // Local Ego Astrolabe Mode
-        if (scope === 'local' && focusId && localHops) {
-            const hop1 = nodes.filter((n) => localHops.get(n.id) === 1).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id));
-            const hop2 = nodes.filter((n) => localHops.get(n.id) === 2).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id));
-            const centerNode = nodes.find((n) => n.id === focusId);
-            if (centerNode) {
-                raw.set(centerNode.id, { node: centerNode, x: CENTER_X, y: CENTER_Y, vx: 0, vy: 0, r: 16 });
-            }
-            hop1.forEach((n, i) => {
-                const ang = -Math.PI / 2 + (i / Math.max(1, hop1.length)) * Math.PI * 2;
-                const rad = hop2.length > 0 ? 138 : 168;
-                raw.set(n.id, {
-                    node: n,
-                    x: CENTER_X + Math.cos(ang) * rad,
-                    y: CENTER_Y + Math.sin(ang) * rad,
-                    vx: 0,
-                    vy: 0,
-                    r: Math.min(15, 10 + n.degree * 1.1),
-                });
-            });
-            hop2.forEach((n, i) => {
-                const ang = -Math.PI / 2 + Math.PI / Math.max(4, hop2.length) + (i / Math.max(1, hop2.length)) * Math.PI * 2;
-                raw.set(n.id, {
-                    node: n,
-                    x: CENTER_X + Math.cos(ang) * 232,
-                    y: CENTER_Y + Math.sin(ang) * 232,
-                    vx: 0,
-                    vy: 0,
-                    r: Math.min(13, 9 + n.degree * 0.8),
-                });
-            });
-        }
-        else {
-            // Global Organic Constellation: separate connected vs isolated so isolated stars never crush clusters
-            const sorted = [...nodes].sort((a, b) => b.degree - a.degree || a.community - b.community || a.id.localeCompare(b.id));
-            const connected = sorted.filter((n) => n.degree > 0);
-            const isolated = sorted.filter((n) => n.degree === 0);
-            const seedList = connected.length > 0 ? connected : sorted;
-            seedList.forEach((n, i) => {
-                const rad = seedList.length === 1 ? 0 : 48 + Math.sqrt(i + 1) * (connected.length > 14 ? 46 : 58);
-                const ang = i * GOLDEN_ANGLE;
-                // Subtle horizontal bias by track when viewing all tracks so Work & Companion subtly breathe apart
-                const trackBias = n.track === 'companion' ? 36 : -36;
-                const r = Math.min(16, 9.5 + Math.min(5, n.degree) * 1.2 + (n.pinned ? 1.5 : 0));
-                raw.set(n.id, {
-                    node: n,
-                    x: CENTER_X + Math.cos(ang) * rad + (connected.length > 1 ? trackBias : 0),
-                    y: CENTER_Y + Math.sin(ang) * rad * 0.78,
-                    vx: 0,
-                    vy: 0,
-                    r,
-                });
-            });
-            // 120 synchronous deterministic force ticks on connected subgraph
-            const simNodes = [...raw.values()];
-            const simEdges = edges.filter((e) => raw.has(e.source) && raw.has(e.target));
-            const repulseK = simNodes.length > 20 ? 8400 : 12500;
-            const idealLen = simNodes.length > 20 ? 132 : 168;
-            for (let iter = 0; iter < 120; iter += 1) {
-                const cooling = 1 - iter / 135;
-                // Pairwise repulsion + gentle same-community cohesion
-                for (let i = 0; i < simNodes.length; i += 1) {
-                    const a = simNodes[i];
-                    for (let j = i + 1; j < simNodes.length; j += 1) {
-                        const b = simNodes[j];
-                        let dx = b.x - a.x;
-                        let dy = b.y - a.y;
-                        const distSq = dx * dx + dy * dy + 0.01;
-                        const dist = Math.sqrt(distSq);
-                        const minSep = a.r + b.r + 54;
-                        const rep = repulseK / distSq + (dist < minSep ? (minSep - dist) * 0.45 : 0);
-                        dx /= dist;
-                        dy /= dist;
-                        a.vx -= dx * rep;
-                        a.vy -= dy * rep;
-                        b.vx += dx * rep;
-                        b.vy += dy * rep;
-                        if (a.node.community === b.node.community && dist > idealLen * 1.15) {
-                            const coh = 0.012 * (dist - idealLen);
-                            a.vx += dx * coh;
-                            a.vy += dy * coh;
-                            b.vx -= dx * coh;
-                            b.vy -= dy * coh;
-                        }
-                    }
-                }
-                // Edge spring attraction (hard edges pull slightly tighter than inferred edges)
-                for (const e of simEdges) {
-                    const a = raw.get(e.source);
-                    const b = raw.get(e.target);
-                    if (!a || !b)
-                        continue;
-                    const dx = b.x - a.x;
-                    const dy = b.y - a.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy) + 0.01;
-                    const targetLen = e.kind === 'inferred' ? idealLen * 1.18 : idealLen * 0.88;
-                    const stiffness = e.kind === 'inferred' ? 0.024 : 0.048;
-                    const force = (dist - targetLen) * stiffness;
-                    const fx = (dx / dist) * force;
-                    const fy = (dy / dist) * force;
-                    a.vx += fx;
-                    a.vy += fy;
-                    b.vx -= fx;
-                    b.vy -= fy;
-                }
-                // Mild centering gravity & damping
-                for (const p of simNodes) {
-                    p.vx += (CENTER_X - p.x) * 0.014;
-                    p.vy += (CENTER_Y - p.y) * 0.016;
-                    p.vx *= 0.72;
-                    p.vy *= 0.72;
-                    const maxStep = 14 * cooling + 1.5;
-                    const step = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-                    if (step > maxStep) {
-                        p.vx = (p.vx / step) * maxStep;
-                        p.vy = (p.vy / step) * maxStep;
-                    }
-                    p.x = Math.max(66, Math.min(CANVAS_W - 66, p.x + p.vx));
-                    p.y = Math.max(58, Math.min(CANVAS_H - 64, p.y + p.vy));
-                }
-            }
-            // Place isolated stars gracefully along the quiet lower/outer margin arc so they never scatter randomly
-            if (connected.length > 0 && isolated.length > 0) {
-                isolated.forEach((n, idx) => {
-                    const ratio = isolated.length === 1 ? 0.5 : idx / (isolated.length - 1);
-                    const ang = Math.PI * 0.16 + ratio * Math.PI * 0.68;
-                    const x = CENTER_X + Math.cos(ang) * 355;
-                    const y = Math.min(CANVAS_H - 54, CENTER_Y + 62 + Math.sin(ang) * 185);
-                    raw.set(n.id, { node: n, x, y, vx: 0, vy: 0, r: 9.5 });
-                });
-            }
-        }
-        // Apply user-dragged node offsets
-        const positioned = [...raw.values()].map((p) => {
-            const off = offsets[p.node.id];
-            return {
-                node: p.node,
-                x: p.x + (off?.x ?? 0),
-                y: p.y + (off?.y ?? 0),
-                r: p.r,
-            };
-        });
-        // Collision-aware label visibility (priority nodes always shown; lower-priority skipped on overlap)
-        const labelOrder = [...positioned].sort((a, b) => {
-            const pa = priorityIds.has(a.node.id) ? 1 : 0;
-            const pb = priorityIds.has(b.node.id) ? 1 : 0;
-            if (pa !== pb)
-                return pb - pa;
-            if (a.node.pinned !== b.node.pinned)
-                return a.node.pinned ? -1 : 1;
-            if (a.node.degree !== b.node.degree)
-                return b.node.degree - a.node.degree;
-            return b.node.vitality.score - a.node.vitality.score;
-        });
-        const occupied = [];
-        const showLabelSet = new Set();
-        for (const item of labelOrder) {
-            const textW = Math.min(10, item.node.label.length) * 10.5 + 10;
-            const box = {
-                x0: item.x - textW / 2,
-                y0: item.y + item.r + 3,
-                x1: item.x + textW / 2,
-                y1: item.y + item.r + 19,
-            };
-            const mustShow = priorityIds.has(item.node.id);
-            const collides = occupied.some((b) => !(box.x1 < b.x0 || box.x0 > b.x1 || box.y1 < b.y0 || box.y0 > b.y1));
-            if (mustShow || !collides) {
-                showLabelSet.add(item.node.id);
-                occupied.push(box);
-            }
-        }
-        const out = new Map();
-        for (const item of positioned) {
-            out.set(item.node.id, { ...item, showLabel: showLabelSet.has(item.node.id) });
-        }
-        return out;
     }
     function GardenAtlasPane(props) {
         const [data, setData] = useState(props.initialData ?? null);
@@ -1938,20 +2275,13 @@ window.__ModuleLoader__.load({
             }
         }
         const hasSpotlight = spotlightNodes.size > 0;
-        const priorityLabels = new Set([
-            ...spotlightNodes,
-            ...(data?.graph.hubIds.slice(0, 4) ?? []),
-        ]);
-        if (pathEnds.start)
-            priorityLabels.add(pathEnds.start);
-        const placed = computeConstellationLayout({
+        const layout = layoutAtlas({
             nodes: visibleNodes,
             edges: visibleEdges,
-            scope,
-            focusId: localFocusId,
-            localHops: localSub?.hops ?? null,
+            mode: scope,
+            focusId: scope === 'local' ? localFocusId : null,
+            localHops: scope === 'local' ? (localSub?.hops ?? null) : null,
             offsets: nodeOffsets,
-            priorityIds: priorityLabels,
         });
         const selectedNode = effectiveSelectedId ? (visibleNodeMap.get(effectiveSelectedId) ?? allNodes.find((n) => n.id === effectiveSelectedId) ?? null) : null;
         const selectedMemory = selectedNode ? (memoriesById[selectedNode.memoryId] ?? null) : null;
@@ -2044,18 +2374,18 @@ window.__ModuleLoader__.load({
             key: id,
             id,
             viewBox: '0 0 10 10',
-            refX: 8,
+            refX: 9,
             refY: 5,
-            markerWidth: 6,
-            markerHeight: 6,
+            markerWidth: 7,
+            markerHeight: 7,
             orient: 'auto-start-reverse',
-        }, h('path', { d: 'M 1.5 1.8 L 8.5 5 L 1.5 8.2 z', fill: color }));
+        }, h('path', { d: 'M 1 1.6 L 9 5 L 1 8.4 z', fill: color }));
         const svgDefs = [
-            arrowMarker('nm-arr-sup', 'var(--nm-danger)'),
-            arrowMarker('nm-arr-dig', 'var(--nm-gold)'),
-            arrowMarker('nm-arr-man', 'var(--nm-thread)'),
+            arrowMarker('nm-arr-sup', 'var(--nm-edge-sup)'),
+            arrowMarker('nm-arr-dig', 'var(--nm-edge-dig)'),
+            arrowMarker('nm-arr-man', 'var(--nm-edge-man)'),
         ];
-        return h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记忆星图 · 条目关系与新陈代谢'), h('span', { className: 'nm-sec-sub' }, `记忆 ${String(stats.totalNodes)} · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 孤岛 ${String(stats.isolatedCount)} · 褪色 ${String(stats.fadedCount)}`)), 
+        return h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记忆星图 · 条目关系与新陈代谢'), h('span', { className: 'nm-sec-sub' }, `记忆 ${String(stats.totalNodes)} · 星群 ${String(stats.communityCount)} 组 · 相连 ${String(stats.totalNodes - stats.isolatedCount)} 条 · 散星 ${String(stats.isolatedCount)} 条 · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 褪色 ${String(stats.fadedCount)}`)), 
         // Controls Toolbar
         h('div', { className: 'nm-atlas-bar' }, h('div', { className: 'nm-row' }, h('button', {
             type: 'button',
@@ -2135,7 +2465,7 @@ window.__ModuleLoader__.load({
                 onWheel: onCanvasWheel,
             }, h('svg', {
                 className: 'nm-atlas-svg',
-                viewBox: `0 0 ${String(CANVAS_W)} ${String(CANVAS_H)}`,
+                viewBox: `0 0 ${String(layout.viewBox.width)} ${String(layout.viewBox.height)}`,
                 role: 'img',
                 'aria-label': '记忆关系星图',
                 onClick: (e) => {
@@ -2145,33 +2475,48 @@ window.__ModuleLoader__.load({
                     }
                 },
             }, h('defs', null, ...svgDefs), h('g', {
-                transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${CENTER_X.toFixed(1)} ${CENTER_Y.toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-CENTER_X).toFixed(1)} ${(-CENTER_Y).toFixed(1)})`,
+                transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${(layout.viewBox.width / 2).toFixed(1)} ${(layout.viewBox.height / 2).toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-layout.viewBox.width / 2).toFixed(1)} ${(-layout.viewBox.height / 2).toFixed(1)})`,
             }, 
-            // Engraved subtle brass compass rings (stronger in local ego mode, whispers in global mode)
-            h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 138 : 155, className: 'nm-atlas-orbit' }), h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 232 : 265, className: 'nm-atlas-orbit' }), h('line', { x1: CENTER_X - 280, y1: CENTER_Y, x2: CENTER_X + 280, y2: CENTER_Y, className: 'nm-atlas-guide' }), h('line', { x1: CENTER_X, y1: CENTER_Y - 245, x2: CENTER_X, y2: CENTER_Y + 245, className: 'nm-atlas-guide' }), 
-            // Edges Layer (trimmed cleanly to orb rim so arrowheads kiss the node boundary)
-            ...visibleEdges.map((edge) => {
-                const a = placed.get(edge.source);
-                const b = placed.get(edge.target);
+            // Local ego mode keeps quiet brass orbit rings at the real ring radii.
+            ...(scope === 'local' && layout.focusCenter !== null
+                ? layout.orbitRadii.map((radius, index) => h('circle', {
+                    key: `orbit-${String(index)}`,
+                    cx: layout.focusCenter.x,
+                    cy: layout.focusCenter.y,
+                    r: radius,
+                    className: 'nm-atlas-orbit',
+                }))
+                : []), 
+            // Divider + caption introducing the tidy tray of not-yet-linked memories.
+            layout.dividerY !== null
+                ? h('line', {
+                    x1: 150,
+                    y1: layout.dividerY,
+                    x2: layout.viewBox.width - 150,
+                    y2: layout.dividerY,
+                    className: 'nm-atlas-divider',
+                })
+                : null, layout.isolatedHeadingY !== null && layout.isolatedCount > 0
+                ? h('text', {
+                    x: layout.viewBox.width / 2,
+                    y: layout.isolatedHeadingY,
+                    textAnchor: 'middle',
+                    className: 'nm-atlas-zone-label',
+                }, layout.clusterCount > 0
+                    ? `散星 · ${String(layout.isolatedCount)} 条尚未相连的记忆`
+                    : `星尘 · ${String(layout.isolatedCount)} 条尚未相连的记忆`)
+                : null, 
+            // Edges Layer: curves anchored on the card-pill rims (inferred first, hard ties above).
+            ...[...visibleEdges]
+                .sort((a, b) => Number(a.kind === 'inferred') - Number(b.kind === 'inferred') || a.id.localeCompare(b.id))
+                .map((edge) => {
+                const a = layout.boxes.get(edge.source);
+                const b = layout.boxes.get(edge.target);
                 if (!a || !b)
                     return null;
                 const lit = spotlightEdges.has(edge.id);
                 const dimmed = (hasSpotlight && !lit) || (metabolismLens && !lit);
-                const dx = b.x - a.x;
-                const dy = b.y - a.y;
-                const len = Math.sqrt(dx * dx + dy * dy) || 1;
-                const ux = dx / len;
-                const uy = dy / len;
-                const sx = a.x + ux * (a.r + 2);
-                const sy = a.y + uy * (a.r + 2);
-                const ex = b.x - ux * (b.r + 4);
-                const ey = b.y - uy * (b.r + 4);
-                const mx = (sx + ex) / 2;
-                const my = (sy + ey) / 2;
-                const curveOffset = edge.kind === 'supersedes' ? 24 : edge.kind === 'inferred' ? -15 : 14;
-                const qx = mx - uy * curveOffset;
-                const qy = my + ux * curveOffset;
-                const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+                const curve = atlasEdgeCurve(a, b, edge.id, edge.kind);
                 const markerEnd = edge.kind === 'supersedes'
                     ? 'url(#nm-arr-sup)'
                     : edge.kind === 'digested'
@@ -2181,14 +2526,17 @@ window.__ModuleLoader__.load({
                             : undefined;
                 return h('path', {
                     key: edge.id,
-                    d,
+                    d: curve.d,
                     markerEnd,
                     className: `nm-atlas-edge nm-edge-${edge.kind} ${lit ? 'nm-edge-lit' : ''} ${dimmed ? 'nm-atlas-dim' : ''}`,
                 }, h('title', null, `${edge.label}${edge.reason ? `：${edge.reason}` : ''}`));
             }), 
-            // Memory Jewel-Glass Orbs (clean luminous spheres with soft aura halo)
-            ...[...placed.values()].map((star) => {
-                const n = star.node;
+            // Memory Cards: each memory is a crisp gilt-edged pill tinted by kind.
+            ...layout.orderedIds.map((id) => {
+                const box = layout.boxes.get(id);
+                const n = visibleNodeMap.get(id);
+                if (!box || !n)
+                    return null;
                 const isSelected = effectiveSelectedId === n.id || pathEnds.start === n.id || pathEnds.end === n.id;
                 const isLit = spotlightNodes.has(n.id);
                 const isFaded = n.vitality.phase === 'faded' || n.vitality.phase === 'dormant';
@@ -2200,67 +2548,67 @@ window.__ModuleLoader__.load({
                     : metabolismLens && isFaded
                         ? 1
                         : n.vitality.phase === 'dormant'
-                            ? 0.42
+                            ? 0.46
                             : n.vitality.phase === 'faded'
-                                ? 0.62
+                                ? 0.66
                                 : n.vitality.phase === 'settling'
-                                    ? 0.88
+                                    ? 0.9
                                     : 1;
+                const showHalo = isSelected || n.pinned || box.hub || (metabolismLens && isFaded && !dimmed);
+                const haloStroke = metabolismLens && isFaded
+                    ? 'var(--nm-warn)'
+                    : isSelected
+                        ? 'var(--nm-gold)'
+                        : n.pinned
+                            ? 'var(--nm-gold)'
+                            : tone;
                 return h('g', {
                     key: n.id,
                     'data-star-id': n.id,
-                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
+                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${box.hub ? 'nm-node-hub' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
                     style: baseOpacity !== undefined ? { opacity: baseOpacity } : undefined,
                     onClick: (e) => onStarClick(n.id, e),
-                }, h('title', null, `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`), 
-                // Soft luminous outer aura
-                h('circle', {
-                    cx: star.x,
-                    cy: star.y,
-                    r: star.r + (isSelected ? 8.5 : 5.5),
-                    className: `nm-star-aura ${isSelected ? 'nm-aura-sel' : ''}`,
-                    fill: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
-                }), 
-                // Optional fine champagne-gold crown ring for selected / pinned / hub stars
-                isSelected || n.pinned || (metabolismLens && isFaded)
-                    ? h('circle', {
-                        cx: star.x,
-                        cy: star.y,
-                        r: star.r + (isSelected ? 4.2 : 3),
-                        className: 'nm-node-halo',
-                        stroke: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
+                }, h('title', null, `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`), showHalo
+                    ? h('rect', {
+                        x: box.x - box.w / 2 - (isSelected ? 4 : 3),
+                        y: box.y - box.h / 2 - (isSelected ? 4 : 3),
+                        width: box.w + (isSelected ? 8 : 6),
+                        height: box.h + (isSelected ? 8 : 6),
+                        rx: ATLAS_PILL.radius + (isSelected ? 3 : 2),
+                        className: `nm-node-halo ${isSelected ? 'nm-node-halo-sel' : ''} ${n.pinned && !isSelected ? 'nm-node-halo-pin' : ''}`,
+                        style: { stroke: haloStroke },
                     })
-                    : null, 
-                // Translucent jewel-glass sphere body
-                h('circle', {
-                    cx: star.x,
-                    cy: star.y,
-                    r: star.r,
-                    className: 'nm-node-disc',
-                    style: {
-                        fill: tone,
-                        fillOpacity: isSelected ? 0.78 : 0.30,
-                        stroke: tone,
-                    },
-                }), 
-                // Concentrated luminous jewel core dot
-                h('circle', {
-                    cx: star.x,
-                    cy: star.y,
-                    r: Math.max(2.4, star.r * 0.28),
-                    className: 'nm-star-core',
+                    : null, h('rect', {
+                    x: box.x - box.w / 2,
+                    y: box.y - box.h / 2,
+                    width: box.w,
+                    height: box.h,
+                    rx: ATLAS_PILL.radius,
+                    className: `nm-node-pill ${isSelected ? 'nm-node-sel-pill' : ''}`,
+                    style: { '--nm-node-tone': tone },
+                }), h('circle', {
+                    cx: box.x - box.w / 2 + ATLAS_PILL.dotCenterOffset,
+                    cy: box.y,
+                    r: ATLAS_PILL.dotRadius,
+                    className: 'nm-node-dot',
                     fill: tone,
-                }), star.showLabel
-                    ? h('text', {
-                        x: star.x,
-                        y: star.y + star.r + 15,
-                        textAnchor: 'middle',
-                        className: 'nm-node-label',
-                    }, truncateTitle(n.label, 11))
+                }), h('text', {
+                    x: box.x - box.w / 2 + ATLAS_PILL.textOffset,
+                    y: box.y,
+                    dy: '0.36em',
+                    className: 'nm-node-label',
+                }, box.displayLabel), n.pinned
+                    ? h('circle', {
+                        cx: box.x + box.w / 2 - 10,
+                        cy: box.y,
+                        r: 2.1,
+                        className: 'nm-pin-dot',
+                        fill: 'var(--nm-gold)',
+                    })
                     : null);
             }))), h('div', { className: 'nm-atlas-hint' }, metabolismLens
                 ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远星或织合'
-                : '虚线为纯离线内容推断关联（悬停或点选看理由）· 可拖拽单个星点微调 · 滚轮缩放')), 
+                : '虚线为纯离线内容推断的柔性关联（悬停或点选看理由）· 卡片可拖拽微调 · 滚轮缩放 · 点选查看详情')), 
         // Selected Memory Inspector + Relations + Metabolism + Manual Link
         selectedNode && selectedMemory
             ? h('div', { className: 'nm-atlas-inspector' }, h(CollectorTicket, {

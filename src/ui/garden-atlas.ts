@@ -21,29 +21,11 @@ import {
   type PanelMemory,
 } from './api.js'
 import type { Child, VNode } from './react-env.js'
+import { ATLAS_PILL, atlasEdgeCurve, layoutAtlas } from './atlas-geometry.js'
 import { CollectorTicket, FrameCorners } from './theme.js'
 
 type AtlasScope = 'global' | 'local'
 type AtlasTrackFilter = 'all' | 'work' | 'companion'
-
-interface PlacedStar {
-  readonly node: GraphNodeItem
-  readonly x: number
-  readonly y: number
-  readonly r: number
-  readonly showLabel: boolean
-}
-
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
-const CANVAS_W = 880
-const CANVAS_H = 540
-const CENTER_X = CANVAS_W / 2
-const CENTER_Y = CANVAS_H / 2
-
-function truncateTitle(text: string, max = 10): string {
-  const clean = text.trim()
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
-}
 
 function jewelColorForMemory(n: GraphNodeItem): string {
   if (n.kind === 'decision') return 'var(--nm-jewel-decision)'
@@ -135,208 +117,6 @@ function findShortestPath(
     }
   }
   return null
-}
-
-/**
- * Deterministic frozen constellation layout:
- *  - Global mode: Golden-angle seed + 120 synchronous force iterations (community & edge attraction,
- *    node repulsion, soft outer-ring placement for isolated stars).
- *  - Local ego mode: Pins focus star to center and places 1-hop & 2-hop neighbors on engraved brass rings.
- */
-function computeConstellationLayout(input: {
-  nodes: readonly GraphNodeItem[]
-  edges: readonly GraphEdgeItem[]
-  scope: AtlasScope
-  focusId: string | null
-  localHops: ReadonlyMap<string, number> | null
-  offsets: Readonly<Record<string, { x: number; y: number }>>
-  priorityIds: ReadonlySet<string>
-}): Map<string, PlacedStar> {
-  const { nodes, edges, scope, focusId, localHops, offsets, priorityIds } = input
-  const raw = new Map<string, { node: GraphNodeItem; x: number; y: number; vx: number; vy: number; r: number }>()
-  if (nodes.length === 0) return new Map()
-
-  // Local Ego Astrolabe Mode
-  if (scope === 'local' && focusId && localHops) {
-    const hop1 = nodes.filter((n) => localHops.get(n.id) === 1).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
-    const hop2 = nodes.filter((n) => localHops.get(n.id) === 2).sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
-    const centerNode = nodes.find((n) => n.id === focusId)
-    if (centerNode) {
-      raw.set(centerNode.id, { node: centerNode, x: CENTER_X, y: CENTER_Y, vx: 0, vy: 0, r: 16 })
-    }
-    hop1.forEach((n, i) => {
-      const ang = -Math.PI / 2 + (i / Math.max(1, hop1.length)) * Math.PI * 2
-      const rad = hop2.length > 0 ? 138 : 168
-      raw.set(n.id, {
-        node: n,
-        x: CENTER_X + Math.cos(ang) * rad,
-        y: CENTER_Y + Math.sin(ang) * rad,
-        vx: 0,
-        vy: 0,
-        r: Math.min(15, 10 + n.degree * 1.1),
-      })
-    })
-    hop2.forEach((n, i) => {
-      const ang = -Math.PI / 2 + Math.PI / Math.max(4, hop2.length) + (i / Math.max(1, hop2.length)) * Math.PI * 2
-      raw.set(n.id, {
-        node: n,
-        x: CENTER_X + Math.cos(ang) * 232,
-        y: CENTER_Y + Math.sin(ang) * 232,
-        vx: 0,
-        vy: 0,
-        r: Math.min(13, 9 + n.degree * 0.8),
-      })
-    })
-  } else {
-    // Global Organic Constellation: separate connected vs isolated so isolated stars never crush clusters
-    const sorted = [...nodes].sort((a, b) => b.degree - a.degree || a.community - b.community || a.id.localeCompare(b.id))
-    const connected = sorted.filter((n) => n.degree > 0)
-    const isolated = sorted.filter((n) => n.degree === 0)
-
-    const seedList = connected.length > 0 ? connected : sorted
-    seedList.forEach((n, i) => {
-      const rad = seedList.length === 1 ? 0 : 48 + Math.sqrt(i + 1) * (connected.length > 14 ? 46 : 58)
-      const ang = i * GOLDEN_ANGLE
-      // Subtle horizontal bias by track when viewing all tracks so Work & Companion subtly breathe apart
-      const trackBias = n.track === 'companion' ? 36 : -36
-      const r = Math.min(16, 9.5 + Math.min(5, n.degree) * 1.2 + (n.pinned ? 1.5 : 0))
-      raw.set(n.id, {
-        node: n,
-        x: CENTER_X + Math.cos(ang) * rad + (connected.length > 1 ? trackBias : 0),
-        y: CENTER_Y + Math.sin(ang) * rad * 0.78,
-        vx: 0,
-        vy: 0,
-        r,
-      })
-    })
-
-    // 120 synchronous deterministic force ticks on connected subgraph
-    const simNodes = [...raw.values()]
-    const simEdges = edges.filter((e) => raw.has(e.source) && raw.has(e.target))
-    const repulseK = simNodes.length > 20 ? 8400 : 12500
-    const idealLen = simNodes.length > 20 ? 132 : 168
-
-    for (let iter = 0; iter < 120; iter += 1) {
-      const cooling = 1 - iter / 135
-      // Pairwise repulsion + gentle same-community cohesion
-      for (let i = 0; i < simNodes.length; i += 1) {
-        const a = simNodes[i]!
-        for (let j = i + 1; j < simNodes.length; j += 1) {
-          const b = simNodes[j]!
-          let dx = b.x - a.x
-          let dy = b.y - a.y
-          const distSq = dx * dx + dy * dy + 0.01
-          const dist = Math.sqrt(distSq)
-          const minSep = a.r + b.r + 54
-          const rep = repulseK / distSq + (dist < minSep ? (minSep - dist) * 0.45 : 0)
-          dx /= dist
-          dy /= dist
-          a.vx -= dx * rep
-          a.vy -= dy * rep
-          b.vx += dx * rep
-          b.vy += dy * rep
-          if (a.node.community === b.node.community && dist > idealLen * 1.15) {
-            const coh = 0.012 * (dist - idealLen)
-            a.vx += dx * coh
-            a.vy += dy * coh
-            b.vx -= dx * coh
-            b.vy -= dy * coh
-          }
-        }
-      }
-      // Edge spring attraction (hard edges pull slightly tighter than inferred edges)
-      for (const e of simEdges) {
-        const a = raw.get(e.source)
-        const b = raw.get(e.target)
-        if (!a || !b) continue
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const dist = Math.sqrt(dx * dx + dy * dy) + 0.01
-        const targetLen = e.kind === 'inferred' ? idealLen * 1.18 : idealLen * 0.88
-        const stiffness = e.kind === 'inferred' ? 0.024 : 0.048
-        const force = (dist - targetLen) * stiffness
-        const fx = (dx / dist) * force
-        const fy = (dy / dist) * force
-        a.vx += fx
-        a.vy += fy
-        b.vx -= fx
-        b.vy -= fy
-      }
-      // Mild centering gravity & damping
-      for (const p of simNodes) {
-        p.vx += (CENTER_X - p.x) * 0.014
-        p.vy += (CENTER_Y - p.y) * 0.016
-        p.vx *= 0.72
-        p.vy *= 0.72
-        const maxStep = 14 * cooling + 1.5
-        const step = Math.sqrt(p.vx * p.vx + p.vy * p.vy)
-        if (step > maxStep) {
-          p.vx = (p.vx / step) * maxStep
-          p.vy = (p.vy / step) * maxStep
-        }
-        p.x = Math.max(66, Math.min(CANVAS_W - 66, p.x + p.vx))
-        p.y = Math.max(58, Math.min(CANVAS_H - 64, p.y + p.vy))
-      }
-    }
-
-    // Place isolated stars gracefully along the quiet lower/outer margin arc so they never scatter randomly
-    if (connected.length > 0 && isolated.length > 0) {
-      isolated.forEach((n, idx) => {
-        const ratio = isolated.length === 1 ? 0.5 : idx / (isolated.length - 1)
-        const ang = Math.PI * 0.16 + ratio * Math.PI * 0.68
-        const x = CENTER_X + Math.cos(ang) * 355
-        const y = Math.min(CANVAS_H - 54, CENTER_Y + 62 + Math.sin(ang) * 185)
-        raw.set(n.id, { node: n, x, y, vx: 0, vy: 0, r: 9.5 })
-      })
-    }
-  }
-
-  // Apply user-dragged node offsets
-  const positioned = [...raw.values()].map((p) => {
-    const off = offsets[p.node.id]
-    return {
-      node: p.node,
-      x: p.x + (off?.x ?? 0),
-      y: p.y + (off?.y ?? 0),
-      r: p.r,
-    }
-  })
-
-  // Collision-aware label visibility (priority nodes always shown; lower-priority skipped on overlap)
-  const labelOrder = [...positioned].sort((a, b) => {
-    const pa = priorityIds.has(a.node.id) ? 1 : 0
-    const pb = priorityIds.has(b.node.id) ? 1 : 0
-    if (pa !== pb) return pb - pa
-    if (a.node.pinned !== b.node.pinned) return a.node.pinned ? -1 : 1
-    if (a.node.degree !== b.node.degree) return b.node.degree - a.node.degree
-    return b.node.vitality.score - a.node.vitality.score
-  })
-
-  const occupied: { x0: number; y0: number; x1: number; y1: number }[] = []
-  const showLabelSet = new Set<string>()
-  for (const item of labelOrder) {
-    const textW = Math.min(10, item.node.label.length) * 10.5 + 10
-    const box = {
-      x0: item.x - textW / 2,
-      y0: item.y + item.r + 3,
-      x1: item.x + textW / 2,
-      y1: item.y + item.r + 19,
-    }
-    const mustShow = priorityIds.has(item.node.id)
-    const collides = occupied.some(
-      (b) => !(box.x1 < b.x0 || box.x0 > b.x1 || box.y1 < b.y0 || box.y0 > b.y1),
-    )
-    if (mustShow || !collides) {
-      showLabelSet.add(item.node.id)
-      occupied.push(box)
-    }
-  }
-
-  const out = new Map<string, PlacedStar>()
-  for (const item of positioned) {
-    out.set(item.node.id, { ...item, showLabel: showLabelSet.has(item.node.id) })
-  }
-  return out
 }
 
 export function GardenAtlasPane(props: {
@@ -500,20 +280,13 @@ export function GardenAtlasPane(props: {
   }
   const hasSpotlight = spotlightNodes.size > 0
 
-  const priorityLabels = new Set<string>([
-    ...spotlightNodes,
-    ...(data?.graph.hubIds.slice(0, 4) ?? []),
-  ])
-  if (pathEnds.start) priorityLabels.add(pathEnds.start)
-
-  const placed = computeConstellationLayout({
+  const layout = layoutAtlas({
     nodes: visibleNodes,
     edges: visibleEdges,
-    scope,
-    focusId: localFocusId,
-    localHops: localSub?.hops ?? null,
+    mode: scope,
+    focusId: scope === 'local' ? localFocusId : null,
+    localHops: scope === 'local' ? (localSub?.hops ?? null) : null,
     offsets: nodeOffsets,
-    priorityIds: priorityLabels,
   })
 
   const selectedNode = effectiveSelectedId ? (visibleNodeMap.get(effectiveSelectedId) ?? allNodes.find((n) => n.id === effectiveSelectedId) ?? null) : null
@@ -609,18 +382,18 @@ export function GardenAtlasPane(props: {
         key: id,
         id,
         viewBox: '0 0 10 10',
-        refX: 8,
+        refX: 9,
         refY: 5,
-        markerWidth: 6,
-        markerHeight: 6,
+        markerWidth: 7,
+        markerHeight: 7,
         orient: 'auto-start-reverse',
       },
-      h('path', { d: 'M 1.5 1.8 L 8.5 5 L 1.5 8.2 z', fill: color }),
+      h('path', { d: 'M 1 1.6 L 9 5 L 1 8.4 z', fill: color }),
     )
   const svgDefs: Child[] = [
-    arrowMarker('nm-arr-sup', 'var(--nm-danger)'),
-    arrowMarker('nm-arr-dig', 'var(--nm-gold)'),
-    arrowMarker('nm-arr-man', 'var(--nm-thread)'),
+    arrowMarker('nm-arr-sup', 'var(--nm-edge-sup)'),
+    arrowMarker('nm-arr-dig', 'var(--nm-edge-dig)'),
+    arrowMarker('nm-arr-man', 'var(--nm-edge-man)'),
   ]
 
   return h(
@@ -634,7 +407,7 @@ export function GardenAtlasPane(props: {
       h(
         'span',
         { className: 'nm-sec-sub' },
-        `记忆 ${String(stats.totalNodes)} · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 孤岛 ${String(stats.isolatedCount)} · 褪色 ${String(stats.fadedCount)}`,
+        `记忆 ${String(stats.totalNodes)} · 星群 ${String(stats.communityCount)} 组 · 相连 ${String(stats.totalNodes - stats.isolatedCount)} 条 · 散星 ${String(stats.isolatedCount)} 条 · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 褪色 ${String(stats.fadedCount)}`,
       ),
     ),
 
@@ -799,7 +572,7 @@ export function GardenAtlasPane(props: {
             'svg',
             {
               className: 'nm-atlas-svg',
-              viewBox: `0 0 ${String(CANVAS_W)} ${String(CANVAS_H)}`,
+              viewBox: `0 0 ${String(layout.viewBox.width)} ${String(layout.viewBox.height)}`,
               role: 'img',
               'aria-label': '记忆关系星图',
               onClick: (e: MouseEvent) => {
@@ -812,59 +585,81 @@ export function GardenAtlasPane(props: {
             h(
               'g',
               {
-                transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${CENTER_X.toFixed(1)} ${CENTER_Y.toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-CENTER_X).toFixed(1)} ${(-CENTER_Y).toFixed(1)})`,
+                transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${(layout.viewBox.width / 2).toFixed(1)} ${(layout.viewBox.height / 2).toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-layout.viewBox.width / 2).toFixed(1)} ${(-layout.viewBox.height / 2).toFixed(1)})`,
               },
-              // Engraved subtle brass compass rings (stronger in local ego mode, whispers in global mode)
-              h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 138 : 155, className: 'nm-atlas-orbit' }),
-              h('circle', { cx: CENTER_X, cy: CENTER_Y, r: scope === 'local' ? 232 : 265, className: 'nm-atlas-orbit' }),
-              h('line', { x1: CENTER_X - 280, y1: CENTER_Y, x2: CENTER_X + 280, y2: CENTER_Y, className: 'nm-atlas-guide' }),
-              h('line', { x1: CENTER_X, y1: CENTER_Y - 245, x2: CENTER_X, y2: CENTER_Y + 245, className: 'nm-atlas-guide' }),
+              // Local ego mode keeps quiet brass orbit rings at the real ring radii.
+              ...(scope === 'local' && layout.focusCenter !== null
+                ? layout.orbitRadii.map((radius, index) =>
+                    h('circle', {
+                      key: `orbit-${String(index)}`,
+                      cx: layout.focusCenter!.x,
+                      cy: layout.focusCenter!.y,
+                      r: radius,
+                      className: 'nm-atlas-orbit',
+                    }),
+                  )
+                : []),
 
-              // Edges Layer (trimmed cleanly to orb rim so arrowheads kiss the node boundary)
-              ...visibleEdges.map((edge) => {
-                const a = placed.get(edge.source)
-                const b = placed.get(edge.target)
-                if (!a || !b) return null
-                const lit = spotlightEdges.has(edge.id)
-                const dimmed = (hasSpotlight && !lit) || (metabolismLens && !lit)
-                const dx = b.x - a.x
-                const dy = b.y - a.y
-                const len = Math.sqrt(dx * dx + dy * dy) || 1
-                const ux = dx / len
-                const uy = dy / len
-                const sx = a.x + ux * (a.r + 2)
-                const sy = a.y + uy * (a.r + 2)
-                const ex = b.x - ux * (b.r + 4)
-                const ey = b.y - uy * (b.r + 4)
-                const mx = (sx + ex) / 2
-                const my = (sy + ey) / 2
-                const curveOffset = edge.kind === 'supersedes' ? 24 : edge.kind === 'inferred' ? -15 : 14
-                const qx = mx - uy * curveOffset
-                const qy = my + ux * curveOffset
-                const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`
-                const markerEnd =
-                  edge.kind === 'supersedes'
-                    ? 'url(#nm-arr-sup)'
-                    : edge.kind === 'digested'
-                      ? 'url(#nm-arr-dig)'
-                      : edge.kind === 'wikilink'
-                        ? 'url(#nm-arr-man)'
-                        : undefined
-                return h(
-                  'path',
-                  {
-                    key: edge.id,
-                    d,
-                    markerEnd,
-                    className: `nm-atlas-edge nm-edge-${edge.kind} ${lit ? 'nm-edge-lit' : ''} ${dimmed ? 'nm-atlas-dim' : ''}`,
-                  },
-                  h('title', null, `${edge.label}${edge.reason ? `：${edge.reason}` : ''}`),
-                )
-              }),
+              // Divider + caption introducing the tidy tray of not-yet-linked memories.
+              layout.dividerY !== null
+                ? h('line', {
+                    x1: 150,
+                    y1: layout.dividerY,
+                    x2: layout.viewBox.width - 150,
+                    y2: layout.dividerY,
+                    className: 'nm-atlas-divider',
+                  })
+                : null,
+              layout.isolatedHeadingY !== null && layout.isolatedCount > 0
+                ? h(
+                    'text',
+                    {
+                      x: layout.viewBox.width / 2,
+                      y: layout.isolatedHeadingY,
+                      textAnchor: 'middle',
+                      className: 'nm-atlas-zone-label',
+                    },
+                    layout.clusterCount > 0
+                      ? `散星 · ${String(layout.isolatedCount)} 条尚未相连的记忆`
+                      : `星尘 · ${String(layout.isolatedCount)} 条尚未相连的记忆`,
+                  )
+                : null,
 
-              // Memory Jewel-Glass Orbs (clean luminous spheres with soft aura halo)
-              ...[...placed.values()].map((star) => {
-                const n = star.node
+              // Edges Layer: curves anchored on the card-pill rims (inferred first, hard ties above).
+              ...[...visibleEdges]
+                .sort((a, b) => Number(a.kind === 'inferred') - Number(b.kind === 'inferred') || a.id.localeCompare(b.id))
+                .map((edge) => {
+                  const a = layout.boxes.get(edge.source)
+                  const b = layout.boxes.get(edge.target)
+                  if (!a || !b) return null
+                  const lit = spotlightEdges.has(edge.id)
+                  const dimmed = (hasSpotlight && !lit) || (metabolismLens && !lit)
+                  const curve = atlasEdgeCurve(a, b, edge.id, edge.kind)
+                  const markerEnd =
+                    edge.kind === 'supersedes'
+                      ? 'url(#nm-arr-sup)'
+                      : edge.kind === 'digested'
+                        ? 'url(#nm-arr-dig)'
+                        : edge.kind === 'wikilink'
+                          ? 'url(#nm-arr-man)'
+                          : undefined
+                  return h(
+                    'path',
+                    {
+                      key: edge.id,
+                      d: curve.d,
+                      markerEnd,
+                      className: `nm-atlas-edge nm-edge-${edge.kind} ${lit ? 'nm-edge-lit' : ''} ${dimmed ? 'nm-atlas-dim' : ''}`,
+                    },
+                    h('title', null, `${edge.label}${edge.reason ? `：${edge.reason}` : ''}`),
+                  )
+                }),
+
+              // Memory Cards: each memory is a crisp gilt-edged pill tinted by kind.
+              ...layout.orderedIds.map((id) => {
+                const box = layout.boxes.get(id)
+                const n = visibleNodeMap.get(id)
+                if (!box || !n) return null
                 const isSelected = effectiveSelectedId === n.id || pathEnds.start === n.id || pathEnds.end === n.id
                 const isLit = spotlightNodes.has(n.id)
                 const isFaded = n.vitality.phase === 'faded' || n.vitality.phase === 'dormant'
@@ -872,25 +667,32 @@ export function GardenAtlasPane(props: {
                   (hasSpotlight && !isLit) ||
                   (metabolismLens && !isFaded && !isSelected)
                 const tone = jewelColorForMemory(n)
-                const baseOpacity =
-                  dimmed
-                    ? undefined
-                    : metabolismLens && isFaded
-                      ? 1
-                      : n.vitality.phase === 'dormant'
-                        ? 0.42
-                        : n.vitality.phase === 'faded'
-                          ? 0.62
-                          : n.vitality.phase === 'settling'
-                            ? 0.88
-                            : 1
-
+                const baseOpacity = dimmed
+                  ? undefined
+                  : metabolismLens && isFaded
+                    ? 1
+                    : n.vitality.phase === 'dormant'
+                      ? 0.46
+                      : n.vitality.phase === 'faded'
+                        ? 0.66
+                        : n.vitality.phase === 'settling'
+                          ? 0.9
+                          : 1
+                const showHalo = isSelected || n.pinned || box.hub || (metabolismLens && isFaded && !dimmed)
+                const haloStroke =
+                  metabolismLens && isFaded
+                    ? 'var(--nm-warn)'
+                    : isSelected
+                      ? 'var(--nm-gold)'
+                      : n.pinned
+                        ? 'var(--nm-gold)'
+                        : tone
                 return h(
                   'g',
                   {
                     key: n.id,
                     'data-star-id': n.id,
-                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
+                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${box.hub ? 'nm-node-hub' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
                     style: baseOpacity !== undefined ? { opacity: baseOpacity } : undefined,
                     onClick: (e: MouseEvent) => onStarClick(n.id, e),
                   },
@@ -899,55 +701,51 @@ export function GardenAtlasPane(props: {
                     null,
                     `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`,
                   ),
-                  // Soft luminous outer aura
-                  h('circle', {
-                    cx: star.x,
-                    cy: star.y,
-                    r: star.r + (isSelected ? 8.5 : 5.5),
-                    className: `nm-star-aura ${isSelected ? 'nm-aura-sel' : ''}`,
-                    fill: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
-                  }),
-                  // Optional fine champagne-gold crown ring for selected / pinned / hub stars
-                  isSelected || n.pinned || (metabolismLens && isFaded)
-                    ? h('circle', {
-                        cx: star.x,
-                        cy: star.y,
-                        r: star.r + (isSelected ? 4.2 : 3),
-                        className: 'nm-node-halo',
-                        stroke: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
+                  showHalo
+                    ? h('rect', {
+                        x: box.x - box.w / 2 - (isSelected ? 4 : 3),
+                        y: box.y - box.h / 2 - (isSelected ? 4 : 3),
+                        width: box.w + (isSelected ? 8 : 6),
+                        height: box.h + (isSelected ? 8 : 6),
+                        rx: ATLAS_PILL.radius + (isSelected ? 3 : 2),
+                        className: `nm-node-halo ${isSelected ? 'nm-node-halo-sel' : ''} ${n.pinned && !isSelected ? 'nm-node-halo-pin' : ''}`,
+                        style: { stroke: haloStroke },
                       })
                     : null,
-                  // Translucent jewel-glass sphere body
-                  h('circle', {
-                    cx: star.x,
-                    cy: star.y,
-                    r: star.r,
-                    className: 'nm-node-disc',
-                    style: {
-                      fill: tone,
-                      fillOpacity: isSelected ? 0.78 : 0.30,
-                      stroke: tone,
-                    },
+                  h('rect', {
+                    x: box.x - box.w / 2,
+                    y: box.y - box.h / 2,
+                    width: box.w,
+                    height: box.h,
+                    rx: ATLAS_PILL.radius,
+                    className: `nm-node-pill ${isSelected ? 'nm-node-sel-pill' : ''}`,
+                    style: { '--nm-node-tone': tone },
                   }),
-                  // Concentrated luminous jewel core dot
                   h('circle', {
-                    cx: star.x,
-                    cy: star.y,
-                    r: Math.max(2.4, star.r * 0.28),
-                    className: 'nm-star-core',
+                    cx: box.x - box.w / 2 + ATLAS_PILL.dotCenterOffset,
+                    cy: box.y,
+                    r: ATLAS_PILL.dotRadius,
+                    className: 'nm-node-dot',
                     fill: tone,
                   }),
-                  star.showLabel
-                    ? h(
-                        'text',
-                        {
-                          x: star.x,
-                          y: star.y + star.r + 15,
-                          textAnchor: 'middle',
-                          className: 'nm-node-label',
-                        },
-                        truncateTitle(n.label, 11),
-                      )
+                  h(
+                    'text',
+                    {
+                      x: box.x - box.w / 2 + ATLAS_PILL.textOffset,
+                      y: box.y,
+                      dy: '0.36em',
+                      className: 'nm-node-label',
+                    },
+                    box.displayLabel,
+                  ),
+                  n.pinned
+                    ? h('circle', {
+                        cx: box.x + box.w / 2 - 10,
+                        cy: box.y,
+                        r: 2.1,
+                        className: 'nm-pin-dot',
+                        fill: 'var(--nm-gold)',
+                      })
                     : null,
                 )
               }),
@@ -958,7 +756,7 @@ export function GardenAtlasPane(props: {
             { className: 'nm-atlas-hint' },
             metabolismLens
               ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远星或织合'
-              : '虚线为纯离线内容推断关联（悬停或点选看理由）· 可拖拽单个星点微调 · 滚轮缩放',
+              : '虚线为纯离线内容推断的柔性关联（悬停或点选看理由）· 卡片可拖拽微调 · 滚轮缩放 · 点选查看详情',
           ),
         ),
 

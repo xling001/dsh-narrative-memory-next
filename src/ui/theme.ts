@@ -524,6 +524,20 @@ export const CLIENT_CSS = `
   --nm-warn: #DFA46E;
   --nm-danger: #DF8282;
   --nm-thread: #C86D7A;
+  --nm-edge-sup: #E8877E;
+  --nm-edge-dig: #E6BB6A;
+  --nm-edge-man: #6FC7B5;
+  --nm-edge-inf: #88ABDB;
+  --nm-atlas-canvas: #0C1320;
+  --nm-atlas-canvas-glow: #16233A;
+  --nm-atlas-dot: rgba(132, 162, 205, 0.16);
+  --nm-atlas-pill-bg: #172235;
+  --nm-atlas-pill-bg-hub: #1C2C44;
+  --nm-atlas-pill-stroke: #354964;
+  --nm-atlas-pill-text: #EDF3FC;
+  --nm-atlas-zone-text: #9FB2CC;
+  --nm-atlas-zone-line: rgba(142, 170, 212, 0.24);
+  --nm-atlas-inset: rgba(3, 8, 16, 0.5);
   --nm-jewel-decision: #D8BE8B;
   --nm-jewel-verbatim: #8FB4DC;
   --nm-jewel-note: #8EC0A9;
@@ -562,6 +576,20 @@ export const CLIENT_CSS = `
     --nm-warn: #9E622B;
     --nm-danger: #A63A3A;
     --nm-thread: #A44454;
+    --nm-edge-sup: #B4473F;
+    --nm-edge-dig: #9A6B22;
+    --nm-edge-man: #2F7E6B;
+    --nm-edge-inf: #3F5F88;
+    --nm-atlas-canvas: #FAF7F0;
+    --nm-atlas-canvas-glow: #FFFDF8;
+    --nm-atlas-dot: rgba(112, 94, 68, 0.19);
+    --nm-atlas-pill-bg: #FFFEFB;
+    --nm-atlas-pill-bg-hub: #FFFFFF;
+    --nm-atlas-pill-stroke: #C4B7A2;
+    --nm-atlas-pill-text: #1B2534;
+    --nm-atlas-zone-text: #786957;
+    --nm-atlas-zone-line: rgba(122, 102, 74, 0.3);
+    --nm-atlas-inset: rgba(80, 56, 28, 0.07);
     --nm-jewel-decision: #9A7437;
     --nm-jewel-verbatim: #3A648F;
     --nm-jewel-note: #3A765F;
@@ -590,6 +618,20 @@ export const CLIENT_CSS = `
   --nm-warn: #9E622B;
   --nm-danger: #A63A3A;
   --nm-thread: #A44454;
+  --nm-edge-sup: #B4473F;
+  --nm-edge-dig: #9A6B22;
+  --nm-edge-man: #2F7E6B;
+  --nm-edge-inf: #3F5F88;
+  --nm-atlas-canvas: #FAF7F0;
+  --nm-atlas-canvas-glow: #FFFDF8;
+  --nm-atlas-dot: rgba(112, 94, 68, 0.19);
+  --nm-atlas-pill-bg: #FFFEFB;
+  --nm-atlas-pill-bg-hub: #FFFFFF;
+  --nm-atlas-pill-stroke: #C4B7A2;
+  --nm-atlas-pill-text: #1B2534;
+  --nm-atlas-zone-text: #786957;
+  --nm-atlas-zone-line: rgba(122, 102, 74, 0.3);
+  --nm-atlas-inset: rgba(80, 56, 28, 0.07);
   --nm-jewel-decision: #9A7437;
   --nm-jewel-verbatim: #3A648F;
   --nm-jewel-note: #3A765F;
@@ -1254,15 +1296,18 @@ export const CLIENT_CSS = `
 }
 
 /* «03 图谱» Four-Tier Genealogy Tree & Celestial Astrolabe */
+/* «03 图谱» Tidy Relational Atlas: midnight dot-grid board + gilt card pills */
 .nm-atlas-bar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   margin-bottom: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed var(--nm-rule);
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--nm-gold) 16%, var(--nm-rule));
+  background: color-mix(in srgb, var(--nm-card) 72%, transparent);
 }
-.nm-atlas-sep { width: 1px; height: 14px; background: var(--nm-rule-strong); margin: 0 2px; }
+.nm-atlas-sep { width: 1px; height: 14px; background: var(--nm-rule-strong); margin: 0 3px; }
 .nm-atlas-legend-btn {
   display: inline-flex;
   align-items: center;
@@ -1274,7 +1319,7 @@ export const CLIENT_CSS = `
   color: var(--nm-ink2);
   cursor: pointer;
   font: 400 10.5px/1.5 var(--nm-body);
-  opacity: .56;
+  opacity: .58;
   transition: opacity 160ms ease, border-color 160ms ease, background-color 160ms ease;
 }
 .nm-atlas-legend-btn.nm-on {
@@ -1283,81 +1328,83 @@ export const CLIENT_CSS = `
   border-color: var(--nm-gold-rule);
   background: var(--nm-gold-soft);
 }
-.nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.nm-dot-sup { background: var(--nm-danger); }
-.nm-dot-dig { background: #E3B668; box-shadow: 0 0 6px rgba(227, 182, 104, 0.65); }
-.nm-dot-man { background: var(--nm-thread); }
-.nm-dot-inf { background: color-mix(in srgb, var(--nm-gold) 70%, var(--nm-accent)); border: 1px dashed var(--nm-ink2); }
+.nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-sizing: border-box; }
+.nm-dot-sup { background: var(--nm-edge-sup); }
+.nm-dot-dig { background: var(--nm-edge-dig); box-shadow: 0 0 6px color-mix(in srgb, var(--nm-edge-dig) 60%, transparent); }
+.nm-dot-man { background: var(--nm-edge-man); }
+.nm-dot-inf { background: transparent; border: 1.5px dashed var(--nm-edge-inf); }
 
 .nm-atlas-stage {
   position: relative;
-  border: 1px solid var(--nm-gold-rule);
-  border-radius: 9px;
-  background:
-    radial-gradient(ellipse 64% 58% at 50% 48%, color-mix(in srgb, var(--nm-accent) 11%, #231C2B), #15111B 78%);
+  border: 1px solid color-mix(in srgb, var(--nm-gold) 30%, transparent);
+  border-radius: 12px;
+  background-color: var(--nm-atlas-canvas);
+  background-image:
+    radial-gradient(circle at 1px 1px, var(--nm-atlas-dot) 1.1px, transparent 1.5px),
+    radial-gradient(ellipse 72% 66% at 50% 38%, var(--nm-atlas-canvas-glow), transparent 78%);
+  background-size: 22px 22px, 100% 100%;
   overflow: hidden;
   cursor: grab;
   user-select: none;
-  box-shadow: inset 0 0 36px rgba(6, 3, 12, 0.45);
+  box-shadow: inset 0 0 70px var(--nm-atlas-inset);
 }
 .nm-atlas-stage.nm-dragging { cursor: grabbing; }
-@media (prefers-color-scheme: light) {
-  .nm-atlas-stage {
-    background:
-      radial-gradient(circle at 50% 48%, rgba(138, 100, 41, 0.07), transparent 64%),
-      #FBF8F1;
-    box-shadow: inset 0 0 24px rgba(80, 56, 28, 0.07);
-  }
+.nm-atlas-svg { width: 100%; height: auto; display: block; }
+
+.nm-atlas-divider { stroke: var(--nm-atlas-zone-line); stroke-width: 1; stroke-dasharray: 2 7; stroke-linecap: round; }
+.nm-atlas-zone-label {
+  fill: var(--nm-atlas-zone-text);
+  font: 500 11.5px/1 var(--nm-body);
+  letter-spacing: .1em;
 }
-:root[data-theme="light"] .nm-atlas-stage, .light .nm-atlas-stage {
-  background:
-    radial-gradient(circle at 50% 48%, rgba(138, 100, 41, 0.07), transparent 64%),
-    #FBF8F1;
-  box-shadow: inset 0 0 24px rgba(80, 56, 28, 0.07);
-}
-.nm-atlas-svg { width: 100%; height: 490px; display: block; }
-.nm-atlas-guide { stroke: var(--nm-rule); stroke-width: 0.75; stroke-dasharray: 3 5; }
-.nm-atlas-orbit { fill: none; stroke: var(--nm-gold-rule); stroke-width: 0.85; stroke-dasharray: 2 4; }
+.nm-atlas-orbit { fill: none; stroke: color-mix(in srgb, var(--nm-gold) 30%, transparent); stroke-width: 1; stroke-dasharray: 3 7; opacity: .75; }
 
 .nm-atlas-edge {
   fill: none;
   stroke-linecap: round;
   transition: opacity 180ms ease, stroke-width 180ms ease;
 }
-.nm-edge-supersedes { stroke: var(--nm-danger); stroke-width: 1.6; stroke-dasharray: 5 4; opacity: .88; }
-.nm-edge-digested { stroke: var(--nm-gold); stroke-width: 1.85; opacity: .92; }
-.nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-thread); stroke-width: 1.75; opacity: .92; }
-.nm-edge-inferred { stroke: color-mix(in srgb, var(--nm-gold) 62%, var(--nm-accent)); stroke-width: 1.2; stroke-dasharray: 2 4; opacity: .72; }
-.nm-edge-lit { stroke-width: 2.4; opacity: 1 !important; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--nm-gold) 50%, transparent)); }
-.nm-atlas-dim { opacity: .16 !important; }
-.nm-node-faded .nm-node-disc { stroke-dasharray: 3 2; }
+.nm-edge-supersedes { stroke: var(--nm-edge-sup); stroke-width: 1.8; stroke-dasharray: 5 4; opacity: .92; }
+.nm-edge-digested { stroke: var(--nm-edge-dig); stroke-width: 1.9; opacity: .94; }
+.nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-edge-man); stroke-width: 1.9; opacity: .94; }
+.nm-edge-inferred { stroke: var(--nm-edge-inf); stroke-width: 1.5; stroke-dasharray: 3.5 4; opacity: .84; }
+.nm-edge-lit { stroke-width: 2.6; opacity: 1 !important; filter: drop-shadow(0 0 4px rgba(147, 188, 242, 0.42)); }
+.nm-atlas-dim { opacity: .15 !important; }
 
-.nm-atlas-node { cursor: pointer; transition: opacity 180ms ease; }
-.nm-star-aura { opacity: .13; pointer-events: none; transition: opacity 180ms ease; }
-.nm-atlas-node:hover .nm-star-aura, .nm-star-aura.nm-aura-sel { opacity: .28; }
-.nm-node-disc {
-  stroke-width: 1.6;
-  transition: stroke-width 160ms ease, fill-opacity 160ms ease;
+.nm-atlas-node { cursor: pointer; transition: opacity 160ms ease; }
+.nm-node-pill {
+  fill: var(--nm-atlas-pill-bg);
+  stroke: color-mix(in srgb, var(--nm-node-tone, var(--nm-gold)) 58%, var(--nm-atlas-pill-stroke));
+  stroke-width: 1.15;
+  transition: fill 160ms ease, stroke-width 160ms ease, stroke 160ms ease;
 }
-.nm-atlas-node:hover .nm-node-disc, .nm-node-sel .nm-node-disc { stroke-width: 2.3; }
-.nm-star-core { opacity: .88; pointer-events: none; }
-.nm-node-halo { fill: none; stroke-width: 0.9; stroke-dasharray: 2.5 3; opacity: .72; pointer-events: none; }
+.nm-node-hub .nm-node-pill { fill: var(--nm-atlas-pill-bg-hub); stroke-width: 1.4; }
+.nm-atlas-node:hover .nm-node-pill { stroke: var(--nm-node-tone, var(--nm-gold)); stroke-width: 1.9; }
+.nm-node-sel-pill {
+  fill: color-mix(in srgb, var(--nm-node-tone, var(--nm-gold)) 24%, var(--nm-atlas-pill-bg-hub)) !important;
+  stroke: var(--nm-node-tone, var(--nm-gold)) !important;
+  stroke-width: 2 !important;
+}
+.nm-node-faded .nm-node-pill { stroke-dasharray: 4 3; }
+.nm-node-halo { fill: none; stroke-width: 1.1; opacity: .5; pointer-events: none; }
+.nm-node-halo-pin { opacity: .78; stroke-dasharray: 2 3; }
+.nm-node-halo-sel {
+  stroke-width: 1.8;
+  opacity: 1;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nm-gold) 55%, transparent));
+}
+.nm-node-dot, .nm-pin-dot { pointer-events: none; }
 .nm-node-label {
-  fill: var(--nm-ink);
-  font: 500 10.5px/1 var(--nm-serif);
-  paint-order: stroke;
-  stroke: var(--nm-surface);
-  stroke-width: 3.6px;
-  stroke-linejoin: round;
+  fill: var(--nm-atlas-pill-text);
+  font: 500 12.5px/1 var(--nm-body);
+  letter-spacing: .012em;
   pointer-events: none;
 }
 .nm-atlas-hint {
-  position: absolute;
-  left: 12px;
-  bottom: 8px;
-  font: 400 10px/1.4 var(--nm-body);
-  color: var(--nm-ink2);
-  opacity: .78;
+  padding: 2px 16px 11px;
+  font: 400 10.5px/1.5 var(--nm-body);
+  color: var(--nm-atlas-zone-text);
+  opacity: .86;
   pointer-events: none;
 }
 
