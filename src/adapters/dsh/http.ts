@@ -16,9 +16,11 @@ import {
   dreamRecordFingerprint,
   LENGTH_LIMITS,
   MAX_PINNED_ITEMS,
+  parseBackgroundModelSpec,
   parseSessionId,
   sessionQualifiesForShelf,
   SettingsValidationError,
+  type DigestResult,
   type DreamRecord,
   type DreamRunRecord,
   type DreamTombstone,
@@ -61,6 +63,8 @@ export interface HttpAdapterDeps {
   readonly getLiveHostTitle?: (hostOrNsId: string) => Promise<string | null>
   readonly onBeforeDigest?: (nsId: string) => void | Promise<void>
   readonly onAfterDigest?: (nsId: string) => void | Promise<void>
+  /** Optional host-serialized manual digest runner (uses the same per-session queue as auto digest). */
+  readonly onManualDigest?: (nsId: string, force: boolean) => Promise<DigestResult>
   readonly onAfterSeal?: (nsId: string) => void
   readonly onAfterSessionDeleted?: (nsId: string) => void | Promise<void>
   readonly onAfterSessionStatusChanged?: (nsId: string) => void
@@ -408,18 +412,23 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         const folio = await engine.folioStore.readFolio(nsId)
         if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
         if (folio.meta.status === 'sealed') return fail(res, 400, 'sealed_session', '已封存会话不可整理')
-        if (deps.llm === undefined) {
+        if (deps.llm === undefined && deps.onManualDigest === undefined) {
           return fail(res, 503, 'llm_unavailable', '宿主模型不可用，无法整理本场记忆')
         }
-        await deps.onBeforeDigest?.(nsId)
         const force = body['force'] === true
-        const result = await engine.digestSession({
-          sessionId: nsId,
-          llm: deps.llm,
-          ...(force ? { force: true } : {}),
-        })
-        if (!result.skipped) {
-          await deps.onAfterDigest?.(nsId)
+        let result: DigestResult
+        if (deps.onManualDigest !== undefined) {
+          result = await deps.onManualDigest(nsId, force)
+        } else {
+          await deps.onBeforeDigest?.(nsId)
+          result = await engine.digestSession({
+            sessionId: nsId,
+            llm: deps.llm!,
+            ...(force ? { force: true } : {}),
+          })
+          if (!result.skipped) {
+            await deps.onAfterDigest?.(nsId)
+          }
         }
         return ok(res, {
           sessionId: nsId,
@@ -754,13 +763,28 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         if (!reset && (rawValues === null || rawValues === undefined || typeof rawValues !== 'object' || Array.isArray(rawValues))) {
           return fail(res, 400, 'invalid_input', '缺少 values 对象')
         }
+        const hostModels = deps.getHostModels ? await deps.getHostModels().catch(() => null) : null
+        if (!reset && hostModels !== null && hostModels.availableModels.length > 0) {
+          const rawBg = (rawValues as Record<string, unknown>)['backgroundModel']
+          if (typeof rawBg === 'string' && rawBg.trim().length > 0) {
+            const cleanBg = rawBg.trim()
+            if (parseBackgroundModelSpec(cleanBg) !== null) {
+              const known = hostModels.availableModels.some((m) => m.id === cleanBg)
+              if (!known) {
+                return fail(
+                  res,
+                  400,
+                  'invalid_settings',
+                  `当前 DSH 模型目录中未找到「${cleanBg}」，请从下拉列表选择或检查 provider/model 拼写`,
+                )
+              }
+            }
+          }
+        }
         try {
-          const [snapshot, hostModels] = await Promise.all([
-            engine.updateRuntimeSettings({
-              ...(reset ? { reset: true } : { values: rawValues as Record<string, unknown> }),
-            }),
-            deps.getHostModels ? deps.getHostModels().catch(() => null) : Promise.resolve(null),
-          ])
+          const snapshot = await engine.updateRuntimeSettings({
+            ...(reset ? { reset: true } : { values: rawValues as Record<string, unknown> }),
+          })
           return ok(res, { ...snapshot, host: deps.hostConfig ?? null, hostModels })
         } catch (err) {
           if (err instanceof SettingsValidationError) {

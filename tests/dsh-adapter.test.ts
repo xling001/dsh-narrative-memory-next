@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { probeHostModelCatalog } from '../src/adapters/dsh/llm.js'
+import { createDshLlmAdapter, probeHostModelCatalog } from '../src/adapters/dsh/llm.js'
 import {
   apply,
   createDshToolHandlers,
@@ -1429,17 +1429,41 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
       }),
     }
 
+    // 1. Real DSH 0.3.0 host shape: modelController.catalog() + provider-scoped llm.listModels(provider)
     const catalog = await probeHostModelCatalog({
       get: (name: string) => {
+        if (name === 'modelController') {
+          return {
+            catalog: () => ({
+              default: { provider: 'deepseek', model: 'deepseek-chat' },
+              groups: [
+                {
+                  id: 'anthropic',
+                  name: 'Anthropic',
+                  models: [{ id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5' }],
+                },
+                {
+                  id: 'deepseek',
+                  name: 'DeepSeek',
+                  models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }],
+                },
+              ],
+            }),
+          }
+        }
         if (name === 'agentDefaultModel') {
           return { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) }
         }
         if (name === 'llm') {
           return {
-            listModels: () => [
-              { provider: 'anthropic', model: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' },
-              { provider: 'deepseek', model: 'deepseek-chat' },
+            listProviders: () => [
+              { id: 'anthropic', name: 'Anthropic' },
+              { id: 'deepseek', name: 'DeepSeek' },
             ],
+            listModels: (provider?: string) => {
+              if (!provider) throw new Error('provider is required')
+              return []
+            },
           }
         }
         return undefined
@@ -1447,6 +1471,34 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     })
     expect(catalog.defaultModel).toBe('deepseek/deepseek-chat')
     expect(catalog.availableModels.map((m) => m.id)).toEqual([
+      'anthropic/claude-haiku-4-5',
+      'deepseek/deepseek-chat',
+    ])
+
+    // 2. Fallback when modelController is absent: llm.listProviders() -> llm.listModels(provider.id)
+    const fallbackCatalog = await probeHostModelCatalog({
+      get: (name: string) => {
+        if (name === 'agentDefaultModel') {
+          return { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) }
+        }
+        if (name === 'llm') {
+          return {
+            listProviders: () => [
+              { id: 'anthropic', name: 'Anthropic' },
+              { id: 'deepseek', name: 'DeepSeek' },
+            ],
+            listModels: (provider?: string) => {
+              if (!provider) throw new Error('provider is required')
+              if (provider === 'anthropic') return [{ id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5' }]
+              if (provider === 'deepseek') return [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }]
+              return []
+            },
+          }
+        }
+        return undefined
+      },
+    })
+    expect(fallbackCatalog.availableModels.map((m) => m.id)).toEqual([
       'anthropic/claude-haiku-4-5',
       'deepseek/deepseek-chat',
     ])
@@ -1468,6 +1520,69 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(settingsRes.status).toBe(200)
     const settingsVal = settingsRes.json()['value'] as { hostModels: typeof catalog }
     expect(settingsVal.hostModels.defaultModel).toBe('deepseek/deepseek-chat')
+
+    // Reject unknown provider/model when live catalog is populated; accept known model
+    const badModelRes = await invokeRoute(handler, 'POST', '/settings', {
+      values: { backgroundModel: 'ghost/no-such-model' },
+    })
+    expect(badModelRes.status).toBe(400)
+    const okModelRes = await invokeRoute(handler, 'POST', '/settings', {
+      values: { backgroundModel: 'anthropic/claude-haiku-4-5' },
+    })
+    expect(okModelRes.status).toBe(200)
+
+    // Dynamic resolveModelOverride path through createDshLlmAdapter -> prepareCall
+    const preparedCalls: { provider: string; model: string }[] = []
+    let overrideSpec: { provider: string; model: string } | null = {
+      provider: 'anthropic',
+      model: 'claude-haiku-4-5',
+    }
+    const realAdapter = createDshLlmAdapter(
+      {
+        get: (name: string) => {
+          if (name === 'agentDefaultModel') {
+            return { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) }
+          }
+          if (name === 'llm') {
+            return {
+              prepareCall: async (cfg: { provider: string; model: string }) => {
+                preparedCalls.push({ provider: cfg.provider, model: cfg.model })
+                return {
+                  config: {},
+                  stream: async function* () {
+                    yield { type: 'text-delta', text: 'ok' }
+                  },
+                }
+              },
+            }
+          }
+          return undefined
+        },
+      },
+      {
+        resolveModelOverride: () => overrideSpec,
+        createUserMessage: (input) => input,
+      },
+    )
+    const ac = new AbortController()
+    const r1 = await realAdapter.completeText(
+      { system: 's', user: 'u', step: 'digest', maxOutputTokens: 200, thinkingBudget: 512 },
+      ac.signal,
+    )
+    expect(r1.provider).toBe('anthropic')
+    expect(r1.model).toBe('claude-haiku-4-5')
+
+    overrideSpec = null
+    const r2 = await realAdapter.completeText(
+      { system: 's', user: 'u', step: 'digest', maxOutputTokens: 200, thinkingBudget: 512 },
+      ac.signal,
+    )
+    expect(r2.provider).toBe('deepseek')
+    expect(r2.model).toBe('deepseek-chat')
+    expect(preparedCalls).toEqual([
+      { provider: 'anthropic', model: 'claude-haiku-4-5' },
+      { provider: 'deepseek', model: 'deepseek-chat' },
+    ])
 
     const digestRes = await invokeRoute(handler, 'POST', '/session-digest', { hostId: 'host-digest-1' })
     expect(digestRes.status).toBe(200)

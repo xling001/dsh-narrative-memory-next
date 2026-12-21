@@ -46,6 +46,9 @@ function dreamEchoKindLabel(kind: string): string {
   return kind
 }
 
+/** Guard against stale `/session-digest` notices after switching sessions mid-flight. */
+let digestRequestSeq = 0
+
 export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const hostId = extractSessionIdFromProps(props)
   const [state, setState] = useState<{ phase: 'loading' | 'ok' | 'err' | 'empty'; data: SessionPagePayload | null; msg: string }>({
@@ -100,6 +103,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
 
   const runManualDigest = async (): Promise<void> => {
     if (!hostId || busy || digesting) return
+    const seq = (digestRequestSeq += 1)
     setDigesting(true)
     setNotice({ area: 'digest', text: '正在后台静默整理本场记忆…' })
     const res = await apiRequest<{
@@ -114,6 +118,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       method: 'POST',
       body: { hostId },
     })
+    if (seq !== digestRequestSeq) return
     setDigesting(false)
     if (res.ok && res.value) {
       const v = res.value
@@ -133,6 +138,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   }
 
   useEffect(() => {
+    digestRequestSeq += 1
     setConfirmDel(-1)
     setConfirmDeleteMem(null)
     setVoidTarget(null)
@@ -141,6 +147,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     setSealOpen(false)
     setSealInput('')
     setTitleEditing(false)
+    setDigesting(false)
     setNotice(null)
     void refresh()
   }, [hostId])

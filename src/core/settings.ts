@@ -183,7 +183,7 @@ export const RUNTIME_SETTING_DEFINITIONS: readonly RuntimeSettingDefinition[] = 
     key: 'backgroundModel',
     label: '后台整理与做梦模型',
     description:
-      '留空则跟随 DSH 当前默认模型；填写 provider/model（例如 deepseek/deepseek-chat）后，单场整理与做梦都会改用这个模型，保存后立即生效。',
+      '留空则跟随 DSH 当前默认模型；填写 provider/model（例如 deepseek/deepseek-chat）后，单场整理与做梦都会改用这个模型，保存后立即生效。注意：将使用该模型服务商处理后台整理与做梦的摘录。',
     kind: 'string',
     defaultValue: DEFAULT_RUNTIME_SETTINGS.backgroundModel,
     placeholder: '留空 = 跟随 DSH 默认模型（格式：provider/model）',

@@ -370,6 +370,19 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     queues.set(key, next)
   }
 
+  const enqueueResult = <T>(key: string, task: () => Promise<T>): Promise<T> => {
+    const prev = queues.get(key) ?? Promise.resolve()
+    const resultPromise = prev.then(task, task)
+    queues.set(
+      key,
+      resultPromise.then(
+        () => undefined,
+        () => undefined,
+      ),
+    )
+    return resultPromise
+  }
+
   const warmSnapshot = async (nsId: string): Promise<string> => {
     try {
       const snap = await engine.getStandingSnapshot(nsId)
@@ -496,20 +509,26 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     },
   })
 
-  const runDigestAndRefresh = async (nsId: string): Promise<void> => {
+  const runDigestAndRefresh = async (nsId: string, force = false): Promise<Awaited<ReturnType<typeof engine.digestSession>> | null> => {
     const folioBefore = await engine.folioStore.readFolio(nsId)
+    let pageFlushed = false
     if (folioBefore !== null) {
-      await toolHandlers.flushPendingPageUpdate(nsId, folioBefore.meta.turnCount, true)
+      const flushRes = await toolHandlers.flushPendingPageUpdate(nsId, folioBefore.meta.turnCount, true)
+      pageFlushed = flushRes.flushed
     }
     await llm.init()
-    if (!llm.available) return
-    const res = await engine.digestSession({ sessionId: nsId, llm })
+    if (!llm.available) {
+      if (pageFlushed) await warmSnapshot(nsId)
+      return null
+    }
+    const res = await engine.digestSession({ sessionId: nsId, llm, ...(force ? { force: true } : {}) })
     if (res.warnings.length > 0) {
       const line = `session=${nsId} warnings: ${res.warnings.join(' | ')}`
       if (ctx.logger?.warn !== undefined) ctx.logger.warn('dsh-narrative-memory: %s', line)
       else console.warn(`dsh-narrative-memory: ${line}`)
     }
-    if (!res.skipped) await warmSnapshot(nsId)
+    if (!res.skipped || pageFlushed) await warmSnapshot(nsId)
+    return res
   }
 
   // Host session removed: unformed & memory-less drafts are physically cleaned; formed books get a
@@ -731,14 +750,13 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         if (nsId === null) return null
         return syncSessionTitle(nsId, parseSessionId(hostOrNsId) !== null ? undefined : hostOrNsId)
       },
-      onBeforeDigest: async (nsId) => {
-        const folioBefore = await engine.folioStore.readFolio(nsId)
-        if (folioBefore !== null) {
-          await toolHandlers.flushPendingPageUpdate(nsId, folioBefore.meta.turnCount, true)
-        }
-      },
-      onAfterDigest: async (nsId) => {
-        await warmSnapshot(nsId)
+      onManualDigest: (nsId, force) => {
+        const queueKey = lookupHostIdForNs(nsId) ?? nsId
+        return enqueueResult(queueKey, async () => {
+          const res = await runDigestAndRefresh(nsId, force)
+          if (res === null) throw new Error(llm.reason ?? '宿主模型不可用，无法整理本场记忆')
+          return res
+        })
       },
       onAfterSeal: (nsId) => {
         engine.snapshotManager.clear(nsId)

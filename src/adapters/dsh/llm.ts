@@ -129,7 +129,8 @@ function pushModelCandidate(
   if (provider.length === 0 || model.length === 0) return
   const id = `${provider}/${model}`
   if (into.has(id)) return
-  const label = typeof labelRaw === 'string' && labelRaw.trim().length > 0 ? `${labelRaw.trim()} (${id})` : id
+  const cleanLabel = typeof labelRaw === 'string' ? labelRaw.trim() : ''
+  const label = cleanLabel.length > 0 && cleanLabel !== model && cleanLabel !== id ? `${cleanLabel} (${id})` : id
   into.set(id, { id, label })
 }
 
@@ -192,11 +193,75 @@ function collectModelCandidatesFrom(into: Map<string, HostModelOption>, value: u
 /**
  * Best-effort dynamic discovery of DSH's current default model and available `provider/model`
  * selections without any static `@deepseek-ai/*` import.
+ *
+ * Priority:
+ *  1. `ctx.get('modelController')?.catalog()` — DSH 0.3.0 authoritative catalog
+ *     (`{ default, groups: [{ id, name, models: [{ id, name }] }] }`).
+ *  2. `ctx.get('agentDefaultModel')?.currentSelection()` for the active default.
+ *  3. `ctx.get('llm')?.listProviders()` -> per-provider `llm.listModels(provider.id)` fallback.
+ *  4. Legacy/generic host shapes as final fallback.
  */
 export async function probeHostModelCatalog(ctx: Pick<CordisLike, 'get'>): Promise<HostModelCatalog> {
   const found = new Map<string, HostModelOption>()
   let defaultModel: string | null = null
 
+  // 1. Authoritative DSH 0.3.0 catalog: modelController.catalog()
+  try {
+    const mc = ctx.get('modelController') as { catalog?: () => unknown } | undefined
+    if (typeof mc?.catalog === 'function') {
+      const cat = (await Promise.resolve(mc.catalog())) as Record<string, unknown> | null | undefined
+      if (cat !== null && cat !== undefined && typeof cat === 'object') {
+        const def = cat['default']
+        if (typeof def === 'string' && def.includes('/')) {
+          const clean = def.trim()
+          const slash = clean.indexOf('/')
+          if (slash > 0 && slash < clean.length - 1) {
+            defaultModel = clean
+            pushModelCandidate(found, clean.slice(0, slash), clean.slice(slash + 1))
+          }
+        } else if (def !== null && def !== undefined && typeof def === 'object') {
+          const d = def as Record<string, unknown>
+          const p = typeof d['provider'] === 'string' ? d['provider'].trim() : ''
+          const m = typeof d['model'] === 'string' ? d['model'].trim() : ''
+          if (p.length > 0 && m.length > 0) {
+            defaultModel = `${p}/${m}`
+            pushModelCandidate(found, p, m)
+          }
+        }
+        const groups = cat['groups']
+        if (Array.isArray(groups)) {
+          for (const g of groups) {
+            if (g === null || typeof g !== 'object') continue
+            const groupRec = g as Record<string, unknown>
+            const providerId =
+              typeof groupRec['id'] === 'string'
+                ? groupRec['id'].trim()
+                : typeof groupRec['provider'] === 'string'
+                  ? groupRec['provider'].trim()
+                  : ''
+            if (providerId.length === 0 || !Array.isArray(groupRec['models'])) continue
+            for (const item of groupRec['models']) {
+              if (typeof item === 'string') {
+                pushModelCandidate(found, providerId, item)
+              } else if (item !== null && typeof item === 'object') {
+                const m = item as Record<string, unknown>
+                pushModelCandidate(
+                  found,
+                  m['provider'] ?? m['providerId'] ?? providerId,
+                  m['id'] ?? m['model'] ?? m['modelId'] ?? m['name'],
+                  m['name'] ?? m['label'] ?? m['displayName'],
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // optional
+  }
+
+  // 2. Active default selection from agentDefaultModel
   try {
     const dm = ctx.get('agentDefaultModel') as
       | {
@@ -211,16 +276,18 @@ export async function probeHostModelCatalog(ctx: Pick<CordisLike, 'get'>): Promi
       const p = sel.provider.trim()
       const m = sel.model.trim()
       if (p.length > 0 && m.length > 0) {
-        defaultModel = `${p}/${m}`
+        if (defaultModel === null) defaultModel = `${p}/${m}`
         pushModelCandidate(found, p, m)
       }
     }
-    for (const fn of [dm?.list, dm?.availableModels, dm?.getAvailableModels]) {
-      if (typeof fn === 'function') {
-        try {
-          collectModelCandidatesFrom(found, await Promise.resolve(fn.call(dm)))
-        } catch {
-          // optional host shape
+    if (found.size <= 1) {
+      for (const fn of [dm?.list, dm?.availableModels, dm?.getAvailableModels]) {
+        if (typeof fn === 'function') {
+          try {
+            collectModelCandidatesFrom(found, await Promise.resolve(fn.call(dm)))
+          } catch {
+            // optional host shape
+          }
         }
       }
     }
@@ -228,24 +295,77 @@ export async function probeHostModelCatalog(ctx: Pick<CordisLike, 'get'>): Promi
     // optional
   }
 
-  for (const svcName of ['llm', 'models', 'modelRegistry', 'providers']) {
+  // 3. Fallback: llm.listProviders() -> llm.listModels(provider.id)
+  if (found.size <= 1) {
     try {
-      const svc = ctx.get(svcName) as Record<string, unknown> | undefined
-      if (svc === undefined || svc === null || typeof svc !== 'object') continue
-      for (const method of ['listModels', 'getModels', 'list', 'listProviders', 'getProviders']) {
-        const fn = svc[method]
-        if (typeof fn === 'function') {
-          try {
-            collectModelCandidatesFrom(found, await Promise.resolve((fn as () => unknown).call(svc)))
-          } catch {
-            // optional host shape
+      const llmSvc = ctx.get('llm') as
+        | {
+            listProviders?: () => unknown
+            listModels?: (provider?: string) => unknown
+          }
+        | undefined
+      if (llmSvc !== undefined && typeof llmSvc === 'object') {
+        if (typeof llmSvc.listProviders === 'function' && typeof llmSvc.listModels === 'function') {
+          const rawProviders = await Promise.resolve(llmSvc.listProviders())
+          if (Array.isArray(rawProviders)) {
+            for (const pItem of rawProviders) {
+              const pid =
+                typeof pItem === 'string'
+                  ? pItem.trim()
+                  : pItem !== null && typeof pItem === 'object' && typeof (pItem as Record<string, unknown>)['id'] === 'string'
+                    ? String((pItem as Record<string, unknown>)['id']).trim()
+                    : ''
+              if (pid.length === 0) continue
+              try {
+                const rawModels = await Promise.resolve(llmSvc.listModels(pid))
+                if (Array.isArray(rawModels)) {
+                  for (const mItem of rawModels) {
+                    if (typeof mItem === 'string') {
+                      pushModelCandidate(found, pid, mItem)
+                    } else if (mItem !== null && typeof mItem === 'object') {
+                      const m = mItem as Record<string, unknown>
+                      pushModelCandidate(
+                        found,
+                        m['provider'] ?? m['providerId'] ?? pid,
+                        m['id'] ?? m['model'] ?? m['modelId'] ?? m['name'],
+                        m['name'] ?? m['label'] ?? m['displayName'],
+                      )
+                    }
+                  }
+                }
+              } catch {
+                // skip unavailable provider
+              }
+            }
           }
         }
       }
-      if ('models' in svc) collectModelCandidatesFrom(found, svc['models'])
-      if ('providers' in svc) collectModelCandidatesFrom(found, svc['providers'])
     } catch {
       // optional
+    }
+  }
+
+  // 4. Final generic fallback for non-DSH / mock hosts
+  if (found.size <= 1) {
+    for (const svcName of ['llm', 'models', 'modelRegistry', 'providers']) {
+      try {
+        const svc = ctx.get(svcName) as Record<string, unknown> | undefined
+        if (svc === undefined || svc === null || typeof svc !== 'object') continue
+        for (const method of ['listModels', 'getModels', 'list', 'listProviders', 'getProviders']) {
+          const fn = svc[method]
+          if (typeof fn === 'function') {
+            try {
+              collectModelCandidatesFrom(found, await Promise.resolve((fn as () => unknown).call(svc)))
+            } catch {
+              // optional host shape
+            }
+          }
+        }
+        if ('models' in svc) collectModelCandidatesFrom(found, svc['models'])
+        if ('providers' in svc) collectModelCandidatesFrom(found, svc['providers'])
+      } catch {
+        // optional
+      }
     }
   }
 
@@ -265,23 +385,26 @@ export function createDshLlmAdapter(
     timeoutMs?: number
     modelOverride?: { provider: string; model: string } | null
     resolveModelOverride?: () => Promise<{ readonly provider: string; readonly model: string } | null> | { readonly provider: string; readonly model: string } | null
+    createUserMessage?: CreateUserMessageFn
   },
 ): DshLlmAdapter {
   const timeoutMs = options?.timeoutMs ?? 120_000
-  let createUserMessage: CreateUserMessageFn | undefined
+  let createUserMessage: CreateUserMessageFn | undefined = options?.createUserMessage
   let reason: string | undefined = '宿主模型尚未初始化'
   let initialized = false
 
   const init = async (): Promise<void> => {
     if (initialized) return
     try {
-      const modName = ['@deepseek-ai', 'dsh-llm'].join('/')
-      const loaded = (await import(/* @vite-ignore */ modName)) as { createUserMessage?: CreateUserMessageFn }
-      if (typeof loaded.createUserMessage !== 'function') {
-        reason = '无法从宿主获取 createUserMessage'
-        return
+      if (createUserMessage === undefined) {
+        const modName = ['@deepseek-ai', 'dsh-llm'].join('/')
+        const loaded = (await import(/* @vite-ignore */ modName)) as { createUserMessage?: CreateUserMessageFn }
+        if (typeof loaded.createUserMessage !== 'function') {
+          reason = '无法从宿主获取 createUserMessage'
+          return
+        }
+        createUserMessage = loaded.createUserMessage
       }
-      createUserMessage = loaded.createUserMessage
       if (ctx.get('llm') === undefined) {
         reason = '宿主未提供 ctx.llm'
         return
