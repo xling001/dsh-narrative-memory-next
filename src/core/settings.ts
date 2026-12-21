@@ -16,6 +16,9 @@ export const RUNTIME_SETTING_KEYS = [
   'idleConsolidationMs',
   'turnsRetentionDays',
   'workRecallIncludeCompanion',
+  'dreamEnabled',
+  'dreamIntervalMs',
+  'dreamCandidateLimit',
 ] as const
 
 export type RuntimeSettingKey = (typeof RUNTIME_SETTING_KEYS)[number]
@@ -27,6 +30,9 @@ export interface RuntimeSettings {
   readonly idleConsolidationMs: number
   readonly turnsRetentionDays: number
   readonly workRecallIncludeCompanion: boolean
+  readonly dreamEnabled: boolean
+  readonly dreamIntervalMs: number
+  readonly dreamCandidateLimit: number
 }
 
 export type RuntimeSettingsOverrides = Partial<RuntimeSettings>
@@ -52,6 +58,9 @@ export const DEFAULT_RUNTIME_SETTINGS: RuntimeSettings = {
   idleConsolidationMs: 15 * 60_000,
   turnsRetentionDays: 30,
   workRecallIncludeCompanion: false,
+  dreamEnabled: false,
+  dreamIntervalMs: 24 * 60 * 60_000,
+  dreamCandidateLimit: 5,
 }
 
 export const RUNTIME_SETTING_DEFINITIONS: readonly RuntimeSettingDefinition[] = [
@@ -117,6 +126,37 @@ export const RUNTIME_SETTING_DEFINITIONS: readonly RuntimeSettingDefinition[] = 
     description: '关闭时工作轨只读工作轨记忆；开启后 memory_recall 可同时检索陪伴轨记忆。',
     kind: 'boolean',
     defaultValue: DEFAULT_RUNTIME_SETTINGS.workRecallIncludeCompanion,
+  },
+  {
+    key: 'dreamEnabled',
+    label: '自动做梦',
+    description:
+      '开启后按间隔为工作轨与陪伴轨各自动做一次梦：只生成 L2 梦记提案，绝不自动确认，也不会改动正式记忆或底稿；手动「做个梦」不受此开关影响。',
+    kind: 'boolean',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.dreamEnabled,
+  },
+  {
+    key: 'dreamIntervalMs',
+    label: '自动做梦间隔',
+    description: '自动做梦每隔多久尝试一次（按轨独立判断，刚运行过或手动做过梦的轨道会顺延）。',
+    kind: 'number',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.dreamIntervalMs,
+    min: 6 * 60 * 60_000,
+    max: 168 * 60 * 60_000,
+    step: 60 * 60_000,
+    unit: '小时',
+    displayDivisor: 60 * 60_000,
+  },
+  {
+    key: 'dreamCandidateLimit',
+    label: '单次做梦候选上限',
+    description: '每次进入阶段 2 的候选队列上限（1–5）：跨场线索最多 3 个，其余名额留给旧记忆重审。',
+    kind: 'number',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.dreamCandidateLimit,
+    min: 1,
+    max: 5,
+    step: 1,
+    unit: '个',
   },
 ]
 

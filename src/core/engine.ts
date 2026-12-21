@@ -113,6 +113,9 @@ export interface EngineOptions {
   readonly idleConsolidationMs?: number
   readonly workRecallIncludeCompanion?: boolean
   readonly turnsRetentionDays?: number
+  readonly dreamEnabled?: boolean
+  readonly dreamIntervalMs?: number
+  readonly dreamCandidateLimit?: number
 }
 
 export class NarrativeEngine {
@@ -173,6 +176,11 @@ export class NarrativeEngine {
       ...(options.workRecallIncludeCompanion === undefined
         ? {}
         : { workRecallIncludeCompanion: options.workRecallIncludeCompanion }),
+      ...(options.dreamEnabled === undefined ? {} : { dreamEnabled: options.dreamEnabled }),
+      ...(options.dreamIntervalMs === undefined ? {} : { dreamIntervalMs: options.dreamIntervalMs }),
+      ...(options.dreamCandidateLimit === undefined
+        ? {}
+        : { dreamCandidateLimit: options.dreamCandidateLimit }),
     }
   }
 
@@ -539,14 +547,19 @@ export class NarrativeEngine {
     readonly signal?: AbortSignal
     readonly now?: Date
     readonly runId?: string
+    readonly maxCandidates?: number
   }): Promise<DreamRunResult> {
-    const sealedSnippets = await this.getSealedSnippets()
+    const [sealedSnippets, effective] = await Promise.all([
+      this.getSealedSnippets(),
+      this.getEffectiveSettings(),
+    ])
     return this.dreamRunner.run({
       track: input.track,
       llm: input.llm,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       ...(input.now === undefined ? {} : { now: input.now }),
       ...(input.runId === undefined ? {} : { runId: input.runId }),
+      maxCandidates: input.maxCandidates ?? effective.dreamCandidateLimit,
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })
   }
@@ -554,12 +567,14 @@ export class NarrativeEngine {
   async confirmDream(input: {
     readonly dreamId: string
     readonly targetKind?: MemoryKind
+    readonly mergeSources?: boolean
     readonly now?: Date
   }): Promise<DreamConfirmResult> {
     const sealedSnippets = await this.getSealedSnippets()
     return this.dreamConfirm.confirm({
       dreamId: input.dreamId,
       ...(input.targetKind === undefined ? {} : { targetKind: input.targetKind }),
+      ...(input.mergeSources === undefined ? {} : { mergeSources: input.mergeSources }),
       ...(input.now === undefined ? {} : { now: input.now }),
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })

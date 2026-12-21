@@ -241,6 +241,172 @@ describe('DreamConfirmService', () => {
     expect(created?.binding).toBe('detached')
   })
 
+  it('thread confirm can adopt the perspective only (mergeSources=false) without marking sources digested', async () => {
+    const { s1, s2, m1, m2, thread } = await seedWork()
+    const result = await service.confirm({ dreamId: thread.id, mergeSources: false, now: NOW })
+    expect(result.kind).toBe('thread')
+    expect(result.mergeSources).toBe(false)
+    const created = await memoryStore.getMemory(result.createdMemoryId!)
+    expect(created?.kind).toBe('habit')
+    expect(created?.digestedIds).toEqual([])
+    expect(created?.evidenceSessionIds).toEqual([s1.meta.id, s2.meta.id].sort())
+    expect((await memoryStore.getMemory(m1.id))?.status).toBe('active')
+    expect((await memoryStore.getMemory(m2.id))?.status).toBe('active')
+    expect((await memoryStore.getMemory(m1.id))?.digestedInto).toBeUndefined()
+    expect((await dreamStore.getDream(thread.id))?.status).toBe('confirmed')
+    const entry = (await livingDocs.listJournal('dream')).find((item) => item.event === 'dream.confirm')
+    expect(entry?.meta).toMatchObject({
+      dreamId: thread.id,
+      targetId: created!.id,
+      targetKind: 'habit',
+      mergeSources: false,
+      digestedCount: 0,
+    })
+  })
+
+  it('revision confirm writes only the matching living doc (Portrait for work), keeps history and rolls back fully', async () => {
+    const { s1, m1 } = await seedWork()
+    await livingDocs.writePortrait({
+      actor: 'human',
+      body: '旧画像：她习惯先把问题拆开。',
+      reason: '测试初始化画像',
+      now: new Date('2026-12-01T04:00:00.000Z'),
+    })
+    const revision = await dreamStore.createDream({
+      kind: 'revision',
+      track: 'work',
+      title: '补充协作画像的验证节奏',
+      body: '最近的手记显示她会在定边界后先做最小验证，画像可以补上这一点。',
+      evidenceMemoryIds: [m1.id],
+      sourceSessionIds: [s1.meta.id],
+      targetDoc: 'portrait',
+      suggestedText: '她习惯先定清边界，再小步验证；拿不准时会直接说出卡点。',
+      dreamRunId: 'run-20261216-aaaaaa',
+      shortId: 'rev001',
+      now: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const historyBefore = await livingDocs.listHistorySnapshots('portrait')
+    const result = await service.confirm({ dreamId: revision.id, now: NOW })
+    expect(result.kind).toBe('revision')
+    expect(result.targetDoc).toBe('portrait')
+    expect(result.dream.status).toBe('confirmed')
+    expect(result.dream.confirmedTargetId).toBe('portrait')
+    const portrait = await livingDocs.readPortrait()
+    expect(portrait?.body).toBe('她习惯先定清边界，再小步验证；拿不准时会直接说出卡点。')
+    expect(portrait?.lastEditedBy).toBe('human')
+    expect((await livingDocs.listHistorySnapshots('portrait')).length).toBe(historyBefore.length + 1)
+    expect((await memoryStore.getMemory(m1.id))?.status).toBe('active')
+    const dreamEntry = (await livingDocs.listJournal('dream')).find((item) => item.event === 'dream.confirm')
+    expect(dreamEntry?.meta).toMatchObject({ dreamId: revision.id, targetDoc: 'portrait' })
+    const portraitEntry = (await livingDocs.listJournal('portrait')).at(-1)
+    expect(portraitEntry?.actor).toBe('human')
+
+    // Journal failure rolls back both the living-doc write (and its history) and the dream card.
+    const second = await dreamStore.createDream({
+      kind: 'revision',
+      track: 'work',
+      title: '再次更新协作画像',
+      body: '另一张画像改写建议，用来验证写账本失败时整体回滚。',
+      evidenceMemoryIds: [m1.id],
+      sourceSessionIds: [s1.meta.id],
+      targetDoc: 'portrait',
+      suggestedText: '她习惯先定边界，再小步验证，并会把未定项留在页面上。',
+      dreamRunId: 'run-20261216-aaaaaa',
+      shortId: 'rev002',
+      now: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const journalBefore = await readFile(paths.journalFile(), 'utf8')
+    const portraitBefore = (await livingDocs.readPortrait())?.body
+    const historyBeforeFail = await livingDocs.listHistorySnapshots('portrait')
+    const originalAppend = livingDocs.appendJournal.bind(livingDocs)
+    livingDocs.appendJournal = async (input) => {
+      if (input.event === 'dream.confirm') throw new Error('simulated revision journal failure')
+      return originalAppend(input)
+    }
+    await expect(service.confirm({ dreamId: second.id, now: NOW })).rejects.toThrow(/已完整回滚/)
+    expect((await livingDocs.readPortrait())?.body).toBe(portraitBefore)
+    expect((await dreamStore.getDream(second.id))?.status).toBe('active')
+    expect(await readFile(paths.journalFile(), 'utf8')).toBe(journalBefore)
+    expect(await livingDocs.listHistorySnapshots('portrait')).toEqual(historyBeforeFail)
+  })
+
+  it('revision confirm is rejected for mismatched targetDoc and companion revision only writes Us 近况', async () => {
+    const c1 = await folioStore.createSession({
+      title: '陪伴场',
+      workspace: 'companionroom',
+      preset: 'companion',
+      shortId: 'revcc1',
+      date: new Date('2026-12-01T04:00:00.000Z'),
+    })
+    const cm = await memoryStore.createMemory({
+      kind: 'note',
+      track: 'companion',
+      title: '最近在慢慢看片',
+      body: '她最近看片会先把声音调小，再慢慢说哪里不喜欢。',
+      provenance: 'derived',
+      originSessionId: c1.meta.id,
+      shortId: 'cmrev1',
+      now: new Date('2026-12-01T04:00:00.000Z'),
+    })
+    await livingDocs.ensureUs('她')
+    await livingDocs.writeUsSeason({
+      season: '旧近况：她在慢慢试听。',
+      reason: '测试初始化近况',
+      now: new Date('2026-12-01T04:00:00.000Z'),
+    })
+    const revision = await dreamStore.createDream({
+      kind: 'revision',
+      track: 'companion',
+      title: '更新 Us 近况',
+      body: '最近两条陪伴手记都提到她放慢节奏、先听清自己的感受。',
+      evidenceMemoryIds: [cm.id],
+      sourceSessionIds: [c1.meta.id],
+      targetDoc: 'us_season',
+      suggestedText: '她最近在慢慢试听，习惯先把声音调小，再一句句说清哪里喜欢、哪里不喜欢。',
+      dreamRunId: 'run-20261216-aaaaaa',
+      shortId: 'rev003',
+      now: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const result = await service.confirm({ dreamId: revision.id, now: NOW })
+    expect(result.kind).toBe('revision')
+    expect(result.targetDoc).toBe('us_season')
+    const us = await livingDocs.readUs()
+    expect(us?.season).toBe('她最近在慢慢试听，习惯先把声音调小，再一句句说清哪里喜欢、哪里不喜欢。')
+    expect(us?.lastEditedBy).toBe('human')
+
+    // Store refuses cross-track targetDoc and over-limit replacement text up front.
+    await expect(
+      dreamStore.createDream({
+        kind: 'revision',
+        track: 'work',
+        title: '跨轨改写',
+        body: '工作轨的梦不能改写 Us 近况，应当被存储层拒绝。',
+        evidenceMemoryIds: [cm.id],
+        sourceSessionIds: [c1.meta.id],
+        targetDoc: 'us_season',
+        suggestedText: '工作轨绝不能写 Us 近况。',
+        dreamRunId: 'run-20261216-aaaaaa',
+        shortId: 'rev004',
+        now: new Date('2026-12-16T04:00:00.000Z'),
+      }),
+    ).rejects.toThrow(/targetDoc 必须是 portrait/)
+    await expect(
+      dreamStore.createDream({
+        kind: 'revision',
+        track: 'companion',
+        title: '超长近况',
+        body: '超过 Us 近况一百二十字上限的建议应当被拒绝。',
+        evidenceMemoryIds: [cm.id],
+        sourceSessionIds: [c1.meta.id],
+        targetDoc: 'us_season',
+        suggestedText: '近况'.repeat(80),
+        dreamRunId: 'run-20261216-aaaaaa',
+        shortId: 'rev005',
+        now: new Date('2026-12-16T04:00:00.000Z'),
+      }),
+    ).rejects.toThrow(/LENGTH_OVER_LIMIT/)
+  })
+
   it('rolls back created memory, digested sources, dream card and journal when a write fails', async () => {
     const { s1, s2, m1, m2, thread } = await seedWork()
     const journalPath = paths.journalFile()

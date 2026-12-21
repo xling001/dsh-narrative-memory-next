@@ -500,6 +500,90 @@ describe('DreamRunner (stage 2)', () => {
     expect(requests[0]!.system).toContain('revisit 还必须至少有一个不同于')
   })
 
+  it('accepts revision cards against the read-only Portrait context and rejects wrong-doc, overlong and memoir rewrites', async () => {
+    const { s1, m1 } = await seedCluster()
+    await livingDocs.writePortrait({
+      actor: 'human',
+      body: '旧画像：她做事喜欢先把边界说清。',
+      reason: '测试初始化画像',
+      now: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const requests: LlmRequest[] = []
+    const validRevision = {
+      kind: 'revision',
+      title: '补充画像里的验证节奏',
+      body: '最近的手记显示她定清边界后会先做最小验证，再决定下一步。',
+      evidenceMemoryIds: [m1.id],
+      sourceSessionIds: [s1.meta.id],
+      targetDoc: 'portrait',
+      suggestedText: '她做事先定清边界，再做最小验证；拿不准时会直接说出卡点。',
+    }
+    const wrongDoc = {
+      kind: 'revision',
+      title: '越轨写 Us 近况',
+      body: '工作轨的梦不能把改写目标指向 Us 近况。',
+      evidenceMemoryIds: [m1.id],
+      sourceSessionIds: [s1.meta.id],
+      targetDoc: 'us_season',
+      suggestedText: '工作轨不应该能改写 Us 近况。',
+    }
+    const overlong = {
+      kind: 'revision',
+      title: '超长画像',
+      body: '超过 Portrait 三百字上限的改写建议应当被丢弃。',
+      evidenceMemoryIds: [m1.id],
+      sourceSessionIds: [s1.meta.id],
+      targetDoc: 'portrait',
+      suggestedText: '画像'.repeat(180),
+    }
+    const first = await runner.run({
+      track: 'work',
+      llm: fakeLlm(() => JSON.stringify({ dreams: [validRevision, wrongDoc, overlong] }), requests),
+      now: NOW,
+      runId: 'run-20261217-rev001',
+    })
+    expect(first.status).toBe('completed')
+    expect(first.createdDreamIds).toHaveLength(1)
+    expect(first.discarded).toHaveLength(2)
+    const reasons = first.discarded.map((item) => item.reason).join('\n')
+    expect(reasons).toContain('targetDoc 必须是 portrait')
+    expect(reasons).toContain('LENGTH_OVER_LIMIT')
+    expect(requests[0]?.user).toContain('【只读底稿')
+    expect(requests[0]?.user).toContain('旧画像：她做事喜欢先把边界说清')
+    expect(requests[0]?.system).toContain('targetDoc="portrait"')
+    const saved = (await dreamStore.listDreams({ tracks: ['work'], kind: 'revision' })).dreams
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({
+      kind: 'revision',
+      status: 'active',
+      targetDoc: 'portrait',
+      suggestedText: validRevision.suggestedText,
+    })
+
+    const memoir = await runner.run({
+      track: 'work',
+      llm: fakeLlm(() =>
+        JSON.stringify({
+          dreams: [
+            {
+              kind: 'revision',
+              title: '回忆独白式画像',
+              body: 'Portrait 不能写成第一人称回忆独白，否则应被丢弃。',
+              evidenceMemoryIds: [m1.id],
+              sourceSessionIds: [s1.meta.id],
+              targetDoc: 'portrait',
+              suggestedText: '我记得那天她先定清了边界，然后才慢慢开始验证。',
+            },
+          ],
+        }),
+      ),
+      now: NOW,
+      runId: 'run-20261217-rev002',
+    })
+    expect(memoir.createdDreamIds).toEqual([])
+    expect(memoir.discarded[0]?.reason).toContain('PORTRAIT_MEMOIR_FORBIDDEN')
+  })
+
   it('rolls back created dream files, run record and journal when commit fails midway', async () => {
     const { s1, s2, m1, m2, m3 } = await seedCluster()
     const cards = [

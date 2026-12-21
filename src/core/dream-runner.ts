@@ -17,9 +17,12 @@ import { getDreamEligibleMemories } from './dream-candidates.js'
 import {
   dreamFingerprint,
   dreamRecordFingerprint,
+  expectedRevisionDocForTrack,
+  isDreamRevisionDoc,
   isValidIsoTimestamp,
   restoreFileSnapshot,
   snapshotFiles,
+  validateDreamRevisionText,
   validateDreamSuggestedText,
   validateDreamText,
   type DreamStore,
@@ -30,10 +33,12 @@ import { redactSecrets } from './fs-atomic.js'
 import { buildGardenGraph } from './graph.js'
 import type { FolioStore } from './folio-store.js'
 import type { LivingDocStore } from './living-doc.js'
+import { LENGTH_LIMITS } from './voice.js'
 import type { MemoryStore } from './memory-store.js'
 import type { VaultPaths } from './paths.js'
 import type {
   DreamKind,
+  DreamRevisionDoc,
   DreamRunCandidate,
   DreamRunDiscard,
   DreamRunRecord,
@@ -72,6 +77,7 @@ export interface DreamRunInput {
   readonly now?: Date
   readonly runId?: string
   readonly sealedSnippets?: readonly string[]
+  readonly maxCandidates?: number
 }
 
 export interface DreamRunResult {
@@ -94,6 +100,7 @@ interface AcceptedDream {
   readonly expiresAt?: string
   readonly suggestedAction?: DreamSuggestedAction
   readonly targetMemoryId?: string
+  readonly targetDoc?: DreamRevisionDoc
   readonly suggestedText?: string
 }
 
@@ -157,7 +164,12 @@ function validateRawCard(raw: unknown, ctx: DreamValidationContext): CardValidat
   if (rec === null) return { ok: false, reason: '梦记条目不是对象' }
 
   const kindRaw = readTrimmedString(rec, 'kind')
-  if (kindRaw !== 'thread' && kindRaw !== 'doubt' && kindRaw !== 'drift') {
+  if (
+    kindRaw !== 'thread' &&
+    kindRaw !== 'doubt' &&
+    kindRaw !== 'drift' &&
+    kindRaw !== 'revision'
+  ) {
     return { ok: false, reason: `未知梦记类型：${kindRaw || '（空）'}` }
   }
   const kind: DreamKind = kindRaw
@@ -211,6 +223,7 @@ function validateRawCard(raw: unknown, ctx: DreamValidationContext): CardValidat
   let expiresAt: string | undefined
   let suggestedAction: DreamSuggestedAction | undefined
   let targetMemoryId: string | undefined
+  let targetDoc: DreamRevisionDoc | undefined
   let suggestedText: string | undefined
 
   if (kind === 'thread') {
@@ -275,7 +288,7 @@ function validateRawCard(raw: unknown, ctx: DreamValidationContext): CardValidat
       }
     }
     if (suggestedRaw.length > 0) suggestedText = suggestedRaw
-  } else {
+  } else if (kind === 'drift') {
     const expiresRaw = readTrimmedString(rec, 'expiresAt')
     if (expiresRaw.length === 0 || !isValidIsoTimestamp(expiresRaw)) {
       return { ok: false, reason: 'drift 梦记必须带有效的 expiresAt' }
@@ -288,6 +301,30 @@ function validateRawCard(raw: unknown, ctx: DreamValidationContext): CardValidat
       return { ok: false, reason: `drift 的 expiresAt 不能超过 ${String(MAX_EXPIRY_DAYS)} 天` }
     }
     expiresAt = expiresRaw
+  } else {
+    const docRaw = readTrimmedString(rec, 'targetDoc')
+    if (!isDreamRevisionDoc(docRaw)) {
+      return { ok: false, reason: `revision 的 targetDoc 无效：${docRaw || '（空）'}` }
+    }
+    const expectedDoc = expectedRevisionDocForTrack(ctx.track)
+    if (docRaw !== expectedDoc) {
+      return {
+        ok: false,
+        reason: `revision 的 targetDoc 必须是 ${expectedDoc}（${ctx.track} 轨），模型不能跨轨改写底稿`,
+      }
+    }
+    const suggestedRaw = readTrimmedString(rec, 'suggestedText')
+    if (suggestedRaw.length === 0) {
+      return { ok: false, reason: 'revision 梦记必须带 suggestedText（完整替换正文）' }
+    }
+    const revisionCheck = validateDreamRevisionText({
+      targetDoc: docRaw,
+      text: suggestedRaw,
+      ...(ctx.sealedSnippets.length === 0 ? {} : { sealedSnippets: ctx.sealedSnippets }),
+    })
+    if (!revisionCheck.passed) return { ok: false, reason: revisionCheck.errors.join('；') }
+    targetDoc = docRaw
+    suggestedText = suggestedRaw
   }
 
   const fingerprint = dreamFingerprint({
@@ -316,6 +353,7 @@ function validateRawCard(raw: unknown, ctx: DreamValidationContext): CardValidat
       ...(expiresAt === undefined ? {} : { expiresAt }),
       ...(suggestedAction === undefined ? {} : { suggestedAction }),
       ...(targetMemoryId === undefined ? {} : { targetMemoryId }),
+      ...(targetDoc === undefined ? {} : { targetDoc }),
       ...(suggestedText === undefined ? {} : { suggestedText }),
     },
   }
@@ -329,22 +367,27 @@ function buildDreamPrompt(input: {
   readonly graphNodesById: ReadonlyMap<string, GardenGraphNode>
   readonly tombstones: readonly { readonly fingerprint: string; readonly title: string }[]
   readonly excerptBySession: ReadonlyMap<string, string>
+  readonly targetDoc: DreamRevisionDoc
+  readonly targetDocText: string
 }): { system: string; user: string } {
+  const targetLabel = input.targetDoc === 'portrait' ? 'Portrait（协作画像）' : 'Us 近况'
+  const targetMax = input.targetDoc === 'portrait' ? LENGTH_LIMITS.portraitMax : LENGTH_LIMITS.usSeasonMax
   const system = [
     '你是记忆花园梦层的整理者，只输出候选 JSON；你不修改原文、不写正式记忆、不写配置、不扮演任何角色。',
-    '任务：对一个轨道的候选材料做跨会话整理与重审。thread 用提炼视角（从同一主题簇提炼跨会话的长期习惯/织线候选）；doubt 用独立审校视角（旧判断是否仍成立、证据是什么、若错了怎样留来路）；drift 是一条会过期的待验证念头。各类型不要混写。',
+    '任务：对一个轨道的候选材料做跨会话整理与重审。thread 用提炼视角（从同一主题簇提炼跨会话的长期习惯/织线候选）；doubt 用独立审校视角（旧判断是否仍成立、证据是什么、若错了怎样留来路）；drift 是一条会过期的待验证念头；revision 用克制编辑视角，对照下方只读底稿，只在证据确有必要时提出一份完整替换建议。各类型不要混写。',
     '硬规则：',
     '1. 只输出严格 JSON：{"dreams":[...]}，dreams 最多 3 条，允许空数组 []（没把握就不要硬凑）；不要输出 Markdown 代码围栏或解释。',
-    '2. 每条必须含 kind（thread|doubt|drift）、title、body、evidenceMemoryIds、sourceSessionIds；track 固定由本次运行决定，不要填写或改动轨道。',
+    '2. 每条必须含 kind（thread|doubt|drift|revision）、title、body、evidenceMemoryIds、sourceSessionIds；track 固定由本次运行决定，不要填写或改动轨道。',
     '3. evidenceMemoryIds 非空，只能取下方【可引用记忆】列出的 ID（且 status=active）；【仅上下文记忆】只用于理解来路，绝不能写入 evidenceMemoryIds 或 targetMemoryId。sourceSessionIds 非空，必须来自存在的同轨未封存会话，且至少覆盖一条证据记忆的来源会话。',
     '4. thread：evidenceMemoryIds ≥ 2、sourceSessionIds 覆盖 ≥ 2 个不同会话；证据记忆须来自同一社区簇（多数一致）或全部属于同一 thread 候选池。',
     '5. doubt：必须带 suggestedAction（supersede|revisit|archive）与 targetMemoryId（必须在 evidenceMemoryIds 中）；supersede/revisit 必须带 suggestedText，revisit 的 suggestedText ≤ 200 字；不得以 verbatim 为目标。revisit 还必须至少有一个不同于 targetMemoryId 来源会话（origin）的 sourceSessionId；若该候选只有单场来源，只能选 archive 或 supersede，或不要为它出卡。',
     '6. drift：必须带 expiresAt，为未来 30 天内的 ISO 时间。',
-    '7. 标题 ≤ 80 字、正文 8–600 字；禁止任何密钥/凭据形态；不得写入封存内容或引用未列出的记忆/会话。',
-    '8. 下方列出指纹的已驳回墓碑，指纹相同的卡不要提出。',
-    '9. 写具体动作、原话与来路，不写空泛升华；title/body 会被原样展示给人类确认。',
+    `7. revision：必须带 targetDoc="${input.targetDoc}" 与 suggestedText（给 ${targetLabel} 的完整替换正文，不是修改说明；≤ ${String(targetMax)} 字，Portrait 不得写成「我记得/那天我」等回忆独白）；没有真实证据表明底稿需要更新就不要出这种卡；它只是提案，只有人类确认才会写入底稿。`,
+    '8. 标题 ≤ 80 字、正文 8–600 字；禁止任何密钥/凭据形态；不得写入封存内容或引用未列出的记忆/会话。',
+    '9. 下方列出指纹的已驳回墓碑，指纹相同的卡不要提出。',
+    '10. 写具体动作、原话与来路，不写空泛升华；title/body 会被原样展示给人类确认。',
     '输出结构示例：',
-    '{"dreams":[{"kind":"thread","title":"...","body":"...","evidenceMemoryIds":["..."],"sourceSessionIds":["..."]},{"kind":"doubt","title":"...","body":"...","evidenceMemoryIds":["..."],"sourceSessionIds":["..."],"suggestedAction":"supersede|revisit|archive","targetMemoryId":"...","suggestedText":"..."},{"kind":"drift","title":"...","body":"...","evidenceMemoryIds":["..."],"sourceSessionIds":["..."],"expiresAt":"2030-01-01T00:00:00.000Z"}]}',
+    '{"dreams":[{"kind":"thread","title":"...","body":"...","evidenceMemoryIds":["..."],"sourceSessionIds":["..."]},{"kind":"doubt","title":"...","body":"...","evidenceMemoryIds":["..."],"sourceSessionIds":["..."],"suggestedAction":"supersede|revisit|archive","targetMemoryId":"...","suggestedText":"..."},{"kind":"drift","title":"...","body":"...","evidenceMemoryIds":["..."],"sourceSessionIds":["..."],"expiresAt":"2030-01-01T00:00:00.000Z"},{"kind":"revision","title":"...","body":"...","evidenceMemoryIds":["..."],"sourceSessionIds":["..."],"targetDoc":"' + input.targetDoc + '","suggestedText":"..."}]}',
   ].join('\n')
 
   const lines: string[] = []
@@ -407,6 +450,10 @@ function buildDreamPrompt(input: {
     }
   })
   lines.push('')
+  lines.push('【只读底稿（仅用于 revision 建议；禁止越轨或直接改写）】')
+  lines.push(`targetDoc=${input.targetDoc}｜${targetLabel}｜当前正文：`)
+  lines.push(input.targetDocText.trim().length > 0 ? clipText(input.targetDocText, 1200) : '（当前为空）')
+  lines.push('')
   lines.push('【已驳回墓碑（以下指纹对应的卡不要再提出）】')
   if (input.tombstones.length === 0) {
     lines.push('（无）')
@@ -430,7 +477,7 @@ export class DreamRunner {
     private readonly stage1Runner: DreamStage1Runner,
     private readonly memoryReader: Pick<MemoryStore, 'listMemories'>,
     private readonly folioReader: Pick<FolioStore, 'listSessions' | 'listTurns' | 'listEvidence'>,
-    private readonly journal: Pick<LivingDocStore, 'appendJournal'>,
+    private readonly livingDocs: Pick<LivingDocStore, 'appendJournal' | 'readPortrait' | 'readUs'>,
   ) {}
 
   async run(input: DreamRunInput): Promise<DreamRunResult> {
@@ -441,6 +488,7 @@ export class DreamRunner {
       track,
       now,
       ...(input.runId === undefined ? {} : { runId: input.runId }),
+      ...(input.maxCandidates === undefined ? {} : { maxCandidates: input.maxCandidates }),
     })
     const warnings = [...stage1.warnings]
     const discarded: DreamRunDiscard[] = []
@@ -517,6 +565,11 @@ export class DreamRunner {
       }
     }
 
+    const targetDoc = expectedRevisionDocForTrack(track)
+    const targetDocText =
+      targetDoc === 'portrait'
+        ? ((await this.livingDocs.readPortrait())?.body.trim() ?? '')
+        : ((await this.livingDocs.readUs())?.season.trim() ?? '')
     const prompt = buildDreamPrompt({
       track,
       now,
@@ -525,6 +578,8 @@ export class DreamRunner {
       graphNodesById,
       tombstones,
       excerptBySession,
+      targetDoc,
+      targetDocText,
     })
 
     const controller = new AbortController()
@@ -623,6 +678,7 @@ export class DreamRunner {
           ...(card.expiresAt === undefined ? {} : { expiresAt: card.expiresAt }),
           ...(card.suggestedAction === undefined ? {} : { suggestedAction: card.suggestedAction }),
           ...(card.targetMemoryId === undefined ? {} : { targetMemoryId: card.targetMemoryId }),
+          ...(card.targetDoc === undefined ? {} : { targetDoc: card.targetDoc }),
           ...(card.suggestedText === undefined ? {} : { suggestedText: card.suggestedText }),
           ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
           now,
@@ -643,7 +699,7 @@ export class DreamRunner {
         ...(modelTag === undefined ? {} : { model: modelTag }),
       }
       await this.dreamStore.writeRun(finalRun)
-      await this.journal.appendJournal({
+      await this.livingDocs.appendJournal({
         target: 'dream',
         targetId: stage1.runId,
         actor: 'model',
@@ -709,7 +765,7 @@ export class DreamRunner {
     }
     try {
       await this.dreamStore.writeRun(failedRun)
-      await this.journal.appendJournal({
+      await this.livingDocs.appendJournal({
         target: 'dream',
         targetId: stage1.runId,
         actor: 'system',

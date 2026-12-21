@@ -24,13 +24,18 @@ describe('Dream layer architectural constraints', () => {
     })
   }
 
-  it('DreamRunner only accepts read-only memory/folio ports plus journal append', async () => {
+  it('DreamRunner only accepts read-only memory/folio/living-doc ports plus journal append', async () => {
     const source = await readCoreSource('dream-runner.ts')
     expect(source).toContain("memoryReader: Pick<MemoryStore, 'listMemories'>")
     expect(source).toContain(
       "folioReader: Pick<FolioStore, 'listSessions' | 'listTurns' | 'listEvidence'>",
     )
-    expect(source).toContain("journal: Pick<LivingDocStore, 'appendJournal'>")
+    expect(source).toContain(
+      "livingDocs: Pick<LivingDocStore, 'appendJournal' | 'readPortrait' | 'readUs'>",
+    )
+    expect(source).not.toContain('writePortrait(')
+    expect(source).not.toContain('writeUsSeason(')
+    expect(source).not.toContain('writeHorizon(')
     expect(source).not.toContain('new MemoryStore')
     expect(source).not.toContain('new FolioStore')
     expect(source).not.toContain('new LivingDocStore')
@@ -43,5 +48,7 @@ describe('Dream layer architectural constraints', () => {
     expect(source).toContain("markSuperseded(")
     expect(source).toContain('appendRevisit(')
     expect(source).toContain('setArchived(')
+    expect(source).toContain('writePortrait(')
+    expect(source).toContain('writeUsSeason(')
   })
 })

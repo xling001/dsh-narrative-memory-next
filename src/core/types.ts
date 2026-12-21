@@ -339,8 +339,12 @@ export interface DigestResult {
 
 // ── Dream layer (L2 proposal layer; never a source of truth for L1) ──────────
 
-export const DREAM_KINDS = ['thread', 'doubt', 'drift'] as const
+export const DREAM_KINDS = ['thread', 'doubt', 'drift', 'revision'] as const
 export type DreamKind = (typeof DREAM_KINDS)[number]
+
+/** v2 rewrite-suggestion targets: work dreams may only propose Portrait; companion dreams only Us 近况. */
+export const DREAM_REVISION_DOCS = ['portrait', 'us_season'] as const
+export type DreamRevisionDoc = (typeof DREAM_REVISION_DOCS)[number]
 
 export const DREAM_STATUSES = ['active', 'confirmed', 'dismissed', 'expired', 'superseded'] as const
 export type DreamStatus = (typeof DREAM_STATUSES)[number]
@@ -365,6 +369,8 @@ export interface DreamRecord {
   readonly reviewAfter?: string
   readonly suggestedAction?: DreamSuggestedAction
   readonly targetMemoryId?: string
+  /** revision only: which living doc the suggestedText replaces. */
+  readonly targetDoc?: DreamRevisionDoc
   readonly suggestedText?: string
   readonly confirmedTargetId?: string
   readonly confirmedAt?: string

@@ -141,7 +141,7 @@ export interface SessionPagePayload {
 export interface DreamCardItem {
   readonly id: string
   readonly track: 'work' | 'companion'
-  readonly kind: 'thread' | 'doubt' | 'drift'
+  readonly kind: 'thread' | 'doubt' | 'drift' | 'revision'
   readonly status: 'active' | 'confirmed' | 'dismissed' | 'expired' | 'superseded'
   readonly title: string
   readonly body: string
@@ -155,6 +155,7 @@ export interface DreamCardItem {
   readonly reviewAfter?: string
   readonly suggestedAction?: 'supersede' | 'revisit' | 'archive'
   readonly targetMemoryId?: string
+  readonly targetDoc?: 'portrait' | 'us_season'
   readonly suggestedText?: string
   readonly confirmedTargetId?: string
   readonly confirmedAt?: string
@@ -166,7 +167,7 @@ export interface DreamCardItem {
 export interface DreamTombstoneItem {
   readonly id: string
   readonly track: 'work' | 'companion'
-  readonly kind: 'thread' | 'doubt' | 'drift'
+  readonly kind: 'thread' | 'doubt' | 'drift' | 'revision'
   readonly fingerprint: string
   readonly title: string
   readonly evidenceMemoryIds: readonly string[]

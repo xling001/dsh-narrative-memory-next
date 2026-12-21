@@ -13,8 +13,10 @@
 
 import { unlink } from 'node:fs/promises'
 import {
+  expectedRevisionDocForTrack,
   restoreFileSnapshot,
   snapshotFiles,
+  validateDreamRevisionText,
   validateDreamSuggestedText,
   validateDreamText,
   type DreamStore,
@@ -26,6 +28,7 @@ import type { VaultPaths } from './paths.js'
 import type {
   DreamKind,
   DreamRecord,
+  DreamRevisionDoc,
   DreamStatus,
   DreamSuggestedAction,
   DreamTombstone,
@@ -45,16 +48,20 @@ export class DreamConfirmError extends Error {
 export interface DreamConfirmInput {
   readonly dreamId: string
   readonly targetKind?: MemoryKind
+  /** thread only: true (default) marks evidence sources digested; false adopts the perspective without merging. */
+  readonly mergeSources?: boolean
   readonly now?: Date
   readonly sealedSnippets?: readonly string[]
 }
 
 export interface DreamConfirmResult {
   readonly dream: DreamRecord
-  readonly kind: 'thread' | 'doubt'
+  readonly kind: 'thread' | 'doubt' | 'revision'
   readonly createdMemoryId?: string
   readonly targetMemoryId?: string
   readonly action?: DreamSuggestedAction
+  readonly mergeSources?: boolean
+  readonly targetDoc?: DreamRevisionDoc
 }
 
 export interface DreamDismissResult {
@@ -82,7 +89,10 @@ export class DreamConfirmService {
     private readonly dreamStore: DreamStore,
     private readonly memoryStore: MemoryStore,
     private readonly folioStore: FolioStore,
-    private readonly journal: Pick<LivingDocStore, 'appendJournal'>,
+    private readonly livingDocs: Pick<
+      LivingDocStore,
+      'appendJournal' | 'readPortrait' | 'readUs' | 'takeSnapshot' | 'restoreSnapshot' | 'writePortrait' | 'writeUsSeason'
+    >,
   ) {}
 
   async confirm(input: DreamConfirmInput): Promise<DreamConfirmResult> {
@@ -102,7 +112,10 @@ export class DreamConfirmService {
     if (dream.kind === 'thread') {
       return this.confirmThread(dream, input, now, sealedSnippets)
     }
-    return this.confirmDoubt(dream, now, sealedSnippets)
+    if (dream.kind === 'doubt') {
+      return this.confirmDoubt(dream, now, sealedSnippets)
+    }
+    return this.confirmRevision(dream, now, sealedSnippets)
   }
 
   private async confirmThread(
@@ -177,9 +190,14 @@ export class DreamConfirmService {
       throw new DreamConfirmError(`梦记未通过固化校验：${lint.errors.join('；')}`)
     }
     const workspace = evidenceRecords.find((memory) => memory.workspace.trim().length > 0)?.workspace ?? ''
+    const mergeSources = input.mergeSources !== false
 
     const touchedFiles = [
-      ...new Set([...evidenceRecords.map((memory) => memory.filePath), dream.filePath, this.paths.journalFile()]),
+      ...new Set([
+        ...(mergeSources ? evidenceRecords.map((memory) => memory.filePath) : []),
+        dream.filePath,
+        this.paths.journalFile(),
+      ]),
     ]
     const snapshot = await snapshotFiles(touchedFiles)
     let created: MemoryRecord | null = null
@@ -197,17 +215,19 @@ export class DreamConfirmService {
         workspace,
         binding: 'detached',
         supersedes: [],
-        digestedIds: evidenceIds,
+        digestedIds: mergeSources ? evidenceIds : [],
         now,
       })
-      const afterMemories = await this.memoryStore.listMemories()
-      const afterById = new Map(afterMemories.map((memory) => [memory.id, memory]))
-      const notDigested = evidenceIds.filter((id) => {
-        const source = afterById.get(id)
-        return source === undefined || source.status !== 'digested' || source.digestedInto !== created!.id
-      })
-      if (notDigested.length > 0) {
-        throw new Error(`源手记未能全部标记为已归并：${notDigested.join('、')}`)
+      if (mergeSources) {
+        const afterMemories = await this.memoryStore.listMemories()
+        const afterById = new Map(afterMemories.map((memory) => [memory.id, memory]))
+        const notDigested = evidenceIds.filter((id) => {
+          const source = afterById.get(id)
+          return source === undefined || source.status !== 'digested' || source.digestedInto !== created!.id
+        })
+        if (notDigested.length > 0) {
+          throw new Error(`源手记未能全部标记为已归并：${notDigested.join('、')}`)
+        }
       }
 
       const confirmed = await this.dreamStore.updateDream(
@@ -219,12 +239,16 @@ export class DreamConfirmService {
         },
         now,
       )
-      await this.journal.appendJournal({
+      await this.livingDocs.appendJournal({
         target: 'dream',
         targetId: dream.id,
         actor: 'human',
-        reason: `人工确认 thread 梦记，固化为 ${targetKind}`,
-        diffSummary: `新建 ${targetKind} 记忆 ${created.id}，归并 ${String(evidenceIds.length)} 条源手记`,
+        reason: mergeSources
+          ? `人工确认 thread 梦记，固化为 ${targetKind}`
+          : `人工确认 thread 梦记（仅采纳视角），固化为 ${targetKind}`,
+        diffSummary: mergeSources
+          ? `新建 ${targetKind} 记忆 ${created.id}，归并 ${String(evidenceIds.length)} 条源手记`
+          : `新建 ${targetKind} 记忆 ${created.id}，仅采纳视角，保留 ${String(evidenceIds.length)} 条源手记原状`,
         runType: 'dream',
         event: 'dream.confirm',
         track: dream.track,
@@ -234,11 +258,17 @@ export class DreamConfirmService {
           targetKind,
           evidenceMemoryIds: evidenceIds,
           sourceSessionIds,
-          digestedCount: evidenceIds.length,
+          mergeSources,
+          digestedCount: mergeSources ? evidenceIds.length : 0,
         },
         now,
       })
-      return { dream: confirmed, kind: 'thread', createdMemoryId: created.id }
+      return {
+        dream: confirmed,
+        kind: 'thread',
+        createdMemoryId: created.id,
+        mergeSources,
+      }
     } catch (error) {
       if (created !== null) {
         try {
@@ -351,7 +381,7 @@ export class DreamConfirmService {
         },
         now,
       )
-      await this.journal.appendJournal({
+      await this.livingDocs.appendJournal({
         target: 'dream',
         targetId: dream.id,
         actor: 'human',
@@ -372,6 +402,128 @@ export class DreamConfirmService {
     } catch (error) {
       await restoreFileSnapshot(snapshot)
       throw new DreamConfirmError(`doubt 采纳失败，已完整回滚：${errorMessage(error)}`)
+    }
+  }
+
+  private async confirmRevision(
+    dream: DreamRecord,
+    now: Date,
+    sealedSnippets: readonly string[],
+  ): Promise<DreamConfirmResult> {
+    const targetDoc = dream.targetDoc
+    const expectedDoc = expectedRevisionDocForTrack(dream.track)
+    if (targetDoc !== expectedDoc) {
+      throw new DreamConfirmError(
+        `revision 梦记的 targetDoc 必须是 ${expectedDoc}（轨道 ${dream.track}）`,
+      )
+    }
+    const dreamTextCheck = validateDreamText({
+      title: dream.title,
+      body: dream.body,
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+    })
+    if (!dreamTextCheck.passed) {
+      throw new DreamConfirmError(`revision 梦记未通过校验：${dreamTextCheck.errors.join('；')}`)
+    }
+    const suggestedText = dream.suggestedText?.trim() ?? ''
+    const textCheck = validateDreamRevisionText({
+      targetDoc,
+      text: suggestedText,
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+    })
+    if (!textCheck.passed) {
+      throw new DreamConfirmError(`revision 建议未通过校验：${textCheck.errors.join('；')}`)
+    }
+
+    const [allMemories, sessions] = await Promise.all([
+      this.memoryStore.listMemories(),
+      this.folioStore.listSessions(),
+    ])
+    const sessionById = new Map(sessions.map((session) => [session.id, session]))
+    const memoryById = new Map(allMemories.map((memory) => [memory.id, memory]))
+    const sourceSessionIds = uniqueSortedIds(dream.sourceSessionIds)
+    if (sourceSessionIds.length === 0) throw new DreamConfirmError('revision 梦记缺少来源会话')
+    this.assertSessionsUsable(sourceSessionIds, dream.track, sessionById)
+    const evidenceIds = uniqueSortedIds(dream.evidenceMemoryIds)
+    if (evidenceIds.length === 0) throw new DreamConfirmError('revision 梦记缺少证据记忆')
+    for (const evidenceId of evidenceIds) {
+      const memory = memoryById.get(evidenceId)
+      if (memory === undefined) throw new DreamConfirmError(`证据记忆不存在：${evidenceId}`)
+      if (memory.track !== dream.track) throw new DreamConfirmError(`证据记忆不在本轨：${evidenceId}`)
+      if (memory.status !== 'active') {
+        throw new DreamConfirmError(`证据记忆不是 active（${memory.status}）：${evidenceId}`)
+      }
+      if (memory.kind === 'verbatim') throw new DreamConfirmError(`证据记忆不可为原话：${evidenceId}`)
+      const originSession = sessionById.get(memory.originSessionId)
+      if (
+        originSession === undefined ||
+        originSession.track !== dream.track ||
+        originSession.status === 'sealed'
+      ) {
+        throw new DreamConfirmError(`证据记忆来源会话不可用：${evidenceId}`)
+      }
+    }
+
+    const currentText =
+      targetDoc === 'portrait'
+        ? ((await this.livingDocs.readPortrait())?.body.trim() ?? '')
+        : ((await this.livingDocs.readUs())?.season.trim() ?? '')
+    if (currentText === suggestedText) {
+      throw new DreamConfirmError('改写建议与当前底稿正文一致，无需写入')
+    }
+
+    const docsSnapshot = await this.livingDocs.takeSnapshot()
+    const dreamSnapshot = await snapshotFiles([dream.filePath])
+    try {
+      const reason = `人工确认 revision 梦记 ${dream.id}（${targetDoc}）`
+      if (targetDoc === 'portrait') {
+        await this.livingDocs.writePortrait({
+          actor: 'human',
+          body: suggestedText,
+          reason,
+          ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+          now,
+        })
+      } else {
+        await this.livingDocs.writeUsSeason({
+          season: suggestedText,
+          actor: 'human',
+          reason,
+          ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+          now,
+        })
+      }
+      const confirmed = await this.dreamStore.updateDream(
+        dream,
+        {
+          status: 'confirmed',
+          confirmedTargetId: targetDoc,
+          confirmedAt: now.toISOString(),
+        },
+        now,
+      )
+      await this.livingDocs.appendJournal({
+        target: 'dream',
+        targetId: dream.id,
+        actor: 'human',
+        reason: `人工采纳底稿改写建议（${targetDoc}）`,
+        diffSummary: `用 revision 梦记 ${dream.id} 的完整正文替换 ${targetDoc}；旧稿已存入历史备份`,
+        runType: 'dream',
+        event: 'dream.confirm',
+        track: dream.track,
+        meta: {
+          dreamId: dream.id,
+          targetDoc,
+          evidenceMemoryIds: evidenceIds,
+          sourceSessionIds,
+        },
+        now,
+      })
+      return { dream: confirmed, kind: 'revision', targetDoc }
+    } catch (error) {
+      await restoreFileSnapshot(dreamSnapshot)
+      await this.livingDocs.restoreSnapshot(docsSnapshot)
+      throw new DreamConfirmError(`revision 采纳失败，已完整回滚：${errorMessage(error)}`)
     }
   }
 
@@ -400,7 +552,7 @@ export class DreamConfirmService {
         now,
       })
       const updated = await this.dreamStore.updateDream(dream, { status: 'dismissed' }, now)
-      await this.journal.appendJournal({
+      await this.livingDocs.appendJournal({
         target: 'dream',
         targetId: dream.id,
         actor: 'human',
@@ -438,7 +590,7 @@ export class DreamConfirmService {
     const snapshot = await snapshotFiles([dream.filePath, this.paths.journalFile()])
     try {
       await unlink(dream.filePath)
-      await this.journal.appendJournal({
+      await this.livingDocs.appendJournal({
         target: 'dream',
         targetId: dream.id,
         actor: 'human',
@@ -470,7 +622,7 @@ export class DreamConfirmService {
     try {
       const removed = await this.dreamStore.removeTombstone(tombstoneId)
       if (removed === null) return null
-      await this.journal.appendJournal({
+      await this.livingDocs.appendJournal({
         target: 'dream',
         targetId: removed.id,
         actor: 'human',

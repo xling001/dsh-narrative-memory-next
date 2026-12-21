@@ -39,6 +39,7 @@ export interface DreamStage1RunInput {
   readonly track: MemoryTrack
   readonly now?: Date
   readonly runId?: string
+  readonly maxCandidates?: number
 }
 
 export interface DreamStage1Result {
@@ -299,6 +300,7 @@ export class DreamStage1Runner {
       sessions,
       notesBySession,
       tombstones,
+      ...(input.maxCandidates === undefined ? {} : { maxCandidates: input.maxCandidates }),
     })
     warnings.push(...selection.warnings)
 

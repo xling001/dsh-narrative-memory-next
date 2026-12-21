@@ -454,17 +454,21 @@ export class LivingDocStore {
     return { standing: nextStanding, season, updatedAt: now.toISOString(), lastEditedBy: 'human', version }
   }
 
-  /** Model-only write to `Us.md` recent season (enforces ≤120 char limit; never touches standing). */
+  /** Write to `Us.md` recent season (enforces ≤120 char limit; never touches standing). */
   async writeUsSeason(input: {
     season: string
     reason: string
+    /** Defaults to 'model'; 'human' is used by a human-confirmed dream revision. */
+    actor?: WriteActor
     sealedSnippets?: readonly string[]
     now?: Date
   }): Promise<UsDoc> {
     const now = input.now ?? new Date()
+    const actor = input.actor ?? 'model'
     const check = lintCandidate({
       target: 'us',
       body: input.season,
+      isHumanEdit: actor === 'human',
       ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
     })
     if (!check.passed) throw new Error(check.errors.join('；'))
@@ -487,20 +491,20 @@ export class LivingDocStore {
     const historyFile = await this.backupBeforeOverwrite('us', prevRaw, now)
     const prevFm = prevRaw !== null ? parseFrontmatterDoc(prevRaw).frontmatter : {}
     const nextUsSeasonRaw = serializeFrontmatterDoc(
-      { ...prevFm, last_edited_by: 'model', updatedAt: now.toISOString(), version },
+      { ...prevFm, last_edited_by: actor, updatedAt: now.toISOString(), version },
       nextBody,
     )
     await writeFileAtomic(this.paths.usFile(), nextUsSeasonRaw)
     await this.recordBaseline('us', nextUsSeasonRaw)
     await this.appendJournal({
       target: 'us',
-      actor: 'model',
+      actor,
       reason: input.reason,
       diffSummary: summarizeParagraphDiff(prev?.season ?? '', nextSeason),
       ...(historyFile === undefined ? {} : { historyFile }),
       now,
     })
-    return { standing, season: nextSeason, updatedAt: now.toISOString(), lastEditedBy: 'model', version }
+    return { standing, season: nextSeason, updatedAt: now.toISOString(), lastEditedBy: actor, version }
   }
 
   // ── Horizon.md（「视界」：底盘仅人写 + 本季主线工作轨模型写） ──────────────
@@ -659,6 +663,7 @@ export class LivingDocStore {
     }
   }
 
+  /** Human-confirmed dream revisions may exceed the model-only checks through `isHumanEdit`, so the caller must still run `validateDreamRevisionText` first. */
   async writePortrait(input: {
     actor: WriteActor
     body: string

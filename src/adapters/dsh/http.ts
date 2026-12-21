@@ -142,6 +142,7 @@ function toPanelDream(dream: DreamRecord) {
     ...(dream.reviewAfter === undefined ? {} : { reviewAfter: dream.reviewAfter }),
     ...(dream.suggestedAction === undefined ? {} : { suggestedAction: dream.suggestedAction }),
     ...(dream.targetMemoryId === undefined ? {} : { targetMemoryId: dream.targetMemoryId }),
+    ...(dream.targetDoc === undefined ? {} : { targetDoc: dream.targetDoc }),
     ...(dream.suggestedText === undefined ? {} : { suggestedText: dream.suggestedText }),
     ...(dream.confirmedTargetId === undefined ? {} : { confirmedTargetId: dream.confirmedTargetId }),
     ...(dream.confirmedAt === undefined ? {} : { confirmedAt: dream.confirmedAt }),
@@ -787,10 +788,20 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
           typeof targetKindRaw === 'string' && targetKindRaw.trim().length > 0
             ? (targetKindRaw.trim() as MemoryKind)
             : undefined
+        const mergeSourcesRaw = body['mergeSources']
+        if (
+          mergeSourcesRaw !== undefined &&
+          mergeSourcesRaw !== null &&
+          typeof mergeSourcesRaw !== 'boolean'
+        ) {
+          return fail(res, 400, 'invalid_input', 'mergeSources 必须是布尔值')
+        }
+        const mergeSources = typeof mergeSourcesRaw === 'boolean' ? mergeSourcesRaw : undefined
         try {
           const result = await engine.confirmDream({
             dreamId,
             ...(targetKind === undefined ? {} : { targetKind }),
+            ...(mergeSources === undefined ? {} : { mergeSources }),
           })
           return ok(res, {
             kind: result.kind,
@@ -798,6 +809,8 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
             ...(result.createdMemoryId === undefined ? {} : { createdMemoryId: result.createdMemoryId }),
             ...(result.targetMemoryId === undefined ? {} : { targetMemoryId: result.targetMemoryId }),
             ...(result.action === undefined ? {} : { action: result.action }),
+            ...(result.mergeSources === undefined ? {} : { mergeSources: result.mergeSources }),
+            ...(result.targetDoc === undefined ? {} : { targetDoc: result.targetDoc }),
           })
         } catch (err) {
           if (err instanceof DreamConfirmError) {

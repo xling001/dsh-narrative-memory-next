@@ -377,6 +377,46 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(reset.effective.standingBudgetTokens).toBe(1800)
   })
 
+  it('Runtime settings: auto-dream keys default off and validate/clamp independently of manual dreaming', async () => {
+    const defaults = await engine.getRuntimeSettings()
+    expect(defaults.effective.dreamEnabled).toBe(false)
+    expect(defaults.effective.dreamIntervalMs).toBe(24 * 60 * 60_000)
+    expect(defaults.effective.dreamCandidateLimit).toBe(5)
+    expect(defaults.sources.dreamEnabled).toBe('default')
+
+    const updated = await engine.updateRuntimeSettings({
+      values: { dreamEnabled: true, dreamIntervalMs: 6 * 60 * 60_000, dreamCandidateLimit: 2 },
+    })
+    expect(updated.effective.dreamEnabled).toBe(true)
+    expect(updated.effective.dreamIntervalMs).toBe(6 * 60 * 60_000)
+    expect(updated.effective.dreamCandidateLimit).toBe(2)
+    expect(updated.sources.dreamIntervalMs).toBe('file')
+    expect(await readFile(engine.paths.settingsFile(), 'utf8')).toContain('dreamEnabled')
+
+    await expect(
+      engine.updateRuntimeSettings({ values: { dreamIntervalMs: 60_000 } }),
+    ).rejects.toThrow(SettingsValidationError)
+    await expect(
+      engine.updateRuntimeSettings({ values: { dreamCandidateLimit: 6 } }),
+    ).rejects.toThrow(SettingsValidationError)
+    await expect(
+      engine.updateRuntimeSettings({ values: { dreamEnabled: 'yes' } }),
+    ).rejects.toThrow(SettingsValidationError)
+    const afterBad = await engine.getRuntimeSettings()
+    expect(afterBad.effective.dreamCandidateLimit).toBe(2)
+
+    await writeFile(
+      engine.paths.settingsFile(),
+      JSON.stringify({ dreamEnabled: true, dreamIntervalMs: 1, dreamCandidateLimit: 99 }),
+      'utf8',
+    )
+    const clamped = await engine.getRuntimeSettings()
+    expect(clamped.file.status).toBe('ok')
+    expect(clamped.effective.dreamIntervalMs).toBe(6 * 60 * 60_000)
+    expect(clamped.effective.dreamCandidateLimit).toBe(5)
+    expect(clamped.file.warnings.length).toBe(2)
+  })
+
   it('Runtime settings: corrupted file falls back safely and dynamic budgets / recall toggle apply', async () => {
     await writeFile(engine.paths.settingsFile(), '{ broken', 'utf8')
     const corrupted = await engine.getRuntimeSettings()

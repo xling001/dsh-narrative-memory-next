@@ -26,11 +26,13 @@ import {
 import { formatDateStamp, formatDreamId, generateShortId, type VaultPaths } from './paths.js'
 import {
   DREAM_KINDS,
+  DREAM_REVISION_DOCS,
   DREAM_STATUSES,
   DREAM_SUGGESTED_ACTIONS,
   MEMORY_TRACKS,
   type DreamKind,
   type DreamRecord,
+  type DreamRevisionDoc,
   type DreamRunRecord,
   type DreamStatus,
   type DreamSuggestedAction,
@@ -38,7 +40,7 @@ import {
   type DreamTombstoneFile,
   type MemoryTrack,
 } from './types.js'
-import { countVisibleChars, detectSealedLeak, LENGTH_LIMITS } from './voice.js'
+import { countVisibleChars, detectSealedLeak, LENGTH_LIMITS, lintCandidate } from './voice.js'
 
 const KNOWN_DREAM_FM_KEYS = new Set([
   'id',
@@ -55,6 +57,7 @@ const KNOWN_DREAM_FM_KEYS = new Set([
   'reviewAfter',
   'suggestedAction',
   'targetMemoryId',
+  'targetDoc',
   'suggestedText',
   'confirmedTargetId',
   'confirmedAt',
@@ -75,6 +78,15 @@ export function isDreamStatus(value: string): value is DreamStatus {
 
 export function isDreamSuggestedAction(value: string): value is DreamSuggestedAction {
   return (DREAM_SUGGESTED_ACTIONS as readonly string[]).includes(value)
+}
+
+export function isDreamRevisionDoc(value: string): value is DreamRevisionDoc {
+  return (DREAM_REVISION_DOCS as readonly string[]).includes(value)
+}
+
+/** Work dreams may only suggest Portrait; companion dreams may only suggest Us 近况. */
+export function expectedRevisionDocForTrack(track: MemoryTrack): DreamRevisionDoc {
+  return track === 'work' ? 'portrait' : 'us_season'
 }
 
 function isMemoryTrack(value: string): value is MemoryTrack {
@@ -198,6 +210,29 @@ export function validateDreamSuggestedText(input: {
   return { passed: errors.length === 0, errors }
 }
 
+/** Validate a revision card's full replacement text against the target living-doc gates. */
+export function validateDreamRevisionText(input: {
+  readonly targetDoc: DreamRevisionDoc
+  readonly text: string
+  readonly sealedSnippets?: readonly string[]
+}): DreamTextValidationResult {
+  const errors: string[] = []
+  const text = input.text.trim()
+  if (text.length === 0) {
+    errors.push('revision 必须带 suggestedText（完整替换正文）')
+    return { passed: false, errors }
+  }
+  if (redactSecrets(text) !== text) errors.push('检测到疑似密钥形态')
+  const lint = lintCandidate({
+    target: input.targetDoc === 'portrait' ? 'portrait' : 'us',
+    body: text,
+    isHumanEdit: false,
+    ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
+  })
+  errors.push(...lint.errors)
+  return { passed: errors.length === 0, errors }
+}
+
 export function serializeDreamDoc(dream: DreamRecord): string {
   const fm: FrontmatterMap = {
     id: dream.id,
@@ -216,6 +251,7 @@ export function serializeDreamDoc(dream: DreamRecord): string {
     ...(dream.targetMemoryId !== undefined && dream.targetMemoryId.length > 0
       ? { targetMemoryId: dream.targetMemoryId }
       : {}),
+    ...(dream.targetDoc !== undefined ? { targetDoc: dream.targetDoc } : {}),
     ...(dream.suggestedText !== undefined && dream.suggestedText.length > 0
       ? { suggestedText: dream.suggestedText }
       : {}),
@@ -263,6 +299,10 @@ export function parseDreamDoc(filePath: string, trackHint: MemoryTrack, raw: str
   if (suggestedActionRaw.length > 0 && !isDreamSuggestedAction(suggestedActionRaw)) {
     return { ok: false, reason: `未知 suggestedAction: ${suggestedActionRaw}` }
   }
+  const targetDocRaw = readFmString(frontmatter, 'targetDoc', '').trim()
+  if (targetDocRaw.length > 0 && !isDreamRevisionDoc(targetDocRaw)) {
+    return { ok: false, reason: `未知 targetDoc: ${targetDocRaw}` }
+  }
 
   const extra: Record<string, FrontmatterValue> = {}
   for (const [key, value] of Object.entries(frontmatter)) {
@@ -301,6 +341,7 @@ export function parseDreamDoc(filePath: string, trackHint: MemoryTrack, raw: str
       ...(reviewAfter.length > 0 ? { reviewAfter } : {}),
       ...(suggestedActionRaw.length > 0 ? { suggestedAction: suggestedActionRaw as DreamSuggestedAction } : {}),
       ...(targetMemoryId.length > 0 ? { targetMemoryId } : {}),
+      ...(targetDocRaw.length > 0 ? { targetDoc: targetDocRaw as DreamRevisionDoc } : {}),
       ...(suggestedText.length > 0 ? { suggestedText } : {}),
       ...(confirmedTargetId.length > 0 ? { confirmedTargetId } : {}),
       ...(confirmedAt.length > 0 ? { confirmedAt } : {}),
@@ -394,6 +435,7 @@ export interface CreateDreamInput {
   readonly reviewAfter?: string
   readonly suggestedAction?: DreamSuggestedAction
   readonly targetMemoryId?: string
+  readonly targetDoc?: DreamRevisionDoc
   readonly suggestedText?: string
   readonly sealedSnippets?: readonly string[]
   readonly shortId?: string
@@ -517,6 +559,19 @@ export class DreamStore {
         throw new Error(`doubt 的 ${input.suggestedAction} 建议必须带 suggestedText`)
       }
     }
+    if (input.kind === 'revision') {
+      const expected = expectedRevisionDocForTrack(input.track)
+      if (input.targetDoc !== expected) {
+        throw new Error(`revision 梦记的 targetDoc 必须是 ${expected}`)
+      }
+      const suggested = input.suggestedText?.trim() ?? ''
+      const revisionCheck = validateDreamRevisionText({
+        targetDoc: input.targetDoc,
+        text: suggested,
+        ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
+      })
+      if (!revisionCheck.passed) throw new Error(`revision 建议未通过校验：${revisionCheck.errors.join('；')}`)
+    }
 
     const dateStamp = formatDateStamp(now)
     let shortId = input.shortId ?? generateShortId(6)
@@ -536,6 +591,7 @@ export class DreamStore {
     const expiresAt = input.expiresAt?.trim()
     const reviewAfter = input.reviewAfter?.trim()
     const targetMemoryId = input.targetMemoryId?.trim()
+    const targetDoc = input.targetDoc
     const suggestedText = input.suggestedText?.trim()
     const record: DreamRecord = {
       id,
@@ -553,7 +609,10 @@ export class DreamStore {
       ...(reviewAfter !== undefined && reviewAfter.length > 0 ? { reviewAfter } : {}),
       ...(input.suggestedAction !== undefined ? { suggestedAction: input.suggestedAction } : {}),
       ...(targetMemoryId !== undefined && targetMemoryId.length > 0 ? { targetMemoryId } : {}),
-      ...(suggestedText !== undefined && suggestedText.length > 0 ? { suggestedText } : {}),
+      ...(targetDoc !== undefined ? { targetDoc } : {}),
+      ...(suggestedText !== undefined && suggestedText.length > 0
+        ? { suggestedText: redactSecrets(suggestedText) }
+        : {}),
       filePath,
     }
 

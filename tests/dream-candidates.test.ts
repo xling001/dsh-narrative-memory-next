@@ -290,6 +290,25 @@ describe('selectDreamCandidates', () => {
     // Same selection deterministic
     expect(selectDreamCandidates({ track: 'work', now: NOW, memories, sessions })).toEqual(selection)
 
+    // Configurable total candidate limit (used by 08 设置 dreamCandidateLimit)
+    const limitedTwo = selectDreamCandidates({
+      track: 'work',
+      now: NOW,
+      memories,
+      sessions,
+      maxCandidates: 2,
+    })
+    expect(limitedTwo.candidates.map((c) => c.kind)).toEqual(['thread', 'thread'])
+    expect(limitedTwo.candidates.map((c) => c.memoryIds[0])).toEqual(['big1', 'mid1'])
+    const limitedOne = selectDreamCandidates({
+      track: 'work',
+      now: NOW,
+      memories,
+      sessions,
+      maxCandidates: 0,
+    })
+    expect(limitedOne.candidates).toHaveLength(1)
+
     // Track isolation: quick check using companion track yields no work candidates
     const companionSelection = selectDreamCandidates({ track: 'companion', now: NOW, memories, sessions })
     expect(companionSelection.candidates).toEqual([])

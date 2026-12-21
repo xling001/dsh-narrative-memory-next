@@ -7,8 +7,8 @@
  *    existing active habit/motif (nor >=2 members already digested into one).
  *  - `doubt` candidates: page-annotation hits, faded/dormant memories, supersedes-chain members,
  *    and graph hubs; sorted annotation-first then vitality/updatedAt/id.
- *  - At most 3 `thread` candidates, then `doubt` fills up to 5 total. Same input + same `now`
- *    yields byte-identical candidates; `candidateId` is derived from content fingerprints.
+ *  - At most 3 `thread` candidates, then `doubt` fills up to the configured limit (default 5).
+ *    Same input + same `now` yields byte-identical candidates; `candidateId` derives from fingerprints.
  */
 
 import { createHash } from 'node:crypto'
@@ -36,6 +36,8 @@ export interface SelectDreamCandidatesInput {
   readonly sessions: readonly SessionMeta[]
   readonly notesBySession?: ReadonlyMap<string, readonly SessionNoteEntry[]>
   readonly tombstones?: readonly Pick<DreamTombstone, 'fingerprint'>[]
+  /** Total candidate queue size (1–5, default 5). Thread candidates remain capped at 3. */
+  readonly maxCandidates?: number
 }
 
 export interface DreamCandidateSelection {
@@ -82,6 +84,11 @@ export function getDreamEligibleMemories(input: {
 /** Select deterministic thread/doubt candidates for one track (see design doc §3). */
 export function selectDreamCandidates(input: SelectDreamCandidatesInput): DreamCandidateSelection {
   const { track, now } = input
+  const rawLimit = input.maxCandidates ?? MAX_CANDIDATES
+  const totalCandidateLimit = Number.isFinite(rawLimit)
+    ? Math.min(MAX_CANDIDATES, Math.max(1, Math.floor(rawLimit)))
+    : MAX_CANDIDATES
+  const threadCandidateLimit = Math.min(MAX_THREAD_CANDIDATES, totalCandidateLimit)
   const sessionById = new Map<string, SessionMeta>()
   for (const session of input.sessions) sessionById.set(session.id, session)
 
@@ -202,7 +209,7 @@ export function selectDreamCandidates(input: SelectDreamCandidatesInput): DreamC
       a.earliestCreatedAt.localeCompare(b.earliestCreatedAt) ||
       a.idKey.localeCompare(b.idKey),
   )
-  const threadCandidates = threadEntries.slice(0, MAX_THREAD_CANDIDATES).map((entry) => entry.candidate)
+  const threadCandidates = threadEntries.slice(0, threadCandidateLimit).map((entry) => entry.candidate)
 
   // ── doubt candidates (old-memory review) ─────────────────────────────────
   const replacedBy = new Map<string, string[]>()
@@ -308,7 +315,7 @@ export function selectDreamCandidates(input: SelectDreamCandidatesInput): DreamC
       a.updatedAt.localeCompare(b.updatedAt) ||
       a.id.localeCompare(b.id),
   )
-  const remainingSlots = Math.max(0, MAX_CANDIDATES - threadCandidates.length)
+  const remainingSlots = Math.max(0, totalCandidateLimit - threadCandidates.length)
   const doubtCandidates = doubtEntries.slice(0, remainingSlots).map((entry) => entry.candidate)
 
   return {

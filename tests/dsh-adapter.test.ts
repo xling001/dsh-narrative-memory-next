@@ -468,6 +468,9 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect((await invokeRoute(handler, 'POST', '/dreams/run', { track: 'nope' })).status).toBe(400)
     expect((await invokeRoute(handler, 'GET', '/dreams?track=nope')).status).toBe(400)
     expect((await invokeRoute(handler, 'POST', '/dreams/confirm', {})).status).toBe(400)
+    expect(
+      (await invokeRoute(handler, 'POST', '/dreams/confirm', { dreamId: 'x', mergeSources: 'no' })).status,
+    ).toBe(400)
     expect((await invokeRoute(handler, 'POST', '/dreams/dismiss', {})).status).toBe(400)
     expect((await invokeRoute(handler, 'POST', '/dreams/delete', {})).status).toBe(400)
     expect((await invokeRoute(handler, 'POST', '/dreams/tombstone/remove', {})).status).toBe(400)
@@ -725,6 +728,95 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
       `/dreams/echo?sessionId=${sealedSource.meta.id}`,
     )
     expect((sealedEcho.json()['value'] as { echoes: unknown[] }).echoes).toEqual([])
+  })
+
+  it('routes thread insight-only confirm and revision confirm through HTTP', async () => {
+    const s1 = await engine.folioStore.createSession({
+      title: '工作场一',
+      workspace: 'ws',
+      preset: 'engineering',
+      shortId: 'v36a01',
+      date: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const s2 = await engine.folioStore.createSession({
+      title: '工作场二',
+      workspace: 'ws',
+      preset: 'engineering',
+      shortId: 'v36a02',
+      date: new Date('2026-12-17T04:00:00.000Z'),
+    })
+    const m1 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '手记一',
+      body: '第一条手记，记录先定边界再动手的节奏。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'ws',
+      shortId: 'v36m01',
+      now: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const m2 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '手记二',
+      body: '第二条手记，记录同一节奏在另一场里的出现。',
+      provenance: 'derived',
+      originSessionId: s2.meta.id,
+      workspace: 'ws',
+      shortId: 'v36m02',
+      now: new Date('2026-12-17T04:00:00.000Z'),
+    })
+    const thread = await engine.dreamStore.createDream({
+      kind: 'thread',
+      track: 'work',
+      title: '先定边界再动手',
+      body: '两场工作里她都先把边界写清，再动手改最小的一处。',
+      evidenceMemoryIds: [m1.id, m2.id],
+      sourceSessionIds: [s1.meta.id, s2.meta.id],
+      dreamRunId: 'run-20261221-v36a1',
+      shortId: 'v36t01',
+      now: new Date('2026-12-20T04:00:00.000Z'),
+    })
+    await engine.livingDocs.writePortrait({
+      actor: 'human',
+      body: '旧画像：她喜欢先把边界说清楚。',
+      reason: '测试初始化 Portrait',
+      now: new Date('2026-12-20T04:00:00.000Z'),
+    })
+    const revision = await engine.dreamStore.createDream({
+      kind: 'revision',
+      track: 'work',
+      title: '画像补充验证节奏',
+      body: '两条手记都显示她定清边界后会先做最小验证。',
+      evidenceMemoryIds: [m1.id],
+      sourceSessionIds: [s1.meta.id],
+      targetDoc: 'portrait',
+      suggestedText: '她习惯先定清边界，再动手做最小验证，并会把未定项说明白。',
+      dreamRunId: 'run-20261221-v36a1',
+      shortId: 'v36r01',
+      now: new Date('2026-12-20T04:00:00.000Z'),
+    })
+    const handler = createNarrativeHttpHandler({ engine, resolveSessionId: () => null })
+
+    const threadRes = await invokeRoute(handler, 'POST', '/dreams/confirm', {
+      dreamId: thread.id,
+      mergeSources: false,
+    })
+    expect(threadRes.status).toBe(200)
+    expect(threadRes.json()['value']).toMatchObject({ kind: 'thread', mergeSources: false })
+    expect((await engine.memoryStore.getMemory(m1.id))?.status).toBe('active')
+    expect((await engine.memoryStore.getMemory(m2.id))?.status).toBe('active')
+
+    const revisionRes = await invokeRoute(handler, 'POST', '/dreams/confirm', {
+      dreamId: revision.id,
+    })
+    expect(revisionRes.status).toBe(200)
+    expect(revisionRes.json()['value']).toMatchObject({ kind: 'revision', targetDoc: 'portrait' })
+    expect((await engine.livingDocs.readPortrait())?.body).toBe(
+      '她习惯先定清边界，再动手做最小验证，并会把未定项说明白。',
+    )
+    expect((await engine.dreamStore.getDream(revision.id))?.status).toBe('confirmed')
   })
 
   it('registers cleanly on Cordis via ctx.inject, reads AssembleContext.scope, and sealing A never wipes B', async () => {

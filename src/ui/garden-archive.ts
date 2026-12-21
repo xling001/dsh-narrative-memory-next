@@ -62,7 +62,14 @@ function dreamKindLabel(kind: string): string {
   if (kind === 'thread') return '跨场线索'
   if (kind === 'doubt') return '旧记忆重审'
   if (kind === 'drift') return '漂流念头'
+  if (kind === 'revision') return '底稿改写'
   return kind
+}
+
+function dreamDocLabel(doc: string | undefined): string {
+  if (doc === 'portrait') return 'Portrait（协作画像）'
+  if (doc === 'us_season') return 'Us 近况'
+  return doc ?? '—'
 }
 
 function dreamStatusLabel(status: string): string {
@@ -175,6 +182,7 @@ export function GardenArchivePage(): VNode {
   const [dreamConfirmId, setDreamConfirmId] = useState<string | null>(null)
   const [dreamShowEnded, setDreamShowEnded] = useState(false)
   const [dreamDeleteId, setDreamDeleteId] = useState<string | null>(null)
+  const [dreamThreadInsightOnly, setDreamThreadInsightOnly] = useState(false)
 
   const loadWorkspaces = async (): Promise<void> => {
     const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
@@ -654,6 +662,7 @@ export function GardenArchivePage(): VNode {
     setDreamTrack(next)
     setDreamBoard(null)
     setDreamConfirmId(null)
+    setDreamThreadInsightOnly(false)
     setNotice(null)
     void loadDreams(next)
   }
@@ -662,6 +671,7 @@ export function GardenArchivePage(): VNode {
     if (dreamBusy || busy) return
     setDreamBusy(true)
     setDreamConfirmId(null)
+    setDreamThreadInsightOnly(false)
     const res = await apiRequest<DreamRunPayload>('/dreams/run', {
       method: 'POST',
       body: { track: dreamTrack },
@@ -692,20 +702,33 @@ export function GardenArchivePage(): VNode {
     targetKind?: 'habit' | 'motif',
   ): Promise<void> => {
     if (dreamBusy) return
+    const insightOnly = dream.kind === 'thread' && dreamThreadInsightOnly
     setDreamBusy(true)
-    const res = await apiRequest<{ kind: string; createdMemoryId?: string }>('/dreams/confirm', {
-      method: 'POST',
-      body: { dreamId: dream.id, ...(targetKind === undefined ? {} : { targetKind }) },
-    })
+    const res = await apiRequest<{ kind: string; createdMemoryId?: string; targetDoc?: string }>(
+      '/dreams/confirm',
+      {
+        method: 'POST',
+        body: {
+          dreamId: dream.id,
+          ...(targetKind === undefined ? {} : { targetKind }),
+          ...(dream.kind === 'thread' ? { mergeSources: !insightOnly } : {}),
+        },
+      },
+    )
     setDreamBusy(false)
     setDreamConfirmId(null)
+    setDreamThreadInsightOnly(false)
     if (res.ok) {
       setNotice({
         area: 'dream',
         text:
           dream.kind === 'thread'
-            ? `已确认固化：新建${targetKind === 'motif' ? '织线' : '习惯'}记忆 ${res.value?.createdMemoryId ?? ''}。`
-            : `已采纳建议（${dreamActionLabel(dream.suggestedAction)}）。`,
+            ? insightOnly
+              ? `已确认固化：新建${targetKind === 'motif' ? '织线' : '习惯'}记忆 ${res.value?.createdMemoryId ?? ''}；仅采纳视角，源手记保持原状。`
+              : `已确认固化：新建${targetKind === 'motif' ? '织线' : '习惯'}记忆 ${res.value?.createdMemoryId ?? ''}。`
+            : dream.kind === 'revision'
+              ? `已确认改写并写入 ${dreamDocLabel(res.value?.targetDoc ?? dream.targetDoc)}；旧稿已留历史备份。`
+              : `已采纳建议（${dreamActionLabel(dream.suggestedAction)}）。`,
       })
     } else {
       setNotice({ area: 'dream', text: res.message ?? '确认失败' })
@@ -768,6 +791,48 @@ export function GardenArchivePage(): VNode {
   }
 
   const renderDreamConfirmBox = (dream: DreamCardItem): VNode => {
+    if (dream.kind === 'revision') {
+      return h(
+        'div',
+        { className: 'nm-dream-confirm' },
+        h(
+          'div',
+          { className: 'nm-dream-sub' },
+          `二次确认：将用这份完整改写替换 ${dreamDocLabel(dream.targetDoc)} 的当前正文；原稿会存入历史备份。`,
+        ),
+        h(
+          'div',
+          { className: 'nm-dream-sub' },
+          `建议正文：${dream.suggestedText ?? '（空）'}`,
+        ),
+        h(
+          'div',
+          { className: 'nm-row', style: { marginTop: '6px' } },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'nm-btn nm-btn-sm',
+              disabled: dreamBusy || busy,
+              onClick: () => void submitDreamConfirm(dream),
+            },
+            '确认写入底稿',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'nm-btn nm-btn-ghost nm-btn-sm',
+              onClick: () => {
+                setDreamConfirmId(null)
+                setDreamThreadInsightOnly(false)
+              },
+            },
+            '取消',
+          ),
+        ),
+      )
+    }
     if (dream.kind === 'thread') {
       const evidenceCount = dream.evidenceMemoryIds.length
       const targetWord =
@@ -778,7 +843,19 @@ export function GardenArchivePage(): VNode {
         h(
           'div',
           { className: 'nm-dream-sub' },
-          `二次确认：将新建一条正式${targetWord}记忆，并把 ${String(evidenceCount)} 条源手记标为已归并（digested）。`,
+          dreamThreadInsightOnly
+            ? `二次确认：将新建一条正式${targetWord}记忆；仅采纳视角，不归并源手记（${String(evidenceCount)} 条源手记保持 active）。`
+            : `二次确认：将新建一条正式${targetWord}记忆，并把 ${String(evidenceCount)} 条源手记标为已归并（digested）。`,
+        ),
+        h(
+          'label',
+          { className: 'nm-dream-sub', style: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: dreamThreadInsightOnly,
+            onChange: (e: Event) => setDreamThreadInsightOnly((e.target as HTMLInputElement).checked),
+          }),
+          '仅采纳视角（不归并源手记）',
         ),
         h(
           'div',
@@ -810,7 +887,10 @@ export function GardenArchivePage(): VNode {
             {
               type: 'button',
               className: 'nm-btn nm-btn-ghost nm-btn-sm',
-              onClick: () => setDreamConfirmId(null),
+              onClick: () => {
+                setDreamConfirmId(null)
+                setDreamThreadInsightOnly(false)
+              },
             },
             '取消',
           ),
@@ -900,6 +980,7 @@ export function GardenArchivePage(): VNode {
       metaParts.push(`到期 ${dream.expiresAt.slice(0, 10)}`)
     }
     if (dream.kind === 'doubt') metaParts.push(`建议 ${dreamActionLabel(dream.suggestedAction)}`)
+    if (dream.kind === 'revision') metaParts.push(`改写 ${dreamDocLabel(dream.targetDoc)}`)
     const pendingConfirm = isActive && dreamConfirmId === dream.id
     const pendingDelete = canDelete && dreamDeleteId === dream.id
     return h(
@@ -927,6 +1008,13 @@ export function GardenArchivePage(): VNode {
             `目标记忆：${dream.targetMemoryId ?? '—'}${dream.suggestedText ? ` · 建议内容：${dream.suggestedText}` : ''}`,
           )
         : null,
+      dream.kind === 'revision'
+        ? h(
+            'div',
+            { className: 'nm-dream-sub' },
+            `目标底稿：${dreamDocLabel(dream.targetDoc)}${dream.suggestedText ? ` · 建议正文：${dream.suggestedText}` : ''}`,
+          )
+        : null,
       h(
         'div',
         { className: 'nm-dream-sub' },
@@ -938,7 +1026,11 @@ export function GardenArchivePage(): VNode {
         `来源会话 ${String(dream.sourceSessionIds.length)} 场：${dream.sourceSessionIds.join('、') || '—'}`,
       ),
       dream.confirmedTargetId !== undefined
-        ? h('div', { className: 'nm-dream-sub' }, `已确认目标：${dream.confirmedTargetId}`)
+        ? h(
+            'div',
+            { className: 'nm-dream-sub' },
+            `已确认目标：${dream.kind === 'revision' ? dreamDocLabel(dream.confirmedTargetId) : dream.confirmedTargetId}`,
+          )
         : null,
       dream.supersededBy !== undefined
         ? h('div', { className: 'nm-dream-sub' }, `已被 ${dream.supersededBy} 取代`)
@@ -968,10 +1060,15 @@ export function GardenArchivePage(): VNode {
                     disabled: dreamBusy || busy,
                     onClick: () => {
                       setDreamDeleteId(null)
+                      setDreamThreadInsightOnly(false)
                       setDreamConfirmId(dream.id)
                     },
                   },
-                  dream.kind === 'thread' ? '确认固化…' : '采纳…',
+                  dream.kind === 'thread'
+                    ? '确认固化…'
+                    : dream.kind === 'revision'
+                      ? '查看改写…'
+                      : '采纳…',
                 ),
             dream.kind !== 'drift'
               ? h(
@@ -1077,7 +1174,7 @@ export function GardenArchivePage(): VNode {
         h(
           'div',
           { className: 'nm-dream-sub', style: { marginTop: '6px' } },
-          '手动触发：先做确定性整理，再单次限额模型调用。梦记只是提案，只有你确认才会写入正式记忆。',
+          '手动触发：先做确定性整理，再单次限额模型调用。梦记只是提案，只有你确认才会写入正式记忆或底稿；自动做梦可在 08 设置开启（默认关闭，只产提案）。',
         ),
         h('div', { className: 'nm-dream-run-line', style: { marginTop: '4px' } }, runLine),
         run !== null && run.error !== undefined

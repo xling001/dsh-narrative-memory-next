@@ -42,6 +42,7 @@ function dreamEchoKindLabel(kind: string): string {
   if (kind === 'thread') return '跨场线索'
   if (kind === 'doubt') return '旧记忆重审'
   if (kind === 'drift') return '漂流念头'
+  if (kind === 'revision') return '底稿改写'
   return kind
 }
 

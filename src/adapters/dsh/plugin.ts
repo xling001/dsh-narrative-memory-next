@@ -24,6 +24,7 @@ import {
   type TrackRules,
 } from '../../core/index.js'
 import { createNarrativeHttpHandler, NARRATIVE_API_PREFIX } from './http.js'
+import { createAutoDreamController, type AutoDreamController } from './dream-auto.js'
 import { createDshLlmAdapter, type CordisLike, type DshLlmAdapter } from './llm.js'
 import { createDshToolHandlers, DSH_TOOL_SPECS } from './tools.js'
 
@@ -44,6 +45,9 @@ export interface DshPluginConfig extends TrackRules {
   readonly idleConsolidationMs?: number
   readonly turnsRetentionDays?: number
   readonly workRecallIncludeCompanion?: boolean
+  readonly dreamEnabled?: boolean
+  readonly dreamIntervalMs?: number
+  readonly dreamCandidateLimit?: number
 }
 
 export interface DshPluginRuntime {
@@ -297,6 +301,11 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       ? {}
       : { workRecallIncludeCompanion: config.workRecallIncludeCompanion }),
     ...(config.turnsRetentionDays === undefined ? {} : { turnsRetentionDays: config.turnsRetentionDays }),
+    ...(config.dreamEnabled === undefined ? {} : { dreamEnabled: config.dreamEnabled }),
+    ...(config.dreamIntervalMs === undefined ? {} : { dreamIntervalMs: config.dreamIntervalMs }),
+    ...(config.dreamCandidateLimit === undefined
+      ? {}
+      : { dreamCandidateLimit: config.dreamCandidateLimit }),
   })
   const llm = createDshLlmAdapter(ctx)
 
@@ -900,6 +909,23 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       }
     }) as (...args: never[]) => unknown)
   }
+
+  // Optional low-frequency auto-dream trigger: default off, L2 proposals only, never auto-confirm.
+  const autoDream: AutoDreamController = createAutoDreamController({
+    engine,
+    llm,
+    onError: (message) => {
+      if (ctx.logger?.warn !== undefined) ctx.logger.warn('dsh-narrative-memory: %s', message)
+      else console.warn(`dsh-narrative-memory: ${message}`)
+    },
+  })
+  ctx.effect(
+    () => {
+      autoDream.start()
+      return () => autoDream.stop()
+    },
+    'dsh-narrative-memory: auto dream timer',
+  )
 
   // Hydrate host-map & pre-warm recent mapped sessions so the very first turn after DSH restart has standing memory
   const STARTUP_WARM_LIMIT = 12

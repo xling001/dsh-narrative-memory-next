@@ -288,6 +288,9 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         idleConsolidationMs: 900000,
         turnsRetentionDays: 30,
         workRecallIncludeCompanion: false,
+        dreamEnabled: false,
+        dreamIntervalMs: 86400000,
+        dreamCandidateLimit: 5,
       },
       effective: {
         standingBudgetTokens: 1600,
@@ -296,6 +299,9 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         idleConsolidationMs: 900000,
         turnsRetentionDays: 30,
         workRecallIncludeCompanion: false,
+        dreamEnabled: false,
+        dreamIntervalMs: 86400000,
+        dreamCandidateLimit: 5,
       },
       sources: {
         standingBudgetTokens: 'file',
@@ -304,6 +310,9 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         idleConsolidationMs: 'default',
         turnsRetentionDays: 'default',
         workRecallIncludeCompanion: 'default',
+        dreamEnabled: 'default',
+        dreamIntervalMs: 'default',
+        dreamCandidateLimit: 'default',
       },
       definitions: [
         {
@@ -347,6 +356,36 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
           kind: 'boolean',
           defaultValue: false,
         },
+        {
+          key: 'dreamEnabled',
+          label: '自动做梦',
+          description: '只写 L2 提案，绝不自动确认。',
+          kind: 'boolean',
+          defaultValue: false,
+        },
+        {
+          key: 'dreamIntervalMs',
+          label: '自动做梦间隔',
+          description: '按轨独立计时。',
+          kind: 'number',
+          defaultValue: 86400000,
+          min: 21600000,
+          max: 604800000,
+          step: 3600000,
+          unit: '小时',
+          displayDivisor: 3600000,
+        },
+        {
+          key: 'dreamCandidateLimit',
+          label: '单次做梦候选上限',
+          description: '候选队列上限。',
+          kind: 'number',
+          defaultValue: 5,
+          min: 1,
+          max: 5,
+          step: 1,
+          unit: '个',
+        },
       ],
       host: {
         vaultPath: 'E:/DSH data/narrative-vault-v2',
@@ -381,6 +420,10 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('库内设置')
     expect(text).toContain('插件配置')
     expect(text).toContain('默认值')
+    expect(text).toContain('自动做梦')
+    expect(text).toContain('自动做梦间隔')
+    expect(text).toContain('单次做梦候选上限')
+    expect(text).toContain('只写 L2 提案，绝不自动确认。')
     expect(text).toContain('保存运行设置')
     expect(text).toContain('恢复默认（清空库内覆盖）')
     expect(text).toContain('宿主级只读（请在 DSH 插件配置中修改）')
@@ -553,6 +596,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       threadId,
       true,
       doubtId,
+      true,
     ]
     const { registrations, resetHooks } = await loadBuiltClient(seed)
     const main = registrations.find((r) => r.slot === 'main')!
@@ -570,6 +614,8 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('一条会过期的念头')
     expect(text).toContain('知道了')
     expect(text).toContain('二次确认：将新建一条正式 habit（习惯）记忆')
+    expect(text).toContain('仅采纳视角（不归并源手记）')
+    expect(text).toContain('仅采纳视角，不归并源手记（2 条源手记保持 active）')
     expect(text).toContain('固化为习惯')
     expect(text).not.toContain('固化为织线')
     expect(text).toContain('驳回')
@@ -665,6 +711,50 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(compText).toContain('二次确认：将新建一条正式 habit（习惯）或 motif（织线）记忆')
     expect(compText).toContain('固化为习惯')
     expect(compText).toContain('固化为织线')
+  })
+
+  it('renders 07 梦 revision rewrite card with target doc and explicit confirm summary', async () => {
+    const revisionId = 'dr-20261221-revise'
+    const revisionBoard = {
+      dreams: [
+        {
+          id: revisionId,
+          track: 'work',
+          kind: 'revision',
+          status: 'active',
+          title: '补充协作画像的验证节奏',
+          body: '最近几条手记都提到她定清边界后会先做最小验证，画像可以补上这一点。',
+          evidenceMemoryIds: ['note-20261220-aa11'],
+          sourceSessionIds: ['ns-20261220-1a2b3c'],
+          dreamRunId: 'run-20261221-rev001',
+          createdAt: '2026-12-21T00:00:00.000Z',
+          updatedAt: '2026-12-21T00:00:00.000Z',
+          fingerprint: 'sha256:revise1',
+          targetDoc: 'portrait',
+          suggestedText: '她做事先定清边界，再做最小验证；拿不准时会直接说出卡点。',
+        },
+      ],
+      tombstones: [],
+      lastRun: null,
+      warnings: [],
+    }
+    const revisionSeed: unknown[] = [
+      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now', false, false,
+      null, {}, 'work', revisionBoard, { entries: [], limit: 60 }, false, false, revisionId, false, null, false,
+    ]
+    const { registrations, resetHooks } = await loadBuiltClient(revisionSeed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('底稿改写')
+    expect(text).toContain('目标底稿：Portrait（协作画像）')
+    expect(text).toContain('建议正文：她做事先定清边界，再做最小验证；拿不准时会直接说出卡点。')
+    expect(text).toContain('二次确认：将用这份完整改写替换 Portrait（协作画像） 的当前正文；原稿会存入历史备份。')
+    expect(text).toContain('确认写入底稿')
   })
 
   it('renders vault collapsible catalogue list collapsed by default and expanded on selection', async () => {
