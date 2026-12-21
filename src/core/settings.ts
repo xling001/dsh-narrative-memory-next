@@ -1,0 +1,339 @@
+/**
+ * In-vault runtime settings (`.narrative/settings.json`):
+ *  - Human-editable JSON, validated + atomic write; unknown keys are rejected on write.
+ *  - Single precedence chain: explicit vault key > DSH plugin config > code default.
+ *  - Host/deployment keys (vaultPath, enableTools, preset rules) never enter this file.
+ */
+
+import { readTextIfExists, writeFileAtomic, writeJsonAtomic } from './fs-atomic.js'
+import type { VaultPaths } from './paths.js'
+import { DEFAULT_STANDING_BUDGET_TOKENS, DEFAULT_TOOL_RECALL_BUDGET_TOKENS } from './recall.js'
+
+export const RUNTIME_SETTING_KEYS = [
+  'standingBudgetTokens',
+  'recallBudgetTokens',
+  'turnRhythmInterval',
+  'idleConsolidationMs',
+  'turnsRetentionDays',
+  'workRecallIncludeCompanion',
+] as const
+
+export type RuntimeSettingKey = (typeof RUNTIME_SETTING_KEYS)[number]
+
+export interface RuntimeSettings {
+  readonly standingBudgetTokens: number
+  readonly recallBudgetTokens: number
+  readonly turnRhythmInterval: number
+  readonly idleConsolidationMs: number
+  readonly turnsRetentionDays: number
+  readonly workRecallIncludeCompanion: boolean
+}
+
+export type RuntimeSettingsOverrides = Partial<RuntimeSettings>
+export type RuntimeSettingSource = 'file' | 'plugin' | 'default'
+
+export interface RuntimeSettingDefinition {
+  readonly key: RuntimeSettingKey
+  readonly label: string
+  readonly description: string
+  readonly kind: 'number' | 'boolean'
+  readonly defaultValue: number | boolean
+  readonly min?: number
+  readonly max?: number
+  readonly step?: number
+  readonly unit?: string
+  readonly displayDivisor?: number
+}
+
+export const DEFAULT_RUNTIME_SETTINGS: RuntimeSettings = {
+  standingBudgetTokens: DEFAULT_STANDING_BUDGET_TOKENS,
+  recallBudgetTokens: DEFAULT_TOOL_RECALL_BUDGET_TOKENS,
+  turnRhythmInterval: 12,
+  idleConsolidationMs: 15 * 60_000,
+  turnsRetentionDays: 30,
+  workRecallIncludeCompanion: false,
+}
+
+export const RUNTIME_SETTING_DEFINITIONS: readonly RuntimeSettingDefinition[] = [
+  {
+    key: 'standingBudgetTokens',
+    label: '常驻快照预算',
+    description: '注入主对话的常驻记忆快照上限（token）；裁剪后尾部会留下索引指针。',
+    kind: 'number',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.standingBudgetTokens,
+    min: 1200,
+    max: 4000,
+    step: 50,
+    unit: 'token',
+  },
+  {
+    key: 'recallBudgetTokens',
+    label: '按需召回预算',
+    description: 'memory_recall 单次返回内容的 token 上限。',
+    kind: 'number',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.recallBudgetTokens,
+    min: 600,
+    max: 1500,
+    step: 50,
+    unit: 'token',
+  },
+  {
+    key: 'turnRhythmInterval',
+    label: '轮次整理间隔',
+    description: '未整理的会话轮次达到这个数量时自动整理。',
+    kind: 'number',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.turnRhythmInterval,
+    min: 6,
+    max: 24,
+    step: 1,
+    unit: '轮',
+  },
+  {
+    key: 'idleConsolidationMs',
+    label: '空闲整理等待',
+    description: '会话空闲多久后触发一次后台整理。',
+    kind: 'number',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.idleConsolidationMs,
+    min: 5 * 60_000,
+    max: 120 * 60_000,
+    step: 60_000,
+    unit: '分钟',
+    displayDivisor: 60_000,
+  },
+  {
+    key: 'turnsRetentionDays',
+    label: '原始轮次保留期',
+    description: 'raw-turns 原文在盘上的保留天数，过期后由整理流程归档引用并清理。',
+    kind: 'number',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.turnsRetentionDays,
+    min: 7,
+    max: 180,
+    step: 1,
+    unit: '天',
+  },
+  {
+    key: 'workRecallIncludeCompanion',
+    label: '工作轨召回可读陪伴轨',
+    description: '关闭时工作轨只读工作轨记忆；开启后 memory_recall 可同时检索陪伴轨记忆。',
+    kind: 'boolean',
+    defaultValue: DEFAULT_RUNTIME_SETTINGS.workRecallIncludeCompanion,
+  },
+]
+
+const DEFINITION_BY_KEY = new Map<RuntimeSettingKey, RuntimeSettingDefinition>(
+  RUNTIME_SETTING_DEFINITIONS.map((d) => [d.key, d]),
+)
+
+export interface RuntimeSettingsFileState {
+  readonly status: 'missing' | 'ok' | 'corrupted'
+  readonly error?: string
+  readonly values: Partial<RuntimeSettings>
+  readonly warnings: readonly string[]
+}
+
+export interface RuntimeSettingsSnapshot {
+  readonly file: RuntimeSettingsFileState
+  readonly plugin: Partial<RuntimeSettings>
+  readonly defaults: RuntimeSettings
+  readonly effective: RuntimeSettings
+  readonly sources: Readonly<Record<RuntimeSettingKey, RuntimeSettingSource>>
+  readonly definitions: readonly RuntimeSettingDefinition[]
+}
+
+export class SettingsValidationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'SettingsValidationError'
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function clampValue(def: RuntimeSettingDefinition, raw: number): { value: number; clamped: boolean } {
+  let v = Math.round(raw)
+  const clamped = v !== raw || (def.min !== undefined && v < def.min) || (def.max !== undefined && v > def.max)
+  if (def.min !== undefined) v = Math.max(def.min, v)
+  if (def.max !== undefined) v = Math.min(def.max, v)
+  return { value: v, clamped }
+}
+
+function normalizeFileValue(
+  def: RuntimeSettingDefinition,
+  raw: unknown,
+): { value?: number | boolean; warning?: string } {
+  if (def.kind === 'boolean') {
+    return typeof raw === 'boolean' ? { value: raw } : { warning: `设置项 ${def.key} 需要布尔值，已忽略` }
+  }
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return { warning: `设置项 ${def.key} 需要数字，已忽略` }
+  }
+  const { value, clamped } = clampValue(def, raw)
+  if (clamped) {
+    return { value, warning: `设置项 ${def.key} 超出范围，已钳制为 ${String(value)}` }
+  }
+  return { value }
+}
+
+function normalizePluginValue(def: RuntimeSettingDefinition, raw: unknown): number | boolean | undefined {
+  if (def.kind === 'boolean') return typeof raw === 'boolean' ? raw : undefined
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined
+  return clampValue(def, raw).value
+}
+
+function validatePatchValue(def: RuntimeSettingDefinition, raw: unknown): number | boolean {
+  if (def.kind === 'boolean') {
+    if (typeof raw !== 'boolean') {
+      throw new SettingsValidationError(`设置项 ${def.key} 必须是布尔值`)
+    }
+    return raw
+  }
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw)) {
+    throw new SettingsValidationError(`设置项 ${def.key} 必须是整数`)
+  }
+  if ((def.min !== undefined && raw < def.min) || (def.max !== undefined && raw > def.max)) {
+    throw new SettingsValidationError(
+      `设置项 ${def.key} 需在 ${String(def.min ?? '-∞')}–${String(def.max ?? '+∞')} 之间`,
+    )
+  }
+  return raw
+}
+
+export async function readRuntimeSettingsFile(paths: VaultPaths): Promise<RuntimeSettingsFileState> {
+  const rawText = await readTextIfExists(paths.settingsFile())
+  if (rawText === null) {
+    return { status: 'missing', values: {}, warnings: [] }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawText)
+  } catch (error) {
+    return {
+      status: 'corrupted',
+      error: error instanceof Error ? error.message : 'settings.json 不是合法 JSON',
+      values: {},
+      warnings: [],
+    }
+  }
+  if (!isPlainObject(parsed)) {
+    return {
+      status: 'corrupted',
+      error: 'settings.json 顶层必须是 JSON 对象',
+      values: {},
+      warnings: [],
+    }
+  }
+  const values: Record<string, number | boolean> = {}
+  const warnings: string[] = []
+  for (const [key, raw] of Object.entries(parsed)) {
+    const def = DEFINITION_BY_KEY.get(key as RuntimeSettingKey)
+    if (def === undefined) {
+      warnings.push(`忽略未知设置键：${key}`)
+      continue
+    }
+    const normalized = normalizeFileValue(def, raw)
+    if (normalized.warning !== undefined) warnings.push(normalized.warning)
+    if (normalized.value !== undefined) values[key] = normalized.value
+  }
+  return {
+    status: 'ok',
+    values: values as Partial<RuntimeSettings>,
+    warnings,
+  }
+}
+
+export async function resolveRuntimeSettings(
+  paths: VaultPaths,
+  overrides: RuntimeSettingsOverrides = {},
+): Promise<RuntimeSettingsSnapshot> {
+  const file = await readRuntimeSettingsFile(paths)
+
+  const plugin: Record<string, number | boolean> = {}
+  for (const def of RUNTIME_SETTING_DEFINITIONS) {
+    const raw = overrides[def.key]
+    if (raw === undefined) continue
+    const normalized = normalizePluginValue(def, raw)
+    if (normalized !== undefined) plugin[def.key] = normalized
+  }
+
+  const effectiveValues: Record<string, number | boolean> = {}
+  const sources = {} as Record<RuntimeSettingKey, RuntimeSettingSource>
+  for (const def of RUNTIME_SETTING_DEFINITIONS) {
+    const fromFile = file.values[def.key]
+    const fromPlugin = plugin[def.key]
+    if (fromFile !== undefined) {
+      effectiveValues[def.key] = fromFile
+      sources[def.key] = 'file'
+    } else if (fromPlugin !== undefined) {
+      effectiveValues[def.key] = fromPlugin
+      sources[def.key] = 'plugin'
+    } else {
+      effectiveValues[def.key] = DEFAULT_RUNTIME_SETTINGS[def.key]
+      sources[def.key] = 'default'
+    }
+  }
+
+  return {
+    file,
+    plugin: plugin as Partial<RuntimeSettings>,
+    defaults: DEFAULT_RUNTIME_SETTINGS,
+    effective: effectiveValues as unknown as RuntimeSettings,
+    sources,
+    definitions: RUNTIME_SETTING_DEFINITIONS,
+  }
+}
+
+export interface RuntimeSettingsWriteInput {
+  readonly values?: Readonly<Record<string, unknown>>
+  readonly reset?: boolean
+}
+
+/** Validate + atomically persist a human edit to `.narrative/settings.json`. */
+export async function writeRuntimeSettings(
+  paths: VaultPaths,
+  input: RuntimeSettingsWriteInput,
+): Promise<void> {
+  const reset = input.reset === true
+  if (reset && input.values !== undefined) {
+    throw new SettingsValidationError('reset 与 values 不能同时使用')
+  }
+  if (!reset && input.values === undefined) {
+    throw new SettingsValidationError('缺少 values 对象')
+  }
+  if (input.values !== undefined && !isPlainObject(input.values)) {
+    throw new SettingsValidationError('values 必须是 JSON 对象')
+  }
+
+  const current = await readRuntimeSettingsFile(paths)
+  const next: Record<string, number | boolean> = {}
+
+  if (!reset) {
+    for (const key of RUNTIME_SETTING_KEYS) {
+      const existing = current.values[key]
+      if (existing !== undefined) next[key] = existing
+    }
+    for (const [key, raw] of Object.entries(input.values ?? {})) {
+      const def = DEFINITION_BY_KEY.get(key as RuntimeSettingKey)
+      if (def === undefined) {
+        throw new SettingsValidationError(`未知设置键：${key}`)
+      }
+      if (raw === null) {
+        delete next[key]
+        continue
+      }
+      next[key] = validatePatchValue(def, raw)
+    }
+  }
+
+  const rawBefore = await readTextIfExists(paths.settingsFile())
+  if (rawBefore !== null) {
+    await writeFileAtomic(paths.settingsBackupFile(), rawBefore)
+  }
+  const ordered: Record<string, number | boolean> = {}
+  for (const key of RUNTIME_SETTING_KEYS) {
+    const v = next[key]
+    if (v !== undefined) ordered[key] = v
+  }
+  await writeJsonAtomic(paths.settingsFile(), ordered)
+}

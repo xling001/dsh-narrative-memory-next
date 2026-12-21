@@ -6,6 +6,15 @@
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DigestRunner } from './digest.js'
+import {
+  DreamConfirmService,
+  type DreamConfirmResult,
+  type DreamDeleteResult,
+  type DreamDismissResult,
+} from './dream-confirm.js'
+import { DreamRunner, type DreamRunResult } from './dream-runner.js'
+import { DreamStage1Runner } from './dream-stage1.js'
+import { DreamStore, dreamRecordFingerprint } from './dream-store.js'
 import { extractSealedSnippets, FolioStore, getOpenNotes } from './folio-store.js'
 import { readTextIfExists, writeFileAtomic } from './fs-atomic.js'
 import { buildGardenGraph } from './graph.js'
@@ -25,8 +34,13 @@ import {
 } from './recall.js'
 import type {
   DigestResult,
+  DreamEcho,
+  DreamRecord,
+  DreamTombstone,
   GardenGraphSnapshot,
+  JournalEntry,
   LlmClient,
+  MemoryKind,
   MemoryNeighborhood,
   MemoryRecord,
   MemoryTrack,
@@ -36,7 +50,15 @@ import type {
   SessionNoteEntry,
   StyleReadResult,
 } from './types.js'
-import { readNarrativeStyle, writeNarrativeStyle } from './voice.js'
+import {
+  resolveRuntimeSettings,
+  writeRuntimeSettings,
+  type RuntimeSettings,
+  type RuntimeSettingsOverrides,
+  type RuntimeSettingsSnapshot,
+  type RuntimeSettingsWriteInput,
+} from './settings.js'
+import { detectSealedLeak, readNarrativeStyle, writeNarrativeStyle } from './voice.js'
 
 const VAULT_README = `# NarrativeVault · 叙事与花园记忆库
 
@@ -65,8 +87,30 @@ export function sessionQualifiesForShelf(folio: SessionFolio, memoryCount: numbe
   return memoryCount > 0
 }
 
+function valueReferencesSealedSession(
+  value: unknown,
+  sealedSessionIds: ReadonlySet<string>,
+  depth = 0,
+): boolean {
+  if (depth > 4) return false
+  if (typeof value === 'string') return sealedSessionIds.has(value)
+  if (Array.isArray(value)) {
+    return value.some((item) => valueReferencesSealedSession(item, sealedSessionIds, depth + 1))
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((item) =>
+      valueReferencesSealedSession(item, sealedSessionIds, depth + 1),
+    )
+  }
+  return false
+}
+
 export interface EngineOptions {
   readonly vaultPath: string
+  readonly standingBudgetTokens?: number
+  readonly recallBudgetTokens?: number
+  readonly turnRhythmInterval?: number
+  readonly idleConsolidationMs?: number
   readonly workRecallIncludeCompanion?: boolean
   readonly turnsRetentionDays?: number
 }
@@ -77,9 +121,12 @@ export class NarrativeEngine {
   readonly livingDocs: LivingDocStore
   readonly memoryStore: MemoryStore
   readonly digestRunner: DigestRunner
+  readonly dreamStore: DreamStore
+  readonly dreamStage1Runner: DreamStage1Runner
+  readonly dreamRunner: DreamRunner
+  readonly dreamConfirm: DreamConfirmService
   readonly snapshotManager: StandingSnapshotManager
-  private readonly workRecallIncludeCompanion: boolean
-  private readonly turnsRetentionDays: number
+  private readonly pluginSettings: RuntimeSettingsOverrides
   private sealedSnippetsCache: readonly string[] | null = null
 
   constructor(options: EngineOptions) {
@@ -93,9 +140,53 @@ export class NarrativeEngine {
       this.livingDocs,
       this.memoryStore,
     )
+    this.dreamStore = new DreamStore(this.paths)
+    this.dreamStage1Runner = new DreamStage1Runner(
+      this.paths,
+      this.dreamStore,
+      this.memoryStore,
+      this.folioStore,
+      this.livingDocs,
+    )
+    this.dreamRunner = new DreamRunner(
+      this.paths,
+      this.dreamStore,
+      this.dreamStage1Runner,
+      this.memoryStore,
+      this.folioStore,
+      this.livingDocs,
+    )
+    this.dreamConfirm = new DreamConfirmService(
+      this.paths,
+      this.dreamStore,
+      this.memoryStore,
+      this.folioStore,
+      this.livingDocs,
+    )
     this.snapshotManager = createStandingSnapshotManager()
-    this.workRecallIncludeCompanion = options.workRecallIncludeCompanion ?? false
-    this.turnsRetentionDays = options.turnsRetentionDays ?? 30
+    this.pluginSettings = {
+      ...(options.standingBudgetTokens === undefined ? {} : { standingBudgetTokens: options.standingBudgetTokens }),
+      ...(options.recallBudgetTokens === undefined ? {} : { recallBudgetTokens: options.recallBudgetTokens }),
+      ...(options.turnRhythmInterval === undefined ? {} : { turnRhythmInterval: options.turnRhythmInterval }),
+      ...(options.idleConsolidationMs === undefined ? {} : { idleConsolidationMs: options.idleConsolidationMs }),
+      ...(options.turnsRetentionDays === undefined ? {} : { turnsRetentionDays: options.turnsRetentionDays }),
+      ...(options.workRecallIncludeCompanion === undefined
+        ? {}
+        : { workRecallIncludeCompanion: options.workRecallIncludeCompanion }),
+    }
+  }
+
+  getRuntimeSettings(): Promise<RuntimeSettingsSnapshot> {
+    return resolveRuntimeSettings(this.paths, this.pluginSettings)
+  }
+
+  async getEffectiveSettings(): Promise<RuntimeSettings> {
+    return (await this.getRuntimeSettings()).effective
+  }
+
+  async updateRuntimeSettings(input: RuntimeSettingsWriteInput): Promise<RuntimeSettingsSnapshot> {
+    await writeRuntimeSettings(this.paths, input)
+    return this.getRuntimeSettings()
   }
 
   async ensureInitialized(now: Date = new Date()): Promise<void> {
@@ -185,7 +276,7 @@ export class NarrativeEngine {
   ): Promise<StandingSnapshotEntry> {
     const folio = await this.folioStore.readFolio(sessionId)
     if (folio === null) throw new Error(`Session not found: "${sessionId}"`)
-    const { style } = await this.readStyle()
+    const [{ style }, effective] = await Promise.all([this.readStyle(), this.getEffectiveSettings()])
     const isWork = folio.meta.track === 'work'
 
     const [us, horizon, portrait, climate, pinned, sealedSnippets] = await Promise.all([
@@ -214,6 +305,7 @@ export class NarrativeEngine {
       climate,
       ...(portrait === null || portrait.body.length === 0 ? {} : { portrait: portrait.body }),
       sessionPage: folio.page,
+      budgetTokens: effective.standingBudgetTokens,
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
       ...(options?.now === undefined ? {} : { now: options.now }),
     })
@@ -305,10 +397,11 @@ export class NarrativeEngine {
     }
 
     // Mode 3: Zero-model BM25 + 1-hop hard-edge recall
-    const [allMemories, sessions, sealedSnippets] = await Promise.all([
+    const [allMemories, sessions, sealedSnippets, effective] = await Promise.all([
       this.memoryStore.listMemories(),
       this.folioStore.listSessions(),
       this.getSealedSnippets(input.sealedSnippets),
+      this.getEffectiveSettings(),
     ])
     const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
     for (const meta of sessions.slice(0, 30)) {
@@ -322,19 +415,20 @@ export class NarrativeEngine {
       callerPreset: input.callerPreset,
       callerTrack: resolvedTrack,
       ...(input.includeCold === undefined ? {} : { includeCold: input.includeCold }),
-      workRecallIncludeCompanion: this.workRecallIncludeCompanion,
+      workRecallIncludeCompanion: effective.workRecallIncludeCompanion,
       sessionNotesBySession: notesBySession,
     })
     if (hits.length === 0) {
       const catalog = renderRecallCatalog({
         memories: allMemories,
-        visibleTracks: visibleTracksForRecall(resolvedTrack, this.workRecallIncludeCompanion),
+        visibleTracks: visibleTracksForRecall(resolvedTrack, effective.workRecallIncludeCompanion),
         ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
       })
       return { text: catalog.text, includedCount: catalog.includedCount, omittedCount: catalog.omittedCount }
     }
     const payload = renderRecallPayload({
       hits,
+      budgetTokens: effective.recallBudgetTokens,
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })
     await this.memoryStore.touchRecalled(payload.includedIds).catch(() => undefined)
@@ -420,16 +514,222 @@ export class NarrativeEngine {
     sealedSnippets?: readonly string[]
     now?: Date
   }): Promise<DigestResult> {
-    const sealedSnippets = await this.getSealedSnippets(input.sealedSnippets)
+    const [sealedSnippets, effective] = await Promise.all([
+      this.getSealedSnippets(input.sealedSnippets),
+      this.getEffectiveSettings(),
+    ])
     const result = await this.digestRunner.digestSession({
       ...input,
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
-      turnsRetentionDays: this.turnsRetentionDays,
+      turnsRetentionDays: effective.turnsRetentionDays,
     })
     if (!result.skipped) {
       this.snapshotManager.invalidate(input.sessionId, 'post_consolidation')
     }
     return result
+  }
+
+  /**
+   * Manual dream run facade: stage 1 housekeeping + one bounded LLM call.
+   * Never exposed as a model tool; only the human HTTP route / `07 梦` button calls this.
+   */
+  async runDream(input: {
+    readonly track: MemoryTrack
+    readonly llm: LlmClient
+    readonly signal?: AbortSignal
+    readonly now?: Date
+    readonly runId?: string
+  }): Promise<DreamRunResult> {
+    const sealedSnippets = await this.getSealedSnippets()
+    return this.dreamRunner.run({
+      track: input.track,
+      llm: input.llm,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      ...(input.now === undefined ? {} : { now: input.now }),
+      ...(input.runId === undefined ? {} : { runId: input.runId }),
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+    })
+  }
+
+  async confirmDream(input: {
+    readonly dreamId: string
+    readonly targetKind?: MemoryKind
+    readonly now?: Date
+  }): Promise<DreamConfirmResult> {
+    const sealedSnippets = await this.getSealedSnippets()
+    return this.dreamConfirm.confirm({
+      dreamId: input.dreamId,
+      ...(input.targetKind === undefined ? {} : { targetKind: input.targetKind }),
+      ...(input.now === undefined ? {} : { now: input.now }),
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+    })
+  }
+
+  dismissDream(dreamId: string, now?: Date): Promise<DreamDismissResult> {
+    return this.dreamConfirm.dismiss(dreamId, now)
+  }
+
+  deleteDream(dreamId: string, now?: Date): Promise<DreamDeleteResult> {
+    return this.dreamConfirm.deleteDream(dreamId, now)
+  }
+
+  removeDreamTombstone(tombstoneId: string, now?: Date): Promise<DreamTombstone | null> {
+    return this.dreamConfirm.removeTombstone(tombstoneId, now)
+  }
+
+  /**
+   * Human-facing dream board projection:
+   * hides cards whose source sessions or evidence-memory origin sessions were sealed
+   * after the card was written, or whose text matches a sealed excerpt.
+   */
+  async listDreamCards(options?: {
+    readonly track?: MemoryTrack
+  }): Promise<{ dreams: DreamRecord[]; warnings: string[] }> {
+    const [dreamsRes, sessions, memories, sealedSnippets] = await Promise.all([
+      this.dreamStore.listDreams(options?.track === undefined ? undefined : { tracks: [options.track] }),
+      this.folioStore.listSessions(),
+      this.memoryStore.listMemories(),
+      this.getSealedSnippets(),
+    ])
+    const sealedSessionIds = new Set(
+      sessions.filter((session) => session.status === 'sealed').map((session) => session.id),
+    )
+    const memoryById = new Map(memories.map((memory) => [memory.id, memory]))
+    const dreams = dreamsRes.dreams.filter((dream) => {
+      if (dream.sourceSessionIds.some((id) => sealedSessionIds.has(id))) return false
+      if (
+        dream.evidenceMemoryIds.some((id) => {
+          const memory = memoryById.get(id)
+          return memory !== undefined && sealedSessionIds.has(memory.originSessionId)
+        })
+      ) {
+        return false
+      }
+      if (detectSealedLeak(dream.title, sealedSnippets) !== null) return false
+      if (detectSealedLeak(dream.body, sealedSnippets) !== null) return false
+      if (
+        dream.suggestedText !== undefined &&
+        detectSealedLeak(dream.suggestedText, sealedSnippets) !== null
+      ) {
+        return false
+      }
+      return true
+    })
+    return { dreams, warnings: [...dreamsRes.warnings] }
+  }
+
+  /**
+   * Human-facing tombstone projection: seals hide tombstones whose source sessions
+   * were sealed later or whose title matches a sealed excerpt.
+   */
+  async listDreamTombstones(options?: {
+    readonly track?: MemoryTrack
+  }): Promise<{ entries: DreamTombstone[]; warnings: string[] }> {
+    const [tombstoneRes, sessions, sealedSnippets] = await Promise.all([
+      this.dreamStore.readTombstones(),
+      this.folioStore.listSessions(),
+      this.getSealedSnippets(),
+    ])
+    const sealedSessionIds = new Set(
+      sessions.filter((session) => session.status === 'sealed').map((session) => session.id),
+    )
+    const entries = tombstoneRes.entries.filter((entry) => {
+      if (options?.track !== undefined && entry.track !== options.track) return false
+      if (entry.sourceSessionIds.some((id) => sealedSessionIds.has(id))) return false
+      if (detectSealedLeak(entry.title, sealedSnippets) !== null) return false
+      return true
+    })
+    return { entries, warnings: [...tombstoneRes.warnings] }
+  }
+
+  /**
+   * Read-only dream echo for one session book:
+   * active, non-stale, same-track cards whose source sessions are all still usable.
+   * Never copied into the session, never counted as session memories.
+   */
+  async getDreamEcho(sessionId: string): Promise<DreamEcho[]> {
+    const folio = await this.folioStore.readFolio(sessionId)
+    if (folio === null || folio.meta.status === 'sealed') return []
+    const track = folio.meta.track
+    const [{ dreams }, sessions, memories, sealedSnippets] = await Promise.all([
+      this.dreamStore.listDreams({ tracks: [track], status: 'active' }),
+      this.folioStore.listSessions(),
+      this.memoryStore.listMemories(),
+      this.getSealedSnippets(),
+    ])
+    const sessionById = new Map(sessions.map((session) => [session.id, session]))
+    const memoryById = new Map(memories.map((memory) => [memory.id, memory]))
+    const current = sessionById.get(sessionId)
+    if (current === undefined || current.track !== track || current.status === 'sealed') return []
+
+    const echoes: DreamEcho[] = []
+    for (const dream of dreams) {
+      if (dream.status !== 'active' || dream.staleEvidence === true) continue
+      if (!dream.sourceSessionIds.includes(sessionId)) continue
+      const sourcesUsable = dream.sourceSessionIds.every((sourceId) => {
+        const session = sessionById.get(sourceId)
+        return session !== undefined && session.track === track && session.status !== 'sealed'
+      })
+      if (!sourcesUsable) continue
+      const evidenceOriginsUsable = dream.evidenceMemoryIds.every((evidenceId) => {
+        const memory = memoryById.get(evidenceId)
+        if (memory === undefined) return true
+        const origin = sessionById.get(memory.originSessionId)
+        return origin === undefined || origin.status !== 'sealed'
+      })
+      if (!evidenceOriginsUsable) continue
+      if (
+        detectSealedLeak(dream.title, sealedSnippets) !== null ||
+        detectSealedLeak(dream.body, sealedSnippets) !== null
+      ) {
+        continue
+      }
+      echoes.push({
+        id: dream.id,
+        kind: dream.kind,
+        title: dream.title,
+        body: dream.body.length > 160 ? `${dream.body.slice(0, 159)}…` : dream.body,
+        sourceMemoryIds: [...dream.evidenceMemoryIds],
+        sourceSessionIds: [...dream.sourceSessionIds],
+        createdAt: dream.createdAt,
+        confidenceHash: dreamRecordFingerprint(dream),
+      })
+    }
+    echoes.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+    return echoes
+  }
+
+  /**
+   * Read-only unified ledger for humans (`07 梦` and `/journal`):
+   * newest first, seal events and anything referencing a sealed session are omitted.
+   */
+  async listLedgerEntries(options?: { limit?: number }): Promise<JournalEntry[]> {
+    const entries = await this.livingDocs.listJournalEntries()
+    const [sessions, memories] = await Promise.all([
+      this.folioStore.listSessions(),
+      this.memoryStore.listMemories(),
+    ])
+    const sealedSessionIds = new Set(
+      sessions.filter((session) => session.status === 'sealed').map((session) => session.id),
+    )
+    let filtered = entries
+    if (sealedSessionIds.size > 0) {
+      const memoryById = new Map(memories.map((memory) => [memory.id, memory]))
+      filtered = entries.filter((entry) => {
+        if (entry.targetId !== undefined && sealedSessionIds.has(entry.targetId)) return false
+        if (entry.target === 'memory' && entry.targetId !== undefined) {
+          const memory = memoryById.get(entry.targetId)
+          if (memory !== undefined && sealedSessionIds.has(memory.originSessionId)) return false
+        }
+        if (entry.meta !== undefined && valueReferencesSealedSession(entry.meta, sealedSessionIds)) {
+          return false
+        }
+        return true
+      })
+    }
+    if (options?.limit === undefined) return filtered
+    const limit = Number.isFinite(options.limit) ? Math.max(0, Math.floor(options.limit)) : 0
+    return filtered.slice(0, limit)
   }
 
   /**

@@ -156,6 +156,10 @@ export class LivingDocStore {
     reason: string
     diffSummary: string
     historyFile?: string
+    runType?: JournalEntry['runType']
+    event?: string
+    track?: JournalEntry['track']
+    meta?: Readonly<Record<string, unknown>>
     now?: Date
   }): Promise<JournalEntry> {
     const now = input.now ?? new Date()
@@ -168,6 +172,10 @@ export class LivingDocStore {
       reason: input.reason,
       diffSummary: input.diffSummary,
       ...(input.historyFile === undefined ? {} : { historyFile: input.historyFile }),
+      ...(input.runType === undefined ? {} : { runType: input.runType }),
+      ...(input.event === undefined ? {} : { event: input.event }),
+      ...(input.track === undefined ? {} : { track: input.track }),
+      ...(input.meta === undefined ? {} : { meta: input.meta }),
     }
     const file = this.paths.journalFile()
     await mkdir(this.paths.backstageDir(), { recursive: true })
@@ -190,6 +198,39 @@ export class LivingDocStore {
       }
     }
     return entries
+  }
+
+  /**
+   * Unified read-only ledger view across living docs, memory, digest and dream events:
+   * newest first (timestamp desc, later-appended first on ties), corrupt lines and
+   * unknown targets/fields tolerated, and `seal` events are never exposed.
+   */
+  async listJournalEntries(options?: { limit?: number }): Promise<JournalEntry[]> {
+    const raw = await readTextIfExists(this.paths.journalFile())
+    if (raw === null) return []
+    const indexed: { entry: JournalEntry; index: number }[] = []
+    const lines = raw.split('\n')
+    for (let index = 0; index < lines.length; index += 1) {
+      const trimmed = lines[index]!.trim()
+      if (trimmed.length === 0) continue
+      try {
+        const parsed: unknown = JSON.parse(trimmed)
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+        const entry = parsed as JournalEntry
+        if (typeof entry.target !== 'string' || typeof entry.timestamp !== 'string') continue
+        if (entry.target === 'seal') continue
+        indexed.push({ entry, index })
+      } catch {
+        // tolerate corrupt lines
+      }
+    }
+    indexed.sort(
+      (a, b) => b.entry.timestamp.localeCompare(a.entry.timestamp) || b.index - a.index,
+    )
+    const entries = indexed.map((item) => item.entry)
+    if (options?.limit === undefined) return entries
+    const limit = Number.isFinite(options.limit) ? Math.max(0, Math.floor(options.limit)) : 0
+    return entries.slice(0, limit)
   }
 
   async getLatestHumanEditDiff(target: LivingDocTarget): Promise<JournalEntry | null> {

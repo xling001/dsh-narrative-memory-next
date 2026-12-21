@@ -256,6 +256,477 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect((await engine.folioStore.readFolio(folio.meta.id))?.meta.status).toBe('sealed')
   })
 
+  it('serves runtime settings with validation, source labels, atomic save and reset', async () => {
+    const handler = createNarrativeHttpHandler({
+      engine,
+      hostConfig: {
+        vaultPath: engine.paths.root,
+        enablePromptSection: true,
+        enableTools: true,
+        enableTurnCapture: true,
+        companionPresets: ['companion-preset'],
+        companionWorkspaces: ['dshCompanion'],
+      },
+      resolveSessionId: () => null,
+    })
+
+    const initial = await invokeRoute(handler, 'GET', '/settings')
+    expect(initial.status).toBe(200)
+    const initialValue = initial.json()['value'] as {
+      effective: Record<string, number | boolean>
+      sources: Record<string, string>
+      definitions: { key: string }[]
+      host: { vaultPath: string; companionPresets: string[] }
+    }
+    expect(initialValue.effective['standingBudgetTokens']).toBe(2000)
+    expect(initialValue.sources['standingBudgetTokens']).toBe('default')
+    expect(initialValue.host.vaultPath).toBe(engine.paths.root)
+    expect(initialValue.host.companionPresets).toEqual(['companion-preset'])
+    expect(initialValue.definitions.map((d) => d.key)).toContain('recallBudgetTokens')
+
+    const bad = await invokeRoute(handler, 'POST', '/settings', {
+      values: { standingBudgetTokens: 99999 },
+    })
+    expect(bad.status).toBe(400)
+    expect(bad.json()['error']).toBe('invalid_settings')
+    await expect(readFile(engine.paths.settingsFile(), 'utf8')).rejects.toThrow()
+
+    const unknown = await invokeRoute(handler, 'POST', '/settings', { values: { nope: 1 } })
+    expect(unknown.status).toBe(400)
+    expect(unknown.json()['error']).toBe('invalid_settings')
+
+    const good = await invokeRoute(handler, 'POST', '/settings', {
+      values: { standingBudgetTokens: 1600, workRecallIncludeCompanion: true },
+    })
+    expect(good.status).toBe(200)
+    const goodValue = good.json()['value'] as {
+      effective: Record<string, number | boolean>
+      sources: Record<string, string>
+    }
+    expect(goodValue.effective['standingBudgetTokens']).toBe(1600)
+    expect(goodValue.effective['workRecallIncludeCompanion']).toBe(true)
+    expect(goodValue.sources['standingBudgetTokens']).toBe('file')
+    expect(goodValue.sources['recallBudgetTokens']).toBe('default')
+    expect(await readFile(engine.paths.settingsFile(), 'utf8')).toContain('1600')
+
+    const reset = await invokeRoute(handler, 'POST', '/settings', { reset: true })
+    expect(reset.status).toBe(200)
+    const resetValue = reset.json()['value'] as {
+      effective: Record<string, number | boolean>
+      sources: Record<string, string>
+    }
+    expect(resetValue.effective['standingBudgetTokens']).toBe(2000)
+    expect(resetValue.sources['standingBudgetTokens']).toBe('default')
+  })
+
+  it('serves the unified journal ledger newest-first with limit validation and no seal entries', async () => {
+    const handler = createNarrativeHttpHandler({ engine, resolveSessionId: () => null })
+    await engine.livingDocs.appendJournal({
+      target: 'us',
+      targetId: 'us',
+      actor: 'human',
+      reason: '旧行',
+      diffSummary: '旧摘要',
+      now: new Date('2026-12-01T00:00:00.000Z'),
+    })
+    await engine.livingDocs.appendJournal({
+      target: 'dream',
+      targetId: 'dr-1',
+      actor: 'model',
+      reason: '梦行',
+      diffSummary: '梦摘要',
+      runType: 'dream',
+      event: 'dream.run',
+      track: 'work',
+      meta: { produced: 1 },
+      now: new Date('2026-12-02T00:00:00.000Z'),
+    })
+    await engine.livingDocs.appendJournal({
+      target: 'seal',
+      targetId: 'ns-20261201-aaaaaa',
+      actor: 'human',
+      reason: '封存',
+      diffSummary: '封存摘要',
+      now: new Date('2026-12-03T00:00:00.000Z'),
+    })
+
+    const res = await invokeRoute(handler, 'GET', '/journal?limit=5')
+    expect(res.status).toBe(200)
+    const value = res.json()['value'] as {
+      entries: { target: string; event?: string }[]
+      limit: number
+    }
+    expect(value.limit).toBe(5)
+    expect(value.entries.map((entry) => entry.target)).toEqual(['dream', 'us'])
+    expect(value.entries.some((entry) => entry.target === 'seal')).toBe(false)
+
+    const limited = await invokeRoute(handler, 'GET', '/journal?limit=1')
+    expect(limited.status).toBe(200)
+    expect((limited.json()['value'] as { entries: unknown[] }).entries).toHaveLength(1)
+
+    const defaulted = await invokeRoute(handler, 'GET', '/journal')
+    expect(defaulted.status).toBe(200)
+    expect((defaulted.json()['value'] as { limit: number }).limit).toBe(100)
+
+    const bad = await invokeRoute(handler, 'GET', '/journal?limit=abc')
+    expect(bad.status).toBe(400)
+    expect(bad.json()['error']).toBe('invalid_input')
+    const zero = await invokeRoute(handler, 'GET', '/journal?limit=0')
+    expect(zero.status).toBe(400)
+  })
+
+  it('serves dream HTTP routes: board, manual run, confirm, dismiss, tombstone remove and echo', async () => {
+    const s1 = await engine.folioStore.createSession({
+      title: '梦工作场一',
+      workspace: 'ws',
+      preset: 'engineering',
+      shortId: 'dream1',
+      date: new Date('2026-12-01T04:00:00.000Z'),
+    })
+    const s2 = await engine.folioStore.createSession({
+      title: '梦工作场二',
+      workspace: 'ws',
+      preset: 'engineering',
+      shortId: 'dream2',
+      date: new Date('2026-12-02T04:00:00.000Z'),
+    })
+    const m1 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '梦候选一',
+      body: '这是用于梦路由测试的第一条手记正文。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'ws',
+      tones: ['镜面', '缓行'],
+      shortId: 'dm0001',
+      now: new Date('2026-12-01T04:00:00.000Z'),
+    })
+    const m2 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '梦候选二',
+      body: '这是用于梦路由测试的第二条手记正文。',
+      provenance: 'derived',
+      originSessionId: s1.meta.id,
+      workspace: 'ws',
+      tones: ['镜面', '缓行'],
+      shortId: 'dm0002',
+      now: new Date('2026-12-01T04:00:00.000Z'),
+    })
+    const m3 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '梦候选三',
+      body: '这是用于梦路由测试的第三条手记正文。',
+      provenance: 'derived',
+      originSessionId: s2.meta.id,
+      workspace: 'ws',
+      tones: ['镜面', '缓行'],
+      shortId: 'dm0003',
+      now: new Date('2026-12-02T04:00:00.000Z'),
+    })
+    const futureExpiry = new Date(Date.now() + 5 * 86_400_000).toISOString()
+    const threadCard = {
+      kind: 'thread',
+      title: '梦路由固化线索',
+      body: '她总先把边界写清，再动手改最小的一处，这是从两场会话里看到的节奏。',
+      evidenceMemoryIds: [m1.id, m2.id],
+      sourceSessionIds: [s1.meta.id, s2.meta.id],
+    }
+    const doubtCard = {
+      kind: 'doubt',
+      title: '梦路由复审旧记忆',
+      body: '这条旧记忆值得独立审校一次，看看是否仍然成立。',
+      evidenceMemoryIds: [m3.id],
+      sourceSessionIds: [s2.meta.id],
+      suggestedAction: 'archive',
+      targetMemoryId: m3.id,
+    }
+    const goodLlm = {
+      async completeText() {
+        return {
+          provider: 'fake',
+          model: 'dream-http',
+          text: JSON.stringify({ dreams: [threadCard, doubtCard] }),
+        }
+      },
+    }
+    const handler = createNarrativeHttpHandler({
+      engine,
+      llm: goodLlm,
+      resolveSessionId: (id) => (id === 'host-s1' ? s1.meta.id : null),
+    })
+
+    // No LLM configured => clear 503
+    const noLlmHandler = createNarrativeHttpHandler({ engine, resolveSessionId: () => null })
+    const noLlm = await invokeRoute(noLlmHandler, 'POST', '/dreams/run', { track: 'work' })
+    expect(noLlm.status).toBe(503)
+    expect(noLlm.json()['error']).toBe('llm_unavailable')
+
+    // Invalid input validation
+    expect((await invokeRoute(handler, 'POST', '/dreams/run', { track: 'nope' })).status).toBe(400)
+    expect((await invokeRoute(handler, 'GET', '/dreams?track=nope')).status).toBe(400)
+    expect((await invokeRoute(handler, 'POST', '/dreams/confirm', {})).status).toBe(400)
+    expect((await invokeRoute(handler, 'POST', '/dreams/dismiss', {})).status).toBe(400)
+    expect((await invokeRoute(handler, 'POST', '/dreams/delete', {})).status).toBe(400)
+    expect((await invokeRoute(handler, 'POST', '/dreams/tombstone/remove', {})).status).toBe(400)
+
+    // Empty board
+    const emptyBoard = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    expect(emptyBoard.status).toBe(200)
+    expect(emptyBoard.json()['value']).toEqual({
+      dreams: [],
+      tombstones: [],
+      lastRun: null,
+      warnings: [],
+    })
+
+    // Bad JSON => 500 dream_run_failed
+    const badLlmHandler = createNarrativeHttpHandler({
+      engine,
+      llm: {
+        async completeText() {
+          return { text: 'not json at all' }
+        },
+      },
+      resolveSessionId: () => null,
+    })
+    const badRun = await invokeRoute(badLlmHandler, 'POST', '/dreams/run', { track: 'work' })
+    expect(badRun.status).toBe(500)
+    expect(badRun.json()['error']).toBe('dream_run_failed')
+
+    // Manual run => completed with two created cards
+    const runRes = await invokeRoute(handler, 'POST', '/dreams/run', { track: 'work' })
+    expect(runRes.status).toBe(200)
+    const runValue = runRes.json()['value'] as {
+      runId: string
+      status: string
+      createdDreamIds: string[]
+      run: { status: string; model?: string; candidateCount: number }
+    }
+    expect(runValue.status).toBe('completed')
+    expect(runValue.createdDreamIds).toHaveLength(2)
+    expect(runValue.run.status).toBe('completed')
+    expect(runValue.run.model).toBe('fake/dream-http')
+    expect(runValue.run.candidateCount).toBeGreaterThan(0)
+
+    // Board shows the cards + lastRun, track filter works
+    const board = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    const boardValue = board.json()['value'] as {
+      dreams: { id: string; kind: string; status: string }[]
+      tombstones: unknown[]
+      lastRun: { runId: string }
+      warnings: unknown[]
+    }
+    expect(boardValue.dreams).toHaveLength(2)
+    expect(boardValue.lastRun.runId).toBe(runValue.runId)
+    expect(boardValue.tombstones).toEqual([])
+    expect(boardValue.warnings).toEqual([])
+    const compBoard = await invokeRoute(handler, 'GET', '/dreams?track=companion')
+    expect((compBoard.json()['value'] as { dreams: unknown[] }).dreams).toEqual([])
+    const threadDream = boardValue.dreams.find((dream) => dream.kind === 'thread')!
+    const doubtDream = boardValue.dreams.find((dream) => dream.kind === 'doubt')!
+
+    // Echo and session-page dreamEcho include active same-track card for s1
+    const echoRes = await invokeRoute(handler, 'GET', `/dreams/echo?sessionId=${s1.meta.id}`)
+    expect(echoRes.status).toBe(200)
+    const echoValue = echoRes.json()['value'] as {
+      sessionId: string
+      echoes: { id: string; title: string; confidenceHash: string; sourceMemoryIds: string[] }[]
+    }
+    expect(echoValue.sessionId).toBe(s1.meta.id)
+    const echoThread = echoValue.echoes.find((item) => item.id === threadDream.id)
+    expect(echoThread?.title).toBe('梦路由固化线索')
+    expect(echoThread?.sourceMemoryIds).toEqual([m1.id, m2.id])
+    expect(echoThread?.confidenceHash).toMatch(/^sha256:/)
+    expect(echoValue.echoes.some((item) => item.id === doubtDream.id)).toBe(false)
+    expect((await invokeRoute(handler, 'GET', '/dreams/echo?sessionId=missing')).status).toBe(404)
+
+    const sessionPage = await invokeRoute(handler, 'GET', '/session-page?hostId=host-s1')
+    expect(sessionPage.status).toBe(200)
+    expect(
+      (sessionPage.json()['value'] as { dreamEcho: { id: string }[] }).dreamEcho.some(
+        (item) => item.id === threadDream.id,
+      ),
+    ).toBe(true)
+
+    // Confirm thread via HTTP => L1 habit created, sources digested
+    const confirmRes = await invokeRoute(handler, 'POST', '/dreams/confirm', {
+      dreamId: threadDream.id,
+    })
+    expect(confirmRes.status).toBe(200)
+    const confirmValue = confirmRes.json()['value'] as {
+      kind: string
+      createdMemoryId?: string
+      dream: { status: string }
+    }
+    expect(confirmValue.kind).toBe('thread')
+    expect(confirmValue.dream.status).toBe('confirmed')
+    const created = await engine.memoryStore.getMemory(confirmValue.createdMemoryId!)
+    expect(created?.kind).toBe('habit')
+    expect((await engine.memoryStore.getMemory(m1.id))?.status).toBe('digested')
+    expect((await engine.memoryStore.getMemory(m2.id))?.status).toBe('digested')
+
+    // Re-confirm => 400, missing dream => 404
+    expect(
+      (await invokeRoute(handler, 'POST', '/dreams/confirm', { dreamId: threadDream.id })).status,
+    ).toBe(400)
+    const missingConfirm = await invokeRoute(handler, 'POST', '/dreams/confirm', {
+      dreamId: 'dr-20261216-missing',
+    })
+    expect(missingConfirm.status).toBe(404)
+    expect(missingConfirm.json()['error']).toBe('not_found')
+
+    // Echo after confirm excludes the now-confirmed card
+    const echoAfter = await invokeRoute(handler, 'GET', `/dreams/echo?sessionId=${s1.meta.id}`)
+    expect((echoAfter.json()['value'] as { echoes: unknown[] }).echoes).toEqual([])
+
+    // Drift has no confirm entry; dismiss writes a tombstone
+    const drift = await engine.dreamStore.createDream({
+      kind: 'drift',
+      track: 'work',
+      title: '梦路由漂流梦',
+      body: '这条漂流梦记只能驳回或等待到期。',
+      evidenceMemoryIds: [m3.id],
+      sourceSessionIds: [s2.meta.id],
+      expiresAt: futureExpiry,
+      dreamRunId: 'run-20261216-http01',
+      shortId: 'drx001',
+      now: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const driftConfirm = await invokeRoute(handler, 'POST', '/dreams/confirm', {
+      dreamId: drift.id,
+    })
+    expect(driftConfirm.status).toBe(400)
+    expect((driftConfirm.json() as { message: string }).message).toContain('没有固化入口')
+    const dismissDrift = await invokeRoute(handler, 'POST', '/dreams/dismiss', { dreamId: drift.id })
+    expect(dismissDrift.status).toBe(200)
+    const dismissDriftValue = dismissDrift.json()['value'] as {
+      dream: { status: string }
+      tombstone: { id: string; kind: string }
+    }
+    expect(dismissDriftValue.dream.status).toBe('dismissed')
+    expect(dismissDriftValue.tombstone.kind).toBe('drift')
+
+    // Dismiss doubt => second tombstone
+    const dismissDoubt = await invokeRoute(handler, 'POST', '/dreams/dismiss', {
+      dreamId: doubtDream.id,
+    })
+    expect(dismissDoubt.status).toBe(200)
+    const dismissDoubtValue = dismissDoubt.json()['value'] as { tombstone: { id: string; kind: string } }
+    expect(dismissDoubtValue.tombstone.kind).toBe('doubt')
+    const boardAfterDismiss = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    expect((boardAfterDismiss.json()['value'] as { tombstones: unknown[] }).tombstones).toHaveLength(2)
+
+    // Remove tombstone + missing handling
+    const removeRes = await invokeRoute(handler, 'POST', '/dreams/tombstone/remove', {
+      tombstoneId: dismissDriftValue.tombstone.id,
+    })
+    expect(removeRes.status).toBe(200)
+    expect((removeRes.json()['value'] as { removed: boolean }).removed).toBe(true)
+    const boardAfterRemove = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    expect((boardAfterRemove.json()['value'] as { tombstones: unknown[] }).tombstones).toHaveLength(1)
+    expect(
+      (await invokeRoute(handler, 'POST', '/dreams/tombstone/remove', { tombstoneId: 'tb-missing' }))
+        .status,
+    ).toBe(404)
+
+    // Delete an unconfirmed dream file: file is gone, other cards and tombstones stay; confirmed cards are protected.
+    const deleteDrift = await invokeRoute(handler, 'POST', '/dreams/delete', { dreamId: drift.id })
+    expect(deleteDrift.status).toBe(200)
+    expect(deleteDrift.json()['value']).toMatchObject({
+      deleted: true,
+      dreamId: drift.id,
+      kind: 'drift',
+      previousStatus: 'dismissed',
+    })
+    expect(await engine.dreamStore.getDream(drift.id)).toBeNull()
+    expect((await invokeRoute(handler, 'POST', '/dreams/delete', { dreamId: threadDream.id })).status).toBe(400)
+    expect(
+      (await invokeRoute(handler, 'POST', '/dreams/delete', { dreamId: 'dr-20261216-missing' })).status,
+    ).toBe(404)
+    const boardAfterDelete = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    const afterDeleteValue = boardAfterDelete.json()['value'] as {
+      dreams: { id: string }[]
+      tombstones: unknown[]
+    }
+    expect(afterDeleteValue.dreams.some((item) => item.id === drift.id)).toBe(false)
+    expect(afterDeleteValue.tombstones).toHaveLength(1)
+
+    // Sealed source session hides echo for active cards (both current and cross-source)
+    const sealedSource = await engine.folioStore.createSession({
+      title: '将被封存的梦来源',
+      workspace: 'ws',
+      preset: 'engineering',
+      shortId: 'dream3',
+      date: new Date('2026-12-03T04:00:00.000Z'),
+    })
+    const crossSourceDream = await engine.dreamStore.createDream({
+      kind: 'drift',
+      track: 'work',
+      title: '引用封存来源的漂流梦',
+      body: '这张梦记的一个来源会话将要被封存，余响应实时隐藏。',
+      evidenceMemoryIds: [m3.id],
+      sourceSessionIds: [s1.meta.id, sealedSource.meta.id],
+      expiresAt: futureExpiry,
+      dreamRunId: 'run-20261216-http01',
+      shortId: 'drx002',
+      now: new Date('2026-12-16T04:00:00.000Z'),
+    })
+    const echoBeforeSeal = await invokeRoute(handler, 'GET', `/dreams/echo?sessionId=${s1.meta.id}`)
+    expect(
+      (echoBeforeSeal.json()['value'] as { echoes: { id: string }[] }).echoes.some(
+        (item) => item.id === crossSourceDream.id,
+      ),
+    ).toBe(true)
+    const boardBeforeSeal = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    expect(
+      (boardBeforeSeal.json()['value'] as { dreams: { id: string }[] }).dreams.some(
+        (item) => item.id === crossSourceDream.id,
+      ),
+    ).toBe(true)
+    const sealedTombstone = await engine.dreamStore.addTombstone({
+      kind: 'thread',
+      track: 'work',
+      title: '引用封存来源的墓碑',
+      evidenceMemoryIds: [m3.id],
+      sourceSessionIds: [sealedSource.meta.id],
+      reason: '封存测试墓碑',
+      now: new Date('2026-12-16T05:00:00.000Z'),
+    })
+    const boardBeforeSealTombstone = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    expect(
+      (boardBeforeSealTombstone.json()['value'] as { tombstones: { id: string }[] }).tombstones.some(
+        (item) => item.id === sealedTombstone.id,
+      ),
+    ).toBe(true)
+    await engine.sealSession(sealedSource.meta.id, '封存测试')
+    const echoAfterSeal = await invokeRoute(handler, 'GET', `/dreams/echo?sessionId=${s1.meta.id}`)
+    expect(
+      (echoAfterSeal.json()['value'] as { echoes: { id: string }[] }).echoes.some(
+        (item) => item.id === crossSourceDream.id,
+      ),
+    ).toBe(false)
+    const boardAfterSeal = await invokeRoute(handler, 'GET', '/dreams?track=work')
+    expect(
+      (boardAfterSeal.json()['value'] as { dreams: { id: string }[] }).dreams.some(
+        (item) => item.id === crossSourceDream.id,
+      ),
+    ).toBe(false)
+    expect(
+      (boardAfterSeal.json()['value'] as { tombstones: { id: string }[] }).tombstones.some(
+        (item) => item.id === sealedTombstone.id,
+      ),
+    ).toBe(false)
+    const sealedEcho = await invokeRoute(
+      handler,
+      'GET',
+      `/dreams/echo?sessionId=${sealedSource.meta.id}`,
+    )
+    expect((sealedEcho.json()['value'] as { echoes: unknown[] }).echoes).toEqual([])
+  })
+
   it('registers cleanly on Cordis via ctx.inject, reads AssembleContext.scope, and sealing A never wipes B', async () => {
     let registeredPrefix = ''
     let registeredTools = 0

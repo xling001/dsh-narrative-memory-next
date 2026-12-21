@@ -186,6 +186,7 @@ export interface MemoryRecord {
   readonly originSessionId: string
   readonly originTurnIds: readonly string[]
   readonly originSceneIds: readonly string[]
+  readonly evidenceSessionIds?: readonly string[]
   readonly workspace: string
   readonly binding: MemoryBinding
   readonly status: MemoryStatus
@@ -211,13 +212,17 @@ export interface MemoryRecord {
 
 export interface JournalEntry {
   readonly id: string
-  readonly target: LivingDocTarget | 'memory' | 'seal'
+  readonly target: LivingDocTarget | 'memory' | 'seal' | 'digest' | 'dream'
   readonly targetId?: string
   readonly actor: WriteActor
   readonly timestamp: string
   readonly reason: string
   readonly diffSummary: string
   readonly historyFile?: string
+  readonly runType?: 'digest' | 'dream'
+  readonly event?: string
+  readonly track?: MemoryTrack
+  readonly meta?: Readonly<Record<string, unknown>>
 }
 
 export interface LlmRequest {
@@ -330,4 +335,106 @@ export interface DigestResult {
   /** Present when this run only digested a leading batch and turns remain unpromoted. */
   readonly remainingTurns?: number
   readonly warnings: readonly string[]
+}
+
+// ── Dream layer (L2 proposal layer; never a source of truth for L1) ──────────
+
+export const DREAM_KINDS = ['thread', 'doubt', 'drift'] as const
+export type DreamKind = (typeof DREAM_KINDS)[number]
+
+export const DREAM_STATUSES = ['active', 'confirmed', 'dismissed', 'expired', 'superseded'] as const
+export type DreamStatus = (typeof DREAM_STATUSES)[number]
+
+export const DREAM_SUGGESTED_ACTIONS = ['supersede', 'revisit', 'archive'] as const
+export type DreamSuggestedAction = (typeof DREAM_SUGGESTED_ACTIONS)[number]
+
+/** One human-editable dream card in `Dreams/Work|Companion/dr-*.md`. */
+export interface DreamRecord {
+  readonly id: string
+  readonly track: MemoryTrack
+  readonly kind: DreamKind
+  readonly status: DreamStatus
+  readonly title: string
+  readonly body: string
+  readonly evidenceMemoryIds: readonly string[]
+  readonly sourceSessionIds: readonly string[]
+  readonly dreamRunId: string
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly expiresAt?: string
+  readonly reviewAfter?: string
+  readonly suggestedAction?: DreamSuggestedAction
+  readonly targetMemoryId?: string
+  readonly suggestedText?: string
+  readonly confirmedTargetId?: string
+  readonly confirmedAt?: string
+  readonly supersededBy?: string
+  readonly staleEvidence?: boolean
+  readonly staleReason?: string
+  readonly filePath: string
+  readonly extraFrontmatter?: Readonly<Record<string, string | number | boolean | readonly string[]>>
+}
+
+/** Dismissed/suppressed dream fingerprint in `.narrative/dreams/tombstones.json`. */
+export interface DreamTombstone {
+  readonly id: string
+  readonly track: MemoryTrack
+  readonly kind: DreamKind
+  readonly fingerprint: string
+  readonly title: string
+  readonly evidenceMemoryIds: readonly string[]
+  readonly sourceSessionIds: readonly string[]
+  readonly reason: string
+  readonly createdAt: string
+}
+
+export interface DreamTombstoneFile {
+  readonly version: number
+  readonly entries: readonly DreamTombstone[]
+}
+
+export interface DreamRunCandidate {
+  readonly candidateId: string
+  readonly kind: DreamKind
+  readonly memoryIds: readonly string[]
+  readonly contextMemoryIds?: readonly string[]
+  readonly sourceSessionIds: readonly string[]
+  readonly fingerprint: string
+  readonly reasons?: readonly string[]
+  readonly metrics?: Readonly<Record<string, number>>
+  readonly community?: number
+}
+
+export interface DreamRunDiscard {
+  readonly title?: string
+  readonly reason: string
+}
+
+/** One stage-1/stage-2 run record in `.narrative/dreams/runs/<runId>.json`. */
+export interface DreamRunRecord {
+  readonly version: number
+  readonly runId: string
+  readonly track: MemoryTrack
+  readonly status: 'running' | 'completed' | 'no_candidates' | 'failed'
+  readonly startedAt: string
+  readonly finishedAt?: string
+  readonly durationMs?: number
+  readonly candidates: readonly DreamRunCandidate[]
+  readonly createdDreamIds: readonly string[]
+  readonly discarded: readonly DreamRunDiscard[]
+  readonly warnings: readonly string[]
+  readonly model?: string
+  readonly error?: string
+}
+
+/** Read-only dream echo attached to one session book (never copied into the session). */
+export interface DreamEcho {
+  readonly id: string
+  readonly kind: DreamKind
+  readonly title: string
+  readonly body: string
+  readonly sourceMemoryIds: readonly string[]
+  readonly sourceSessionIds: readonly string[]
+  readonly createdAt: string
+  readonly confidenceHash: string
 }

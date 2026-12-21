@@ -1411,6 +1411,113 @@ export const CLIENT_CSS = `
 }
 .nm-rel-kind { font: 500 10px/1 var(--nm-mono); color: var(--nm-gold); }
 .nm-rel-reason { font-size: 11px; color: var(--nm-ink2); }
+.nm-settings {
+  margin-top: 4px;
+}
+.nm-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.nm-setting-row {
+  padding: 9px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--nm-rule);
+  background: var(--nm-card);
+}
+.nm-setting-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nm-setting-label { font-size: 12.5px; color: var(--nm-ink); }
+.nm-setting-source {
+  font-size: 10.5px;
+  color: var(--nm-gold);
+  border: 1px solid var(--nm-gold-rule);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.nm-setting-key {
+  font: 400 10.5px/1.4 var(--nm-mono);
+  color: var(--nm-ink2);
+  opacity: .82;
+  margin-top: 2px;
+}
+.nm-setting-control { margin-top: 6px; }
+.nm-setting-control .nm-input { width: 120px; }
+.nm-setting-desc { font-size: 11.5px; color: var(--nm-ink2); margin-top: 6px; line-height: 1.5; }
+.nm-setting-hint { font-size: 11px; color: var(--nm-ink2); margin-top: 4px; opacity: .86; }
+.nm-setting-host {
+  margin-top: 12px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  border: 1px dashed var(--nm-rule);
+  color: var(--nm-ink2);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+.nm-setting-host-row { overflow-wrap: anywhere; }
+
+/* 07 Dream Layer (proposal timeline, confirm gate, ledger, read-only echo) */
+.nm-dream { display: flex; flex-direction: column; gap: 12px; }
+.nm-dream-toolbar {
+  padding: 10px 12px;
+  border: 1px solid var(--nm-rule);
+  border-radius: 7px;
+  background: var(--nm-card);
+}
+.nm-dream-sub { font: 400 11.5px/1.6 var(--nm-body); color: var(--nm-ink2); }
+.nm-dream-run-line { font: 500 12px/1.6 var(--nm-serif); color: var(--nm-ink); }
+.nm-dream-block { padding-top: 4px; }
+.nm-dream-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.nm-dream-card {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--nm-rule);
+  border-left: 2.5px solid var(--nm-accent);
+  background: var(--nm-ticket);
+}
+.nm-dream-ended { opacity: .72; border-left-color: var(--nm-rule-strong); }
+.nm-dream-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nm-dream-title { flex: 1 1 120px; min-width: 0; font: 600 13.5px/1.45 var(--nm-serif); color: var(--nm-ink); }
+.nm-dream-status { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; }
+.nm-dream-confirm {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  border: 1px dashed var(--nm-gold-rule);
+  background: var(--nm-gold-soft);
+}
+.nm-dream-tombstone {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px dotted var(--nm-rule);
+  background: color-mix(in srgb, var(--nm-surface) 70%, transparent);
+}
+.nm-dream-ledger { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.nm-dream-ledger-row {
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--nm-rule);
+  background: var(--nm-card);
+}
+.nm-dream-ledger-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.nm-dream-ledger-time { font: 400 10px/1.4 var(--nm-mono); color: var(--nm-ink2); }
+.nm-dream-ledger-reason { font: 500 11.5px/1.5 var(--nm-serif); color: var(--nm-ink); margin-top: 3px; }
+.nm-dream-ledger-diff { font: 400 11px/1.55 var(--nm-body); color: var(--nm-ink2); margin-top: 2px; overflow-wrap: anywhere; }
+.nm-dream-echo-note { margin: 0 0 8px; font: 400 11px/1.6 var(--nm-body); color: var(--nm-ink2); }
+.nm-dream-echo-card {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  border: 1px dotted var(--nm-gold-rule);
+  background: color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket));
+}
 
 /* Quiet editorial motion: panes settle in, covers catch a sliver of light. */
 @keyframes nm-rise-in {

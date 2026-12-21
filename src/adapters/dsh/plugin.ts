@@ -33,14 +33,13 @@ export const provide: string[] = []
 export const STANDING_SECTION_NAME = 'narrative-memory:v3-snapshot'
 export const STANDING_SECTION_ORDER = 9500
 
-const DEFAULT_TURN_DIGEST_INTERVAL = 12
-const DEFAULT_IDLE_DIGEST_MS = 15 * 60_000
-
 export interface DshPluginConfig extends TrackRules {
   readonly vaultPath?: string
   readonly enablePromptSection?: boolean
   readonly enableTools?: boolean
   readonly enableTurnCapture?: boolean
+  readonly standingBudgetTokens?: number
+  readonly recallBudgetTokens?: number
   readonly turnRhythmInterval?: number
   readonly idleConsolidationMs?: number
   readonly turnsRetentionDays?: number
@@ -290,14 +289,16 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
   const defaultVault = join(homedir(), '.dsh', 'narrative-vault')
   const engine = new NarrativeEngine({
     vaultPath: config.vaultPath ?? defaultVault,
+    ...(config.standingBudgetTokens === undefined ? {} : { standingBudgetTokens: config.standingBudgetTokens }),
+    ...(config.recallBudgetTokens === undefined ? {} : { recallBudgetTokens: config.recallBudgetTokens }),
+    ...(config.turnRhythmInterval === undefined ? {} : { turnRhythmInterval: config.turnRhythmInterval }),
+    ...(config.idleConsolidationMs === undefined ? {} : { idleConsolidationMs: config.idleConsolidationMs }),
     ...(config.workRecallIncludeCompanion === undefined
       ? {}
       : { workRecallIncludeCompanion: config.workRecallIncludeCompanion }),
     ...(config.turnsRetentionDays === undefined ? {} : { turnsRetentionDays: config.turnsRetentionDays }),
   })
   const llm = createDshLlmAdapter(ctx)
-  const turnInterval = config.turnRhythmInterval ?? DEFAULT_TURN_DIGEST_INTERVAL
-  const idleMs = config.idleConsolidationMs ?? DEFAULT_IDLE_DIGEST_MS
 
   // Thin persistent hostSessionId -> nsSessionId map + live standing text cache
   const hostToNs = new Map<string, string>()
@@ -443,11 +444,12 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const fallbackTitle = firstUserText !== undefined ? deriveTitleFromText(firstUserText) : null
     const title = meta.title ?? fallbackTitle ?? '新会话'
 
+    const runtime = await engine.getEffectiveSettings()
     const folio = await engine.folioStore.createSession({
       title,
       workspace,
       preset,
-      ...(config.turnsRetentionDays === undefined ? {} : { turnsRetentionDays: config.turnsRetentionDays }),
+      turnsRetentionDays: runtime.turnsRetentionDays,
     })
     if (workspace !== 'unknown') {
       const { style } = await engine.readStyle()
@@ -536,7 +538,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     }
   }
 
-  const scheduleIdleDigest = (hostId: string, nsId: string): void => {
+  const scheduleIdleDigest = (hostId: string, nsId: string, idleMs: number): void => {
     if (idleMs <= 0) return
     const prev = idleTimers.get(hostId)
     if (prev !== undefined) clearTimeout(prev)
@@ -638,7 +640,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
                     ...(typeof args['toolRef'] === 'string' ? { toolRef: args['toolRef'] } : {}),
                     ...(typeof args['tinted'] === 'boolean' ? { tinted: args['tinted'] } : {}),
                   })
-                  if (hostId !== null) scheduleIdleDigest(hostId, nsId)
+                  if (hostId !== null) {
+                    const runtime = await engine.getEffectiveSettings()
+                    scheduleIdleDigest(hostId, nsId, runtime.idleConsolidationMs)
+                  }
                   return r
                 }
                 if (spec.name === 'narrative_page_update') {
@@ -684,6 +689,15 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     if (typeof webServer?.register !== 'function') return
     const handler = createNarrativeHttpHandler({
       engine,
+      llm,
+      hostConfig: {
+        vaultPath: engine.paths.root,
+        enablePromptSection: config.enablePromptSection !== false,
+        enableTools: config.enableTools !== false,
+        enableTurnCapture: config.enableTurnCapture !== false,
+        companionPresets: config.companionPresets ?? [],
+        companionWorkspaces: config.companionWorkspaces ?? [],
+      },
       resolveSessionId: (id) => lookupNsId(id),
       ensureSessionId: async (hostOrNsId) => {
         if (parseSessionId(hostOrNsId) !== null) return null
@@ -875,10 +889,11 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
             const unpromoted = recordedTurns.filter(
               (t) => !t.sealed && !t.synthetic && t.turn > folio.meta.promotedThroughTurn,
             ).length
-            if (unpromoted >= turnInterval) {
+            const runtime = await engine.getEffectiveSettings()
+            if (unpromoted >= runtime.turnRhythmInterval) {
               await runDigestAndRefresh(nsId)
             } else {
-              scheduleIdleDigest(hostId, nsId)
+              scheduleIdleDigest(hostId, nsId, runtime.idleConsolidationMs)
             }
           }
         })

@@ -37,6 +37,8 @@ export const LENGTH_LIMITS = {
   sceneMax: 600,
   memoryMin: 8,
   memoryMax: 600,
+  dreamTitleMax: 80,
+  dreamBodyMax: 600,
 } as const
 
 export const DEFAULT_NO_CHANGE_REMINDER_THRESHOLD = 5

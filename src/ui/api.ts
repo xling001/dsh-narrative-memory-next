@@ -132,9 +132,110 @@ export interface SessionPagePayload {
   readonly page: { readonly now: string; readonly facts: string; readonly open: string }
   readonly scenes: readonly PanelScene[]
   readonly notes: readonly PanelNote[]
+  readonly dreamEcho?: readonly DreamEchoItem[]
   readonly decisions: readonly PanelMemory[]
   readonly memories: readonly PanelMemory[]
   readonly climate: PanelClimate | null
+}
+
+export interface DreamCardItem {
+  readonly id: string
+  readonly track: 'work' | 'companion'
+  readonly kind: 'thread' | 'doubt' | 'drift'
+  readonly status: 'active' | 'confirmed' | 'dismissed' | 'expired' | 'superseded'
+  readonly title: string
+  readonly body: string
+  readonly evidenceMemoryIds: readonly string[]
+  readonly sourceSessionIds: readonly string[]
+  readonly dreamRunId: string
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly fingerprint: string
+  readonly expiresAt?: string
+  readonly reviewAfter?: string
+  readonly suggestedAction?: 'supersede' | 'revisit' | 'archive'
+  readonly targetMemoryId?: string
+  readonly suggestedText?: string
+  readonly confirmedTargetId?: string
+  readonly confirmedAt?: string
+  readonly supersededBy?: string
+  readonly staleEvidence?: boolean
+  readonly staleReason?: string
+}
+
+export interface DreamTombstoneItem {
+  readonly id: string
+  readonly track: 'work' | 'companion'
+  readonly kind: 'thread' | 'doubt' | 'drift'
+  readonly fingerprint: string
+  readonly title: string
+  readonly evidenceMemoryIds: readonly string[]
+  readonly sourceSessionIds: readonly string[]
+  readonly reason: string
+  readonly createdAt: string
+}
+
+export interface DreamRunSummary {
+  readonly runId: string
+  readonly track: 'work' | 'companion'
+  readonly status: 'running' | 'completed' | 'no_candidates' | 'failed'
+  readonly startedAt: string
+  readonly finishedAt?: string
+  readonly durationMs?: number
+  readonly candidateCount: number
+  readonly createdDreamIds: readonly string[]
+  readonly discarded: readonly { readonly title?: string; readonly reason: string }[]
+  readonly warnings: readonly string[]
+  readonly model?: string
+  readonly error?: string
+}
+
+export interface DreamBoardPayload {
+  readonly dreams: readonly DreamCardItem[]
+  readonly tombstones: readonly DreamTombstoneItem[]
+  readonly lastRun: DreamRunSummary | null
+  readonly warnings: readonly string[]
+}
+
+export interface DreamRunPayload {
+  readonly runId: string
+  readonly track: 'work' | 'companion'
+  readonly status: 'completed' | 'no_candidates'
+  readonly createdDreamIds: readonly string[]
+  readonly discarded: readonly { readonly title?: string; readonly reason: string }[]
+  readonly warnings: readonly string[]
+  readonly run: DreamRunSummary
+}
+
+export interface DreamEchoItem {
+  readonly id: string
+  readonly kind: 'thread' | 'doubt' | 'drift'
+  readonly title: string
+  readonly body: string
+  readonly sourceMemoryIds: readonly string[]
+  readonly sourceSessionIds: readonly string[]
+  readonly createdAt: string
+  readonly confidenceHash: string
+}
+
+export interface JournalEntryItem {
+  readonly id: string
+  readonly target: string
+  readonly targetId?: string
+  readonly actor: string
+  readonly timestamp: string
+  readonly reason: string
+  readonly diffSummary: string
+  readonly historyFile?: string
+  readonly runType?: string
+  readonly event?: string
+  readonly track?: string
+  readonly meta?: Readonly<Record<string, unknown>>
+}
+
+export interface JournalPayload {
+  readonly entries: readonly JournalEntryItem[]
+  readonly limit: number
 }
 
 export interface WorkspaceSummary {
@@ -193,6 +294,41 @@ export interface StylePayload {
     readonly writingFloor: readonly string[]
     readonly contrastExamples: readonly ContrastExampleItem[]
   }
+}
+
+export interface RuntimeSettingDefinition {
+  readonly key: string
+  readonly label: string
+  readonly description: string
+  readonly kind: 'number' | 'boolean'
+  readonly defaultValue: number | boolean
+  readonly min?: number
+  readonly max?: number
+  readonly step?: number
+  readonly unit?: string
+  readonly displayDivisor?: number
+}
+
+export interface RuntimeSettingsPayload {
+  readonly file: {
+    readonly status: 'missing' | 'ok' | 'corrupted'
+    readonly error?: string
+    readonly values: Readonly<Record<string, number | boolean>>
+    readonly warnings: readonly string[]
+  }
+  readonly plugin: Readonly<Record<string, number | boolean>>
+  readonly defaults: Readonly<Record<string, number | boolean>>
+  readonly effective: Readonly<Record<string, number | boolean>>
+  readonly sources: Readonly<Record<string, 'file' | 'plugin' | 'default'>>
+  readonly definitions: readonly RuntimeSettingDefinition[]
+  readonly host: {
+    readonly vaultPath: string
+    readonly enablePromptSection: boolean
+    readonly enableTools: boolean
+    readonly enableTurnCapture: boolean
+    readonly companionPresets: readonly string[]
+    readonly companionWorkspaces: readonly string[]
+  } | null
 }
 
 export interface ApiResult<T> {

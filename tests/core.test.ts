@@ -16,14 +16,19 @@ import {
   assembleStandingSnapshot,
   CorruptedStyleFileError,
   DEFAULT_NARRATIVE_STYLE,
+  EMPTY_SESSION_PAGE_SCAFFOLD,
   estimateTokens,
   LENGTH_LIMITS,
   lintCandidate,
   NarrativeEngine,
+  renderMemoryReadingFrame,
   renderRecallPayload,
   renderStyleGuidance,
+  SESSION_PAGE_FRAMING_LINE,
   SealedLeakError,
   sessionQualifiesForShelf,
+  SettingsValidationError,
+  TOOL_TRIGGER_REMINDER,
   type LlmClient,
   type RankedMemoryHit,
 } from '../src/core/index.js'
@@ -281,6 +286,135 @@ describe('Portable Core Engine (src/core/)', () => {
     })
     expect(withSupplement.text).toContain('称呼她宝宝，保持直率温和。')
     expect(withSupplement.includedSections).toContain('writingFloor')
+  })
+
+  it('Snapshot index: no omission keeps byte-identical text without any index line', () => {
+    const snap = assembleStandingSnapshot({ style: DEFAULT_NARRATIVE_STYLE, track: 'work' })
+    expect(snap.omittedSections).toEqual([])
+    const floor = `${renderMemoryReadingFrame(DEFAULT_NARRATIVE_STYLE)}\n${TOOL_TRIGGER_REMINDER}`
+    const page = ['【本场此刻页】', SESSION_PAGE_FRAMING_LINE, EMPTY_SESSION_PAGE_SCAFFOLD].join('\n')
+    expect(snap.text).toBe(`${floor}\n\n${page}`)
+    expect(snap.text).not.toContain('【快照索引】')
+  })
+
+  it('Snapshot index: trimming appends a deterministic static pointer and stays inside budget', () => {
+    const input = {
+      style: DEFAULT_NARRATIVE_STYLE,
+      track: 'work' as const,
+      us: { standing: '字'.repeat(300) },
+      horizon: '字'.repeat(LENGTH_LIMITS.horizonMax),
+      portrait: '字'.repeat(LENGTH_LIMITS.portraitMax),
+      budgetTokens: 400,
+    }
+    const snap = assembleStandingSnapshot(input)
+    expect(snap.omittedSections.length).toBeGreaterThan(0)
+    expect(snap.omittedSections).toContain('horizon')
+    expect(snap.omittedSections).toContain('portrait')
+    expect(snap.text).toContain('【快照索引】本场未载入：')
+    expect(snap.text).toContain('此刻视界')
+    expect(snap.text).toContain('协作画像')
+    expect(snap.text).toContain('memory_recall("session:facts")')
+    expect(snap.totalTokens).toBeLessThanOrEqual(400)
+    expect(snap.text).not.toContain('字'.repeat(10))
+    const again = assembleStandingSnapshot(input)
+    expect(again.text).toBe(snap.text)
+    expect(again.omittedSections).toEqual(snap.omittedSections)
+  })
+
+  it('Runtime settings: precedence chain, file fallback, validation, backup and reset', async () => {
+    const withPlugin = new NarrativeEngine({
+      vaultPath: tmpDir,
+      standingBudgetTokens: 1800,
+      recallBudgetTokens: 800,
+      turnRhythmInterval: 10,
+      idleConsolidationMs: 600_000,
+      turnsRetentionDays: 20,
+      workRecallIncludeCompanion: true,
+    })
+    const base = await withPlugin.getRuntimeSettings()
+    expect(base.file.status).toBe('missing')
+    expect(base.effective.standingBudgetTokens).toBe(1800)
+    expect(base.effective.recallBudgetTokens).toBe(800)
+    expect(base.sources.standingBudgetTokens).toBe('plugin')
+    expect(base.sources.workRecallIncludeCompanion).toBe('plugin')
+
+    const mixed = JSON.stringify(
+      { standingBudgetTokens: 1600, recallBudgetTokens: 'oops', turnRhythmInterval: 999, unknownKey: true },
+      null,
+      2,
+    )
+    await writeFile(withPlugin.paths.settingsFile(), mixed, 'utf8')
+    const snap = await withPlugin.getRuntimeSettings()
+    expect(snap.file.status).toBe('ok')
+    expect(snap.effective.standingBudgetTokens).toBe(1600)
+    expect(snap.sources.standingBudgetTokens).toBe('file')
+    expect(snap.effective.recallBudgetTokens).toBe(800)
+    expect(snap.sources.recallBudgetTokens).toBe('plugin')
+    expect(snap.effective.turnRhythmInterval).toBe(24)
+    expect(snap.sources.turnRhythmInterval).toBe('file')
+    expect(snap.file.warnings.length).toBeGreaterThan(0)
+
+    const updated = await withPlugin.updateRuntimeSettings({
+      values: { standingBudgetTokens: 2400, turnRhythmInterval: null, workRecallIncludeCompanion: false },
+    })
+    expect(updated.effective.standingBudgetTokens).toBe(2400)
+    expect(updated.sources.standingBudgetTokens).toBe('file')
+    expect(updated.sources.turnRhythmInterval).toBe('plugin')
+    expect(updated.effective.turnRhythmInterval).toBe(10)
+    expect(updated.effective.workRecallIncludeCompanion).toBe(false)
+    expect(await readFile(withPlugin.paths.settingsFile(), 'utf8')).toContain('2400')
+    expect(await readFile(withPlugin.paths.settingsBackupFile(), 'utf8')).toContain('unknownKey')
+
+    await expect(withPlugin.updateRuntimeSettings({ values: { unknownKey: 1 } })).rejects.toThrow(SettingsValidationError)
+    await expect(withPlugin.updateRuntimeSettings({ values: { standingBudgetTokens: 100 } })).rejects.toThrow(SettingsValidationError)
+    const afterBad = await withPlugin.getRuntimeSettings()
+    expect(afterBad.effective.standingBudgetTokens).toBe(2400)
+
+    const reset = await withPlugin.updateRuntimeSettings({ reset: true })
+    expect(reset.file.status).toBe('ok')
+    expect(reset.file.values).toEqual({})
+    expect(reset.sources.standingBudgetTokens).toBe('plugin')
+    expect(reset.effective.standingBudgetTokens).toBe(1800)
+  })
+
+  it('Runtime settings: corrupted file falls back safely and dynamic budgets / recall toggle apply', async () => {
+    await writeFile(engine.paths.settingsFile(), '{ broken', 'utf8')
+    const corrupted = await engine.getRuntimeSettings()
+    expect(corrupted.file.status).toBe('corrupted')
+    expect(corrupted.file.error).toBeTruthy()
+    expect(corrupted.effective.standingBudgetTokens).toBe(2000)
+
+    const folio = await engine.folioStore.createSession({
+      title: '设置生效测试',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    await engine.memoryStore.createMemory({
+      kind: 'verbatim',
+      track: 'companion',
+      title: '雨夜散步',
+      body: '雨夜散步时她说想慢一点。',
+      provenance: 'derived',
+      originSessionId: 'ns-20261210-old123',
+    })
+
+    const before = await engine.recall({ sessionId: folio.meta.id, query: '雨夜散步', callerPreset: 'engineering' })
+    expect(before.includedCount).toBe(0)
+
+    const repaired = await engine.updateRuntimeSettings({
+      values: { standingBudgetTokens: 1500, workRecallIncludeCompanion: true },
+    })
+    expect(repaired.file.status).toBe('ok')
+    expect(repaired.effective.standingBudgetTokens).toBe(1500)
+    expect(await readFile(engine.paths.settingsBackupFile(), 'utf8')).toBe('{ broken')
+
+    const after = await engine.recall({ sessionId: folio.meta.id, query: '雨夜散步', callerPreset: 'engineering' })
+    expect(after.includedCount).toBeGreaterThan(0)
+    expect(after.text).toContain('雨夜散步时她说想慢一点')
+
+    const snapshot = await engine.getStandingSnapshot(folio.meta.id)
+    expect(snapshot.result.budgetTokens).toBe(1500)
+    expect(snapshot.text).not.toContain('standingBudgetTokens')
   })
 
   it('Golden Case 04: irreversible seal leaves 0 bytes of sensitive text in foreground & throws on leak', async () => {
@@ -962,9 +1096,143 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(res.warnings.some((w) => w.includes('不在本轨'))).toBe(true)
     const created = await Promise.all(res.createdMemoryIds.map((id) => engine.memoryStore.getMemory(id)))
     expect(created.every((m) => m !== null && m.supersedes.length === 0 && m.digestedIds.length === 0)).toBe(true)
+    expect(created.every((m) => m !== null && m.kind !== 'motif' && m.kind !== 'habit')).toBe(true)
+    expect(res.warnings.some((w) => w.includes('单场整理不产出 motif'))).toBe(true)
     const workNoteAfter = await engine.memoryStore.getMemory(workNote.id)
     expect(await readFile(workNoteAfter!.filePath, 'utf8')).not.toContain('后来再看')
     expect(res.revisitedMemoryIds).toHaveLength(0)
+  })
+
+  it('single-session digest only produces decision/verbatim/note and leaves habit/motif to the dream layer', async () => {
+    const s = await engine.folioStore.createSession({ title: '单场收口测试', workspace: 'ws', preset: 'engineering' })
+    await engine.folioStore.appendTurn(s.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '我们决定先把梦层的存储层写好，再动整理逻辑。',
+      assistantText: '好，先写存储层。',
+    })
+    let seenSystem = ''
+    let seenUser = ''
+    const res = await engine.digestSession({
+      sessionId: s.meta.id,
+      llm: {
+        async completeText(req) {
+          seenSystem = req.system
+          seenUser = req.user
+          return {
+            text: JSON.stringify({
+              memories: [
+                {
+                  kind: 'decision',
+                  title: '梦层存储先行',
+                  body: '决定先把梦层存储层写完，再动整理逻辑。',
+                  provenance: 'derived',
+                },
+                {
+                  kind: 'note',
+                  title: '单场收口小记',
+                  body: '这轮只做了单场收口测试的小场景。',
+                  provenance: 'derived',
+                },
+                {
+                  kind: 'verbatim',
+                  title: '她的原话',
+                  body: '她说先把梦层的存储层写好再动整理逻辑。',
+                  provenance: 'original',
+                  quote: '先把梦层的存储层写好',
+                  originTurnIds: ['turn-1'],
+                },
+                {
+                  kind: 'habit',
+                  title: '不该出现的手记',
+                  body: '单场整理不该产出习惯条目，这是越界测试。',
+                  provenance: 'derived',
+                  evidenceSessionIds: ['ns-20261201-1a2b3c', 'ns-20261205-4d5e6f'],
+                },
+                {
+                  kind: 'motif',
+                  title: '不该出现的织线',
+                  body: '单场整理不该产出织线条目，这是越界测试。',
+                  provenance: 'derived',
+                  digestedIds: ['note-20261201-aa11-1234'],
+                },
+              ],
+              horizon: { decision: 'no_change', reason: '无变化' },
+            }),
+          }
+        },
+      },
+    })
+
+    expect(seenSystem).toContain('本场只产出 decision / verbatim / note')
+    expect(seenSystem).not.toContain('habit 必须具备')
+    expect(seenSystem).not.toContain('digestedIds')
+    expect(seenUser).not.toContain('motif digestedIds')
+    expect(res.warnings.some((w) => w.includes('单场整理不产出 habit'))).toBe(true)
+    expect(res.warnings.some((w) => w.includes('单场整理不产出 motif'))).toBe(true)
+
+    const created = await Promise.all(res.createdMemoryIds.map((id) => engine.memoryStore.getMemory(id)))
+    expect(created.every((m) => m !== null)).toBe(true)
+    expect(created.map((m) => m!.kind).sort()).toEqual(['decision', 'note', 'verbatim'])
+    const all = await engine.memoryStore.listMemories({ tracks: ['work'] })
+    expect(all.some((m) => m.kind === 'habit' || m.kind === 'motif')).toBe(false)
+  })
+
+  it('companion single digest narrows the prompt to verbatim/note and skips decision/habit/motif outputs', async () => {
+    const c = await engine.folioStore.createSession({ title: '陪伴轨收口测试', workspace: 'companionroom', preset: 'companion' })
+    await engine.folioStore.appendTurn(c.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '今晚就随便聊聊。',
+      assistantText: '嗯，我在。',
+    })
+    let seenSystem = ''
+    const res = await engine.digestSession({
+      sessionId: c.meta.id,
+      llm: {
+        async completeText(req) {
+          seenSystem = req.system
+          return {
+            text: JSON.stringify({
+              memories: [
+                {
+                  kind: 'note',
+                  title: '陪伴小记',
+                  body: '今晚只是安静聊了几句，没别的。',
+                  provenance: 'derived',
+                },
+                {
+                  kind: 'decision',
+                  title: '越界决定',
+                  body: '陪伴轨不该产出决定条目，这是越界测试。',
+                  provenance: 'derived',
+                },
+                {
+                  kind: 'habit',
+                  title: '越界习惯',
+                  body: '陪伴轨单场整理不该产出习惯条目，这是越界测试。',
+                  provenance: 'derived',
+                },
+                {
+                  kind: 'motif',
+                  title: '越界织线',
+                  body: '陪伴轨单场整理不该产出织线条目，这是越界测试。',
+                  provenance: 'derived',
+                },
+              ],
+              us: { changed: false },
+            }),
+          }
+        },
+      },
+    })
+
+    expect(seenSystem).toContain('本场只产出 verbatim / note')
+    expect(seenSystem).toContain('"kind":"verbatim|note"')
+    expect(seenSystem).not.toContain('"kind":"decision|verbatim|note"')
+    expect(res.warnings.filter((w) => w.includes('单场整理不产出'))).toHaveLength(3)
+    const created = await Promise.all(res.createdMemoryIds.map((id) => engine.memoryStore.getMemory(id)))
+    expect(created.map((m) => m!.kind)).toEqual(['note'])
   })
 
   it('P2/recall: zero-hit recall returns track-isolated catalogue; includedIds matches rendered hits', async () => {

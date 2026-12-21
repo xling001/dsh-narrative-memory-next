@@ -60,6 +60,16 @@ export const PHYSICAL_ORDER = [
 
 export type StandingSectionId = (typeof TRIMMING_PRIORITY)[number]
 
+const SNAPSHOT_SECTION_LABELS: Readonly<Record<StandingSectionId, string>> = {
+  writingFloor: '阅读框',
+  us: '我们',
+  pinned: '置顶底色',
+  horizon: '此刻视界',
+  climate: '工作区气候',
+  portrait: '协作画像',
+  sessionPage: '本场此刻页',
+}
+
 export class SealedLeakError extends Error {
   constructor(section: string, reason: string) {
     super(`Sealed zero-leak guard tripped in ${section}: ${reason}`)
@@ -107,6 +117,60 @@ export interface StandingAssemblyResult {
 function assertClean(section: string, text: string, sealedSnippets?: readonly string[]): void {
   const leak = detectSealedLeak(text, sealedSnippets)
   if (leak !== null) throw new SealedLeakError(section, leak)
+}
+
+function buildSnapshotIndexLine(omitted: readonly StandingSectionId[]): string {
+  const labels = PHYSICAL_ORDER
+    .filter((id) => id !== 'writingFloor' && omitted.includes(id))
+    .map((id) => SNAPSHOT_SECTION_LABELS[id])
+  return `【快照索引】本场未载入：${labels.join('、')}。相关记忆可用 memory_recall 按题检索；更正与页边批注用 memory_recall("session:facts")。`
+}
+
+function selectStandingBlocks(
+  blocks: ReadonlyMap<StandingSectionId, string>,
+  budget: number,
+): { kept: Set<StandingSectionId>; omitted: StandingSectionId[]; usedTokens: number } {
+  const kept = new Set<StandingSectionId>()
+  const omitted: StandingSectionId[] = []
+  let usedTokens = 0
+  for (const id of TRIMMING_PRIORITY) {
+    const text = blocks.get(id)
+    if (text === undefined) continue
+    const cost = estimateTokens(text)
+    if (id === 'writingFloor' || usedTokens + cost <= budget) {
+      kept.add(id)
+      usedTokens += cost
+    } else {
+      omitted.push(id)
+    }
+  }
+  return { kept, omitted, usedTokens }
+}
+
+function omittedSectionsFor(
+  blocks: ReadonlyMap<StandingSectionId, string>,
+  kept: ReadonlySet<StandingSectionId>,
+): StandingSectionId[] {
+  return TRIMMING_PRIORITY.filter((id) => blocks.has(id) && !kept.has(id))
+}
+
+function composeStandingText(
+  blocks: ReadonlyMap<StandingSectionId, string>,
+  kept: ReadonlySet<StandingSectionId>,
+  indexLine: string,
+): { text: string; included: StandingSectionId[] } {
+  const orderedParts: string[] = []
+  const included: StandingSectionId[] = []
+  for (const id of PHYSICAL_ORDER) {
+    if (!kept.has(id)) continue
+    const text = blocks.get(id)
+    if (text !== undefined) {
+      orderedParts.push(text)
+      included.push(id)
+    }
+  }
+  if (indexLine.length > 0) orderedParts.push(indexLine)
+  return { text: orderedParts.join('\n\n'), included }
 }
 
 export function assembleStandingSnapshot(input: StandingAssemblyInput): StandingAssemblyResult {
@@ -207,40 +271,49 @@ export function assembleStandingSnapshot(input: StandingAssemblyInput): Standing
   blocks.set('sessionPage', pageBlock)
 
   // Priority-based whole-block selection (independent evaluation, no cascade-kill)
-  const kept = new Set<StandingSectionId>()
-  const omitted: StandingSectionId[] = []
-  let usedTokens = 0
+  let selection = selectStandingBlocks(blocks, budget)
+  let indexLine = ''
 
-  for (const id of TRIMMING_PRIORITY) {
-    const text = blocks.get(id)
-    if (text === undefined) continue
-    const cost = estimateTokens(text)
-    if (id === 'writingFloor' || usedTokens + cost <= budget) {
-      kept.add(id)
-      usedTokens += cost
-    } else {
-      omitted.push(id)
+  if (selection.omitted.length > 0) {
+    indexLine = buildSnapshotIndexLine(selection.omitted)
+    assertClean('snapshotIndex', indexLine, input.sealedSnippets)
+
+    // Reserve index-line tokens before trimming; repeat until the omitted set is stable
+    // (adding more labels can only grow the index, so this converges monotonically).
+    for (let pass = 0; pass < TRIMMING_PRIORITY.length + 2; pass += 1) {
+      const indexCost = estimateTokens(indexLine)
+      const next = selectStandingBlocks(blocks, Math.max(0, budget - indexCost))
+      const stable =
+        next.omitted.length === selection.omitted.length &&
+        next.omitted.every((id, i) => id === selection.omitted[i])
+      selection = next
+      if (stable) break
+      indexLine = buildSnapshotIndexLine(selection.omitted)
+      assertClean('snapshotIndex', indexLine, input.sealedSnippets)
+    }
+
+    // Keep the joined text (including separators + index line) inside the budget when possible.
+    let composed = composeStandingText(blocks, selection.kept, indexLine)
+    let totalTokens = estimateTokens(composed.text)
+    for (const id of [...TRIMMING_PRIORITY].reverse()) {
+      if (totalTokens <= budget) break
+      if (id === 'writingFloor' || !selection.kept.has(id)) continue
+      selection.kept.delete(id)
+      selection.omitted = omittedSectionsFor(blocks, selection.kept)
+      indexLine = buildSnapshotIndexLine(selection.omitted)
+      assertClean('snapshotIndex', indexLine, input.sealedSnippets)
+      composed = composeStandingText(blocks, selection.kept, indexLine)
+      totalTokens = estimateTokens(composed.text)
     }
   }
 
-  const orderedParts: string[] = []
-  const included: StandingSectionId[] = []
-  for (const id of PHYSICAL_ORDER) {
-    if (!kept.has(id)) continue
-    const text = blocks.get(id)
-    if (text !== undefined) {
-      orderedParts.push(text)
-      included.push(id)
-    }
-  }
-
-  const finalText = orderedParts.join('\n\n')
+  const { text: finalText, included } = composeStandingText(blocks, selection.kept, indexLine)
   return {
     text: finalText,
     totalTokens: estimateTokens(finalText),
     budgetTokens: budget,
     includedSections: included,
-    omittedSections: omitted,
+    omittedSections: selection.omitted,
     includedPinnedCount,
     expiredPortraitLines,
   }

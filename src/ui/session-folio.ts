@@ -38,6 +38,13 @@ function extractSessionIdFromProps(props: Record<string, unknown>): string {
   return found !== undefined ? found.trim() : ''
 }
 
+function dreamEchoKindLabel(kind: string): string {
+  if (kind === 'thread') return '跨场线索'
+  if (kind === 'doubt') return '旧记忆重审'
+  if (kind === 'drift') return '漂流念头'
+  return kind
+}
+
 export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const hostId = extractSessionIdFromProps(props)
   const [state, setState] = useState<{ phase: 'loading' | 'ok' | 'err' | 'empty'; data: SessionPagePayload | null; msg: string }>({
@@ -266,6 +273,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
 
   const d = state.data
   const openCount = d.notes.filter((n) => n.replies.length === 0).length
+  const dreamEcho = d.dreamEcho ?? []
   const scrollToSec = (id: string): void => {
     if (typeof document !== 'undefined') {
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -477,6 +485,9 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'),
       h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'),
       h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'),
+      dreamEcho.length > 0
+        ? h('button', { type: 'button', className: 'nm-tocbtn', onClick: () => scrollToSec('nm-sec-dream-echo') }, `余响(${String(dreamEcho.length)})`)
+        : null,
       h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存'),
     ),
     notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null,
@@ -636,6 +647,46 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
         ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
         : h('div', null, ...d.memories.map(renderMemoryTicket)),
     ),
+
+    // 5b. Read-only Dream Echo (never copied into the session or counted as memories)
+    dreamEcho.length > 0
+      ? h(
+          'section',
+          { id: 'nm-sec-dream-echo', className: 'nm-frame' },
+          h(FrameCorners, null),
+          h(
+            'div',
+            { className: 'nm-sec-head' },
+            h('span', { className: 'nm-sec-title' }, '梦的余响'),
+            h('span', { className: 'nm-sec-sub' }, `只读 · ${String(dreamEcho.length)} 条`),
+          ),
+          h(
+            'div',
+            { className: 'nm-dream-echo-note' },
+            '来自梦层的只读提案，尚未写入本场或正式记忆；确认请到「记忆花园 · 07 梦」。',
+          ),
+          ...dreamEcho.map((echo) =>
+            h(
+              'div',
+              { key: echo.confidenceHash, className: 'nm-dream-echo-card' },
+              h(
+                'div',
+                { className: 'nm-row' },
+                h('span', { className: 'nm-stamp' }, dreamEchoKindLabel(echo.kind)),
+                h('strong', { className: 'nm-dream-title' }, echo.title),
+                h('span', { className: 'nm-spacer' }),
+                h('span', { className: 'nm-dream-sub' }, echo.createdAt.slice(0, 10)),
+              ),
+              h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, echo.body),
+              h(
+                'div',
+                { className: 'nm-dream-sub' },
+                `来源手记 ${String(echo.sourceMemoryIds.length)} 条 · 来源会话 ${String(echo.sourceSessionIds.length)} 场`,
+              ),
+            ),
+          ),
+        )
+      : null,
 
     // 6. Irreversible Seal Safety Drawer
     h(

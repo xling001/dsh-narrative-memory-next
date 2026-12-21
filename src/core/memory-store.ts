@@ -55,6 +55,7 @@ const KNOWN_FM_KEYS = new Set([
   'origin',
   'turns',
   'scenes',
+  'evidenceSessionIds',
   'workspace',
   'binding',
   'status',
@@ -93,6 +94,9 @@ function serializeMemoryDoc(mem: MemoryRecord): string {
     origin: wrapWikiLink(mem.originSessionId),
     ...(mem.originTurnIds.length > 0 ? { turns: [...mem.originTurnIds] } : {}),
     ...(mem.originSceneIds.length > 0 ? { scenes: [...mem.originSceneIds] } : {}),
+    ...(mem.evidenceSessionIds !== undefined && mem.evidenceSessionIds.length > 0
+      ? { evidenceSessionIds: [...mem.evidenceSessionIds] }
+      : {}),
     ...(mem.track === 'work' && mem.workspace.length > 0 && mem.workspace !== 'unknown'
       ? { workspace: mem.workspace }
       : {}),
@@ -172,8 +176,11 @@ function parseMemoryDoc(filePath: string, track: MemoryTrack, raw: string): Memo
     originSessionId: unwrapWikiLinkId(originRaw),
     originTurnIds: readFmStringArray(frontmatter, 'turns'),
     originSceneIds: readFmStringArray(frontmatter, 'scenes'),
+    ...(readFmStringArray(frontmatter, 'evidenceSessionIds').length > 0
+      ? { evidenceSessionIds: readFmStringArray(frontmatter, 'evidenceSessionIds') }
+      : {}),
     workspace,
-    binding: (readFmString(frontmatter, 'binding', track === 'companion' ? 'detached' : 'workspace') as MemoryBinding),
+    binding: (readFmString(frontmatter, 'binding', 'detached') as MemoryBinding),
     status: (readFmString(frontmatter, 'status', 'active') as MemoryStatus),
     ...(quote.length > 0 ? { quote } : {}),
     ...(toolRef.length > 0 ? { toolRef } : {}),
@@ -205,6 +212,7 @@ export interface CreateMemoryInput {
   readonly originSessionId: string
   readonly originTurnIds?: readonly string[]
   readonly originSceneIds?: readonly string[]
+  readonly evidenceSessionIds?: readonly string[]
   readonly workspace?: string
   readonly binding?: MemoryBinding
   readonly quote?: string
@@ -303,6 +311,9 @@ export class MemoryStore {
       originSessionId: input.originSessionId,
       originTurnIds: [...(input.originTurnIds ?? [])],
       originSceneIds: [...(input.originSceneIds ?? [])],
+      ...(input.evidenceSessionIds !== undefined && input.evidenceSessionIds.length > 0
+        ? { evidenceSessionIds: [...input.evidenceSessionIds] }
+        : {}),
       workspace,
       binding,
       status: 'active',

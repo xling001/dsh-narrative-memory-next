@@ -176,6 +176,18 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         page: { now: '我正在检查花园细线与票根卡片。', facts: '第 5 轮：对比度通过。', open: '还没验证真机。' },
         scenes: [{ id: 'scene-1', turn: 4, title: '博尔赫斯意象定调', body: '全局设置做成小径分叉的花园。', provenance: 'original', quote: '小径分叉的花园' }],
         notes: [{ index: 0, text: '浅色下的紫要深一点', target: 'theme.ts', replies: ['已调深至 #6A5594'] }],
+        dreamEcho: [
+          {
+            id: 'dr-20261216-echo01',
+            kind: 'thread',
+            title: '梦的余响线索',
+            body: '从两场会话里浮出的节奏，只读呈现。',
+            sourceMemoryIds: ['note-20261213-aa11', 'note-20261214-bb22'],
+            sourceSessionIds: ['ns-20261213-8c35a4'],
+            createdAt: '2026-12-16T00:00:00.000Z',
+            confidenceHash: 'sha256:abcdef0123456789',
+          },
+        ],
         decisions: [
           {
             id: 'decision-20261213-aa11-合并账本',
@@ -207,6 +219,10 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('已调深至 #6A5594')
     expect(text).toContain('决定账本并入 Markdown')
     expect(text).toContain('博尔赫斯意象定调')
+    expect(text).toContain('梦的余响')
+    expect(text).toContain('梦的余响线索')
+    expect(text).toContain('来自梦层的只读提案')
+    expect(text).toContain('确认请到「记忆花园 · 07 梦」')
     expect(text).toContain('封存本场敏感对话')
     // Verify inline note editor expands directly below the clicked decision ticket
     const { registrations: regsInline, resetHooks: resetInline } = await loadBuiltClient([
@@ -259,6 +275,396 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('备份损坏原稿并重置写入')
     expect(text).toContain('+ 新增写法参考')
     expect(text).toContain('避开（可选，可留空）')
+  })
+
+  it('renders runtime settings pane in 08 设置 with source labels and host read-only section', async () => {
+    const settingsPayload = {
+      file: { status: 'ok', values: { standingBudgetTokens: 1600 }, warnings: [] },
+      plugin: { recallBudgetTokens: 800 },
+      defaults: {
+        standingBudgetTokens: 2000,
+        recallBudgetTokens: 900,
+        turnRhythmInterval: 12,
+        idleConsolidationMs: 900000,
+        turnsRetentionDays: 30,
+        workRecallIncludeCompanion: false,
+      },
+      effective: {
+        standingBudgetTokens: 1600,
+        recallBudgetTokens: 800,
+        turnRhythmInterval: 12,
+        idleConsolidationMs: 900000,
+        turnsRetentionDays: 30,
+        workRecallIncludeCompanion: false,
+      },
+      sources: {
+        standingBudgetTokens: 'file',
+        recallBudgetTokens: 'plugin',
+        turnRhythmInterval: 'default',
+        idleConsolidationMs: 'default',
+        turnsRetentionDays: 'default',
+        workRecallIncludeCompanion: 'default',
+      },
+      definitions: [
+        {
+          key: 'standingBudgetTokens',
+          label: '常驻快照预算',
+          description: '注入主对话的常驻记忆快照上限。',
+          kind: 'number',
+          defaultValue: 2000,
+          min: 1200,
+          max: 4000,
+          step: 50,
+          unit: 'token',
+        },
+        {
+          key: 'recallBudgetTokens',
+          label: '按需召回预算',
+          description: '单次返回上限。',
+          kind: 'number',
+          defaultValue: 900,
+          min: 600,
+          max: 1500,
+          step: 50,
+          unit: 'token',
+        },
+        {
+          key: 'idleConsolidationMs',
+          label: '空闲整理等待',
+          description: '空闲多久后整理。',
+          kind: 'number',
+          defaultValue: 900000,
+          min: 300000,
+          max: 7200000,
+          step: 60000,
+          unit: '分钟',
+          displayDivisor: 60000,
+        },
+        {
+          key: 'workRecallIncludeCompanion',
+          label: '工作轨召回可读陪伴轨',
+          description: '布尔开关。',
+          kind: 'boolean',
+          defaultValue: false,
+        },
+      ],
+      host: {
+        vaultPath: 'E:/DSH data/narrative-vault-v2',
+        enablePromptSection: true,
+        enableTools: true,
+        enableTurnCapture: true,
+        companionPresets: ['companion-preset'],
+        companionWorkspaces: ['dshCompanion'],
+      },
+    }
+    const seed: unknown[] = [
+      'settings', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now', false, false,
+      settingsPayload,
+      {
+        standingBudgetTokens: 1600,
+        recallBudgetTokens: 800,
+        turnRhythmInterval: 12,
+        idleConsolidationMs: 900000,
+        turnsRetentionDays: 30,
+        workRecallIncludeCompanion: false,
+      },
+    ]
+    const { registrations, resetHooks } = await loadBuiltClient(seed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('记忆节奏 · 运行设置')
+    expect(text).toContain('库内设置')
+    expect(text).toContain('插件配置')
+    expect(text).toContain('默认值')
+    expect(text).toContain('保存运行设置')
+    expect(text).toContain('恢复默认（清空库内覆盖）')
+    expect(text).toContain('宿主级只读（请在 DSH 插件配置中修改）')
+    expect(text).toContain('companion-preset')
+  })
+
+  it('renders 07 梦 dream timeline, confirmation summary, tombstones and ledger', async () => {
+    const threadId = 'dr-20261216-thread1'
+    const doubtId = 'dr-20261216-doubt01'
+    const driftId = 'dr-20261216-drift01'
+    const endedId = 'dr-20261215-ended01'
+    const sampleBoard = {
+      dreams: [
+        {
+          id: threadId,
+          track: 'work',
+          kind: 'thread',
+          status: 'active',
+          title: '跨场反复的取舍节奏',
+          body: '她总先把边界写清，再动手改最小的一处。',
+          evidenceMemoryIds: ['note-20261201-aa11', 'note-20261205-bb22'],
+          sourceSessionIds: ['ns-20261201-1a2b3c', 'ns-20261205-4d5e6f'],
+          dreamRunId: 'run-20261216-aaaaaa',
+          createdAt: '2026-12-16T00:00:00.000Z',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+          fingerprint: 'sha256:thumb1',
+        },
+        {
+          id: doubtId,
+          track: 'work',
+          kind: 'doubt',
+          status: 'active',
+          title: '旧决定是否仍成立',
+          body: '这条旧决定值得回头核对证据与来路。',
+          evidenceMemoryIds: ['decision-20261120-aa11'],
+          sourceSessionIds: ['ns-20261120-1a2b3c', 'ns-20261201-1a2b3c'],
+          dreamRunId: 'run-20261216-aaaaaa',
+          createdAt: '2026-12-16T00:00:00.000Z',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+          fingerprint: 'sha256:thumb2',
+          suggestedAction: 'revisit',
+          targetMemoryId: 'decision-20261120-aa11',
+          suggestedText: '现在回头看，这条旧决定仍成立但边界要收紧。',
+        },
+        {
+          id: driftId,
+          track: 'work',
+          kind: 'drift',
+          status: 'active',
+          title: '一条会过期的念头',
+          body: '先记下这个念头，几天后再看是否还成立。',
+          evidenceMemoryIds: ['note-20261205-bb22'],
+          sourceSessionIds: ['ns-20261205-4d5e6f'],
+          dreamRunId: 'run-20261216-aaaaaa',
+          createdAt: '2026-12-16T00:00:00.000Z',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+          fingerprint: 'sha256:thumb3',
+          expiresAt: '2026-12-31T00:00:00.000Z',
+        },
+        {
+          id: endedId,
+          track: 'work',
+          kind: 'thread',
+          status: 'confirmed',
+          title: '已确认的旧梦',
+          body: '这张已经确认并固化为正式记忆。',
+          evidenceMemoryIds: ['note-20261201-aa11'],
+          sourceSessionIds: ['ns-20261201-1a2b3c'],
+          dreamRunId: 'run-20261215-bbbbbb',
+          createdAt: '2026-12-15T00:00:00.000Z',
+          updatedAt: '2026-12-15T00:00:00.000Z',
+          fingerprint: 'sha256:thumb4',
+          confirmedTargetId: 'habit-20261215-cccc',
+        },
+      ],
+      tombstones: [
+        {
+          id: 'tb-20261215-aa11',
+          track: 'work',
+          kind: 'thread',
+          fingerprint: 'sha256:deadbeef',
+          title: '被驳回的旧梦',
+          evidenceMemoryIds: ['note-20261201-aa11'],
+          sourceSessionIds: ['ns-20261201-1a2b3c'],
+          reason: '用户驳回',
+          createdAt: '2026-12-15T00:00:00.000Z',
+        },
+      ],
+      lastRun: {
+        runId: 'run-20261216-aaaaaa',
+        track: 'work',
+        status: 'completed',
+        startedAt: '2026-12-16T00:00:00.000Z',
+        finishedAt: '2026-12-16T00:00:05.000Z',
+        durationMs: 5000,
+        candidateCount: 3,
+        createdDreamIds: [threadId, doubtId, driftId],
+        discarded: [{ title: '坏卡', reason: 'LENGTH_OVER_LIMIT' }],
+        warnings: ['有一条警告'],
+        model: 'fake/dream-test',
+      },
+      warnings: [],
+    }
+    const sampleJournal = {
+      limit: 60,
+      entries: [
+        {
+          id: 'jrn-1',
+          target: 'digest',
+          targetId: 'ns-20261216-1a2b3c',
+          actor: 'model',
+          timestamp: '2026-12-16T01:00:00.000Z',
+          reason: '单场增量整理完成',
+          diffSummary: '整理 ns-20261216-1a2b3c：新增 1 条、作废 0 条、回看 0 条、警告 0 条',
+          runType: 'digest',
+          event: 'digest.run',
+          track: 'work',
+        },
+        {
+          id: 'jrn-2',
+          target: 'dream',
+          targetId: 'run-20261216-aaaaaa',
+          actor: 'model',
+          timestamp: '2026-12-16T02:00:00.000Z',
+          reason: '做梦阶段 2：模型生成候选梦记',
+          diffSummary: 'run run-20261216-aaaaaa 产出 3 张梦记，丢弃 1 条',
+          runType: 'dream',
+          event: 'dream.run',
+          track: 'work',
+        },
+        {
+          id: 'jrn-3',
+          target: 'dream',
+          targetId: threadId,
+          actor: 'human',
+          timestamp: '2026-12-16T03:00:00.000Z',
+          reason: '人工确认 thread 梦记，固化为 habit',
+          diffSummary: '新建 habit 记忆 habit-1，归并 2 条源手记',
+          runType: 'dream',
+          event: 'dream.confirm',
+          track: 'work',
+        },
+        {
+          id: 'jrn-4',
+          target: 'dream',
+          targetId: 'dr-20261214-deleted',
+          actor: 'human',
+          timestamp: '2026-12-16T04:00:00.000Z',
+          reason: '人工删除梦记',
+          diffSummary: '删除梦记文件 dr-20261214-deleted；未改动正式记忆与墓碑',
+          runType: 'dream',
+          event: 'dream.delete',
+          track: 'work',
+        },
+      ],
+    }
+    const seed: unknown[] = [
+      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now', false, false,
+      null,
+      {},
+      'work',
+      sampleBoard,
+      sampleJournal,
+      false,
+      true,
+      threadId,
+      true,
+      doubtId,
+    ]
+    const { registrations, resetHooks } = await loadBuiltClient(seed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('梦 · 跨会话的提案层')
+    expect(text).toContain('做个梦')
+    expect(text).toContain('工作轨')
+    expect(text).toContain('陪伴轨')
+    expect(text).toContain('上次运行：完成')
+    expect(text).toContain('丢弃原因')
+    expect(text).toContain('坏卡')
+    expect(text).toContain('跨场反复的取舍节奏')
+    expect(text).toContain('旧决定是否仍成立')
+    expect(text).toContain('一条会过期的念头')
+    expect(text).toContain('知道了')
+    expect(text).toContain('二次确认：将新建一条正式 habit（习惯）记忆')
+    expect(text).toContain('固化为习惯')
+    expect(text).not.toContain('固化为织线')
+    expect(text).toContain('驳回')
+    expect(text).toContain('已抑制提案')
+    expect(text).toContain('解除抑制')
+    expect(text).toContain('被驳回的旧梦')
+    expect(text).toContain('整理账本（昨夜整理）')
+    expect(text).toContain('单场整理')
+    expect(text).toContain('做梦')
+    expect(text).toContain('固化/采纳')
+    expect(text).toContain('删除梦记')
+    expect(text).toContain('删除…')
+    expect(text).toContain('确认删除：从 Dreams/ 移除这张梦记文件')
+    expect(text).toContain('确认删除')
+    expect(text).toContain('隐藏已结束梦记 (1)')
+    expect(text).toContain('已确认的旧梦')
+  })
+
+  it('renders 07 梦 doubt confirmation summary and companion-track motif option', async () => {
+    const doubtBoard = {
+      dreams: [
+        {
+          id: 'dr-20261216-doubt01',
+          track: 'work',
+          kind: 'doubt',
+          status: 'active',
+          title: '旧决定是否仍成立',
+          body: '这条旧决定值得回头核对证据与来路。',
+          evidenceMemoryIds: ['decision-20261120-aa11'],
+          sourceSessionIds: ['ns-20261120-1a2b3c'],
+          dreamRunId: 'run-20261216-aaaaaa',
+          createdAt: '2026-12-16T00:00:00.000Z',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+          fingerprint: 'sha256:doubt1',
+          suggestedAction: 'revisit',
+          targetMemoryId: 'decision-20261120-aa11',
+          suggestedText: '现在回头看，这条旧决定仍成立但边界要收紧。',
+        },
+      ],
+      tombstones: [],
+      lastRun: null,
+      warnings: [],
+    }
+    const doubtSeed: unknown[] = [
+      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now', false, false,
+      null, {}, 'work', doubtBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-doubt01', false,
+    ]
+    const { registrations: regsDoubt, resetHooks: resetDoubt } = await loadBuiltClient(doubtSeed)
+    const mainDoubt = regsDoubt.find((r) => r.slot === 'main')!
+    resetDoubt()
+    const doubtText = textOf({ type: mainDoubt.component, props: {}, children: [] })
+    expect(doubtText).toContain('二次确认：将采纳「追加后来再看」')
+    expect(doubtText).toContain('确认采纳')
+    expect(doubtText).toContain('尚未做过梦。')
+
+    const companionBoard = {
+      dreams: [
+        {
+          id: 'dr-20261216-threadc',
+          track: 'companion',
+          kind: 'thread',
+          status: 'active',
+          title: '陪伴轨的跨场线索',
+          body: '她总在夜里把话放慢，先听我说完再回应。',
+          evidenceMemoryIds: ['note-20261201-cc11', 'note-20261205-dd22'],
+          sourceSessionIds: ['ns-20261201-3c4d5e', 'ns-20261205-6f7a8b'],
+          dreamRunId: 'run-20261216-cccccc',
+          createdAt: '2026-12-16T00:00:00.000Z',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+          fingerprint: 'sha256:threadc',
+        },
+      ],
+      tombstones: [],
+      lastRun: null,
+      warnings: [],
+    }
+    const compSeed: unknown[] = [
+      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now', false, false,
+      null, {}, 'companion', companionBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-threadc', false,
+    ]
+    const { registrations: regsComp, resetHooks: resetComp } = await loadBuiltClient(compSeed)
+    const mainComp = regsComp.find((r) => r.slot === 'main')!
+    resetComp()
+    const compText = textOf({ type: mainComp.component, props: {}, children: [] })
+    expect(compText).toContain('二次确认：将新建一条正式 habit（习惯）或 motif（织线）记忆')
+    expect(compText).toContain('固化为习惯')
+    expect(compText).toContain('固化为织线')
   })
 
   it('renders vault collapsible catalogue list collapsed by default and expanded on selection', async () => {

@@ -21,6 +21,7 @@ import type {
   MemoryKind,
   MemoryProvenance,
   MemoryRecord,
+  MemoryTrack,
   NarrativeStyle,
   PortraitDoc,
   RawTurn,
@@ -41,6 +42,17 @@ const DIGEST_THINKING_BUDGET = 1024
 /** Single digest call accepts at most this many new turns; older cursor work continues next run. */
 const MAX_DIGEST_TURNS_PER_RUN = 24
 
+/**
+ * Single-session digest only produces memories grounded in this session.
+ * Cross-session habit/motif now belong to the dream layer (human-confirmed only).
+ */
+export const SINGLE_DIGEST_KINDS = ['decision', 'verbatim', 'note'] as const
+
+function allowedSingleDigestKinds(track: MemoryTrack): MemoryKind[] {
+  const quota = getTrackQuota(track)
+  return SINGLE_DIGEST_KINDS.filter((kind) => quota.maxPerDigest[kind] > 0)
+}
+
 interface RawMemoryOutput {
   readonly kind?: string
   readonly title?: string
@@ -54,7 +66,6 @@ interface RawMemoryOutput {
   readonly tones?: readonly string[]
   readonly supersedes?: readonly string[]
   readonly supersedeReason?: string
-  readonly digestedIds?: readonly string[]
 }
 
 interface RawDigestPayload {
@@ -101,9 +112,7 @@ function buildDigestPrompt(input: {
   const isWork = folio.meta.track === 'work'
   const quota = getTrackQuota(folio.meta.track)
   const label = style.userReferenceLabel.trim() || '她'
-  const allowedKinds = (Object.keys(quota.maxPerDigest) as MemoryKind[]).filter(
-    (k) => quota.maxPerDigest[k] > 0,
-  )
+  const allowedKinds = allowedSingleDigestKinds(folio.meta.track)
 
   const kindLimits = allowedKinds
     .map((k) => `${k}≤${String(quota.maxPerDigest[k])}`)
@@ -111,8 +120,8 @@ function buildDigestPrompt(input: {
 
   const system = [
     isWork
-      ? '你正在以同一支笔执行单步工作轨增量整理：核对决定翻案、沉淀跨会话手记，并按需微调 Horizon 与 Portrait。'
-      : '你正在以同一支笔执行单步陪伴轨增量整理：沉淀陪伴手记，并按需微调「我们」近况。',
+      ? '你正在以同一支笔执行单步工作轨增量整理：核对决定翻案、沉淀本场手记，并按需微调 Horizon 与 Portrait。'
+      : '你正在以同一支笔执行单步陪伴轨增量整理：沉淀本场陪伴手记，并按需微调「我们」近况。',
     renderStyleGuidance(style),
     quota.voiceLine,
     `本轨允许形态与上限：${kindLimits}。无实质内容时全部留空或 no_change，空白不需要解释。`,
@@ -131,11 +140,11 @@ function buildDigestPrompt(input: {
     '真伪与交织铁律：',
     '- 标为 provenance="original" 时，quote 必须逐字摘自下方【用户原话】或【她的页边批注】（严禁引用助手自己的话！），或给出真实工具名 toolRef；',
     '- 【她的页边批注】是用户亲手写下的最高优先级原话——若批注指出了旧条目的错误，请直接输出新条目并在 supersedes 中标出被推翻的旧条 ID；',
-    '- habit 必须具备 ≥2 场不同会话证据（evidenceSessionIds）；motif 仅陪伴轨使用，填 digestedIds 指向被织合的旧条 ID；',
+    `- 本场只产出 ${allowedKinds.join(' / ')}（加上 supersedes 与本场 revisit）；跨会话的习惯（habit）与织线（motif）由梦层提案并经人工确认，不在单场整理里产出；`,
     `- 每条手记正文限 ${String(LENGTH_LIMITS.memoryMin)}–${String(LENGTH_LIMITS.memoryMax)} 字，超限会被拒写，宁短勿长；`,
     '- tones 填 2–4 个短词，描述氛围、语气或意象质感（如「克制」「松弛」「取舍」），不填泛领域标签（如「工程」「代码」）；',
     `- 可选 1 条「后来再看」（revisit，≤ ${String(LENGTH_LIMITS.revisitMax)} 字），仅针对下方列出的存量旧条写「现在回头看……」，不改原文。`,
-    `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"evidenceSessionIds?":[],"quote?":"...","toolRef?":"...","tones?":[],"supersedes?":["旧ID"],"supersedeReason?":"...","digestedIds?":["旧ID"]}]${
+    `只输出严格 JSON：{"memories":[{"kind":"${allowedKinds.join('|')}","title":"...","body":"...","provenance":"original|derived","originTurnIds?":["turn-1"],"quote?":"...","toolRef?":"...","tones?":[],"supersedes?":["旧ID"],"supersedeReason?":"..."}]${
       isWork
         ? ',"horizon":{"decision":"no_change|rewrite","reason":"...","body?":"..."},"portrait":{"changed":boolean,"reason?":"...","body?":"..."}'
         : ',"us":{"changed":boolean,"reason?":"...","body?":"..."}'
@@ -191,7 +200,7 @@ function buildDigestPrompt(input: {
     const memLines = input.recentMemories
       .slice(0, 12)
       .map((m) => `- ${m.id} [${m.kind}] (${m.originSessionId}) ${m.title}：${m.body.replace(/\s+/g, ' ').slice(0, 75)}`)
-    userParts.push(`【近期相关存量手记（供 supersedes / motif digestedIds / revisit 引用）】\n${memLines.join('\n')}`)
+    userParts.push(`【近期相关存量手记（供 supersedes / revisit 引用）】\n${memLines.join('\n')}`)
   }
 
   if (folio.scenes.length > 0) {
@@ -371,6 +380,7 @@ export class DigestRunner {
     const warnings: string[] = []
     const verifier = await this.folioStore.buildOriginVerifier()
     const quota = getTrackQuota(folio.meta.track)
+    const allowedKindSet = new Set<MemoryKind>(allowedSingleDigestKinds(folio.meta.track))
     const perKindCount = new Map<MemoryKind, number>()
 
     const acceptedMemories: {
@@ -390,6 +400,10 @@ export class DigestRunner {
 
     for (const rawMem of payload.memories ?? []) {
       const rawKind = (rawMem.kind ?? 'note') as MemoryKind
+      if (!allowedKindSet.has(rawKind)) {
+        warnings.push(`单场整理不产出 ${String(rawMem.kind ?? '')}，已跳过「${rawMem.title ?? '未命名'}」`)
+        continue
+      }
       const body = (rawMem.body ?? '').trim()
       if (body.length === 0) continue
 
@@ -413,6 +427,10 @@ export class DigestRunner {
         continue
       }
       const effKind = lint.effectiveTarget as MemoryKind
+      if (!allowedKindSet.has(effKind)) {
+        warnings.push(`单场整理不产出 ${effKind}，已跳过「${rawMem.title ?? '未命名'}」`)
+        continue
+      }
       const count = perKindCount.get(effKind) ?? 0
       if (count >= quota.maxPerDigest[effKind]) {
         warnings.push(`${effKind} 超出单次配额上限，已跳过「${rawMem.title ?? ''}」`)
@@ -426,13 +444,6 @@ export class DigestRunner {
       if (droppedSupersedes.length > 0) {
         warnings.push(`跳过不在本轨或不存在的取代目标：${droppedSupersedes.join('、')}`)
       }
-      const requestedDigested = effKind === 'motif' ? (rawMem.digestedIds ?? []) : []
-      const validDigested = requestedDigested.filter((id) => sameTrackExistingIds.has(id))
-      const droppedDigested = requestedDigested.filter((id) => !sameTrackExistingIds.has(id))
-      if (droppedDigested.length > 0) {
-        warnings.push(`跳过不在本轨或不存在的织合目标：${droppedDigested.join('、')}`)
-      }
-
       acceptedMemories.push({
         kind: effKind,
         title: (rawMem.title ?? '').trim() || body.slice(0, 18),
@@ -445,7 +456,7 @@ export class DigestRunner {
         tones: [...(rawMem.tones ?? [])],
         supersedes: validSupersedes,
         ...(rawMem.supersedeReason !== undefined ? { supersedeReason: rawMem.supersedeReason } : {}),
-        digestedIds: validDigested,
+        digestedIds: [],
       })
     }
 
@@ -603,6 +614,27 @@ export class DigestRunner {
               : 'promoted',
         consecutiveFailures: 0,
         updatedAt: now.toISOString(),
+      })
+      const uniqueSuperseded = [...new Set(supersededMemoryIds)]
+      await this.livingDocs.appendJournal({
+        target: 'digest',
+        targetId: folio.meta.id,
+        actor: 'model',
+        reason: '单场增量整理完成',
+        diffSummary: `整理 ${folio.meta.id}：新增 ${String(createdMemoryIds.length)} 条、作废 ${String(uniqueSuperseded.length)} 条、回看 ${String(revisitedMemoryIds.length)} 条、警告 ${String(warnings.length)} 条`,
+        runType: 'digest',
+        event: 'digest.run',
+        track: folio.meta.track,
+        meta: {
+          sessionId: folio.meta.id,
+          created: createdMemoryIds.length,
+          superseded: uniqueSuperseded.length,
+          revisited: revisitedMemoryIds.length,
+          warnings: warnings.length,
+          remainingTurns,
+          promotedThroughTurn: maxTurn,
+        },
+        now,
       })
     } catch (error) {
       // Full Stage B rollback: delete newly created orphan files, restore touched memories, living docs, and session folio

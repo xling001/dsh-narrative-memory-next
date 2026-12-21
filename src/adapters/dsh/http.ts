@@ -11,10 +11,19 @@ import { fileURLToPath } from 'node:url'
 import {
   CorruptedStyleFileError,
   DEFAULT_NARRATIVE_STYLE,
+  DreamConfirmError,
+  DreamRunError,
+  dreamRecordFingerprint,
   LENGTH_LIMITS,
   MAX_PINNED_ITEMS,
   parseSessionId,
   sessionQualifiesForShelf,
+  SettingsValidationError,
+  type DreamRecord,
+  type DreamRunRecord,
+  type DreamTombstone,
+  type LlmClient,
+  type MemoryKind,
   type MemoryRecord,
   type NarrativeEngine,
   type NarrativeStyle,
@@ -30,8 +39,20 @@ const ASSET_MIME_BY_EXT: Record<string, string> = {
   '.webp': 'image/webp',
 }
 
+export interface HostReadonlyConfig {
+  readonly vaultPath: string
+  readonly enablePromptSection: boolean
+  readonly enableTools: boolean
+  readonly enableTurnCapture: boolean
+  readonly companionPresets: readonly string[]
+  readonly companionWorkspaces: readonly string[]
+}
+
 export interface HttpAdapterDeps {
   readonly engine: NarrativeEngine
+  readonly hostConfig?: HostReadonlyConfig
+  /** Host LLM adapter used only by the human-triggered `POST /dreams/run` route. */
+  readonly llm?: LlmClient
   readonly resolveSessionId: (hostOrNsId: string) => string | null
   /** Lazily create/mapping a session book when the user annotates a fresh session before any turn. */
   readonly ensureSessionId?: (hostOrNsId: string) => Promise<string | null>
@@ -100,6 +121,64 @@ function toPanelMemory(m: MemoryRecord) {
     relatedIds: m.relatedIds ?? [],
     recallCount: m.recallCount ?? 0,
     ...(m.lastRecalledAt !== undefined ? { lastRecalledAt: m.lastRecalledAt } : {}),
+  }
+}
+
+function toPanelDream(dream: DreamRecord) {
+  return {
+    id: dream.id,
+    track: dream.track,
+    kind: dream.kind,
+    status: dream.status,
+    title: dream.title,
+    body: dream.body,
+    evidenceMemoryIds: dream.evidenceMemoryIds,
+    sourceSessionIds: dream.sourceSessionIds,
+    dreamRunId: dream.dreamRunId,
+    createdAt: dream.createdAt,
+    updatedAt: dream.updatedAt,
+    fingerprint: dreamRecordFingerprint(dream),
+    ...(dream.expiresAt === undefined ? {} : { expiresAt: dream.expiresAt }),
+    ...(dream.reviewAfter === undefined ? {} : { reviewAfter: dream.reviewAfter }),
+    ...(dream.suggestedAction === undefined ? {} : { suggestedAction: dream.suggestedAction }),
+    ...(dream.targetMemoryId === undefined ? {} : { targetMemoryId: dream.targetMemoryId }),
+    ...(dream.suggestedText === undefined ? {} : { suggestedText: dream.suggestedText }),
+    ...(dream.confirmedTargetId === undefined ? {} : { confirmedTargetId: dream.confirmedTargetId }),
+    ...(dream.confirmedAt === undefined ? {} : { confirmedAt: dream.confirmedAt }),
+    ...(dream.supersededBy === undefined ? {} : { supersededBy: dream.supersededBy }),
+    ...(dream.staleEvidence === true ? { staleEvidence: true } : {}),
+    ...(dream.staleReason === undefined ? {} : { staleReason: dream.staleReason }),
+  }
+}
+
+function toPanelTombstone(tombstone: DreamTombstone) {
+  return {
+    id: tombstone.id,
+    track: tombstone.track,
+    kind: tombstone.kind,
+    fingerprint: tombstone.fingerprint,
+    title: tombstone.title,
+    evidenceMemoryIds: tombstone.evidenceMemoryIds,
+    sourceSessionIds: tombstone.sourceSessionIds,
+    reason: tombstone.reason,
+    createdAt: tombstone.createdAt,
+  }
+}
+
+function toPanelRun(run: DreamRunRecord) {
+  return {
+    runId: run.runId,
+    track: run.track,
+    status: run.status,
+    startedAt: run.startedAt,
+    ...(run.finishedAt === undefined ? {} : { finishedAt: run.finishedAt }),
+    ...(run.durationMs === undefined ? {} : { durationMs: run.durationMs }),
+    candidateCount: run.candidates.length,
+    createdDreamIds: run.createdDreamIds,
+    discarded: run.discarded,
+    warnings: run.warnings,
+    ...(run.model === undefined ? {} : { model: run.model }),
+    ...(run.error === undefined ? {} : { error: run.error }),
   }
 }
 
@@ -184,7 +263,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         const folio = await engine.folioStore.readFolio(nsId)
         if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
 
-        const [{ style }, allSessionMemories, climate, liveTitle] = await Promise.all([
+        const [{ style }, allSessionMemories, climate, liveTitle, dreamEcho] = await Promise.all([
           engine.readStyle(),
           engine.memoryStore.listMemories({ originSessionId: nsId }),
           folio.meta.workspace !== 'unknown'
@@ -193,6 +272,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
           hostId !== null && deps.getLiveHostTitle !== undefined
             ? deps.getLiveHostTitle(hostId).catch(() => null)
             : Promise.resolve(null),
+          engine.getDreamEcho(nsId),
         ])
 
         return ok(res, {
@@ -209,6 +289,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
           page: folio.page,
           scenes: folio.scenes,
           notes: folio.notes,
+          dreamEcho,
           decisions: allSessionMemories.filter((m) => m.kind === 'decision').map(toPanelMemory),
           memories: allSessionMemories.filter((m) => m.kind !== 'decision').map(toPanelMemory),
           climate:
@@ -618,6 +699,193 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
           }
           throw err
         }
+      }
+
+      if (route === '/settings' && method === 'GET') {
+        const snapshot = await engine.getRuntimeSettings()
+        return ok(res, { ...snapshot, host: deps.hostConfig ?? null })
+      }
+
+      if (route === '/settings' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const reset = body['reset'] === true
+        const rawValues = body['values']
+        if (!reset && (rawValues === null || rawValues === undefined || typeof rawValues !== 'object' || Array.isArray(rawValues))) {
+          return fail(res, 400, 'invalid_input', '缺少 values 对象')
+        }
+        try {
+          const snapshot = await engine.updateRuntimeSettings({
+            ...(reset ? { reset: true } : { values: rawValues as Record<string, unknown> }),
+          })
+          return ok(res, { ...snapshot, host: deps.hostConfig ?? null })
+        } catch (err) {
+          if (err instanceof SettingsValidationError) {
+            return fail(res, 400, 'invalid_settings', err.message)
+          }
+          throw err
+        }
+      }
+
+      // ── 5. Dream Layer Human Routes (manual only; never model tools) ───────
+      if (route === '/dreams' && method === 'GET') {
+        const trackRaw = (url.searchParams.get('track') ?? '').trim()
+        if (trackRaw.length > 0 && trackRaw !== 'work' && trackRaw !== 'companion') {
+          return fail(res, 400, 'invalid_input', 'track 必须是 work 或 companion')
+        }
+        const trackFilter = trackRaw === 'work' || trackRaw === 'companion' ? trackRaw : undefined
+        const [dreamsRes, tombstoneRes, runs] = await Promise.all([
+          engine.listDreamCards(trackFilter === undefined ? undefined : { track: trackFilter }),
+          engine.listDreamTombstones(trackFilter === undefined ? undefined : { track: trackFilter }),
+          engine.dreamStore.listRuns(trackFilter),
+        ])
+        const lastRun = runs[0]
+        return ok(res, {
+          dreams: dreamsRes.dreams.map(toPanelDream),
+          tombstones: tombstoneRes.entries.map(toPanelTombstone),
+          lastRun: lastRun === undefined ? null : toPanelRun(lastRun),
+          warnings: [...dreamsRes.warnings, ...tombstoneRes.warnings],
+        })
+      }
+
+      if (route === '/dreams/run' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const trackRaw = typeof body['track'] === 'string' ? body['track'].trim() : ''
+        if (trackRaw !== 'work' && trackRaw !== 'companion') {
+          return fail(res, 400, 'invalid_input', 'track 必须是 work 或 companion')
+        }
+        if (deps.llm === undefined) {
+          return fail(res, 503, 'llm_unavailable', '宿主模型不可用，无法做梦')
+        }
+        try {
+          const result = await engine.runDream({ track: trackRaw, llm: deps.llm })
+          return ok(res, {
+            runId: result.runId,
+            track: result.track,
+            status: result.status,
+            createdDreamIds: result.createdDreamIds,
+            discarded: result.discarded,
+            warnings: result.warnings,
+            run: toPanelRun(result.run),
+          })
+        } catch (err) {
+          if (err instanceof DreamRunError) {
+            return fail(res, 500, 'dream_run_failed', err.message)
+          }
+          throw err
+        }
+      }
+
+      if (route === '/dreams/confirm' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const dreamId = typeof body['dreamId'] === 'string' ? body['dreamId'].trim() : ''
+        if (dreamId.length === 0) return fail(res, 400, 'invalid_input', '缺少 dreamId')
+        const targetKindRaw = body['targetKind']
+        if (targetKindRaw !== undefined && targetKindRaw !== null && typeof targetKindRaw !== 'string') {
+          return fail(res, 400, 'invalid_input', 'targetKind 不合法')
+        }
+        const targetKind =
+          typeof targetKindRaw === 'string' && targetKindRaw.trim().length > 0
+            ? (targetKindRaw.trim() as MemoryKind)
+            : undefined
+        try {
+          const result = await engine.confirmDream({
+            dreamId,
+            ...(targetKind === undefined ? {} : { targetKind }),
+          })
+          return ok(res, {
+            kind: result.kind,
+            dream: toPanelDream(result.dream),
+            ...(result.createdMemoryId === undefined ? {} : { createdMemoryId: result.createdMemoryId }),
+            ...(result.targetMemoryId === undefined ? {} : { targetMemoryId: result.targetMemoryId }),
+            ...(result.action === undefined ? {} : { action: result.action }),
+          })
+        } catch (err) {
+          if (err instanceof DreamConfirmError) {
+            const notFound = err.message.includes('未找到')
+            return fail(res, notFound ? 404 : 400, notFound ? 'not_found' : 'dream_confirm_failed', err.message)
+          }
+          throw err
+        }
+      }
+
+      if (route === '/dreams/dismiss' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const dreamId = typeof body['dreamId'] === 'string' ? body['dreamId'].trim() : ''
+        if (dreamId.length === 0) return fail(res, 400, 'invalid_input', '缺少 dreamId')
+        try {
+          const result = await engine.dismissDream(dreamId)
+          return ok(res, {
+            dream: toPanelDream(result.dream),
+            tombstone: toPanelTombstone(result.tombstone),
+          })
+        } catch (err) {
+          if (err instanceof DreamConfirmError) {
+            const notFound = err.message.includes('未找到')
+            return fail(res, notFound ? 404 : 400, notFound ? 'not_found' : 'dream_dismiss_failed', err.message)
+          }
+          throw err
+        }
+      }
+
+      if (route === '/dreams/delete' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const dreamId = typeof body['dreamId'] === 'string' ? body['dreamId'].trim() : ''
+        if (dreamId.length === 0) return fail(res, 400, 'invalid_input', '缺少 dreamId')
+        try {
+          const result = await engine.deleteDream(dreamId)
+          return ok(res, { deleted: true, ...result })
+        } catch (err) {
+          if (err instanceof DreamConfirmError) {
+            const notFound = err.message.includes('未找到')
+            return fail(res, notFound ? 404 : 400, notFound ? 'not_found' : 'dream_delete_failed', err.message)
+          }
+          throw err
+        }
+      }
+
+      if (route === '/dreams/tombstone/remove' && method === 'POST') {
+        const body = await readJsonBody(req)
+        const fromPrimary = typeof body['tombstoneId'] === 'string' ? body['tombstoneId'].trim() : ''
+        const fromAlias = typeof body['id'] === 'string' ? body['id'].trim() : ''
+        const tombstoneId = fromPrimary.length > 0 ? fromPrimary : fromAlias
+        if (tombstoneId.length === 0) return fail(res, 400, 'invalid_input', '缺少 tombstoneId')
+        try {
+          const removed = await engine.removeDreamTombstone(tombstoneId)
+          if (removed === null) return fail(res, 404, 'not_found', `未找到墓碑：${tombstoneId}`)
+          return ok(res, { removed: true, tombstone: toPanelTombstone(removed) })
+        } catch (err) {
+          if (err instanceof DreamConfirmError) {
+            return fail(res, 400, 'dream_tombstone_failed', err.message)
+          }
+          throw err
+        }
+      }
+
+      if (route === '/dreams/echo' && method === 'GET') {
+        const rawId = url.searchParams.get('sessionId') ?? url.searchParams.get('hostId')
+        const nsId = resolveNsId(rawId)
+        if (nsId === null) return fail(res, 404, 'not_found', `未找到会话映射：${rawId ?? ''}`)
+        const echoes = await engine.getDreamEcho(nsId)
+        return ok(res, { sessionId: nsId, echoes })
+      }
+
+      if (route === '/journal' && method === 'GET') {
+        const DEFAULT_LEDGER_LIMIT = 100
+        const MAX_LEDGER_LIMIT = 500
+        const limitRaw = url.searchParams.get('limit')
+        let limit = DEFAULT_LEDGER_LIMIT
+        if (limitRaw !== null && limitRaw.trim().length > 0) {
+          if (!/^\d+$/.test(limitRaw.trim())) {
+            return fail(res, 400, 'invalid_input', 'limit 必须是正整数')
+          }
+          const parsed = Number(limitRaw.trim())
+          if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+            return fail(res, 400, 'invalid_input', 'limit 必须是正整数')
+          }
+          limit = Math.min(parsed, MAX_LEDGER_LIMIT)
+        }
+        const entries = await engine.listLedgerEntries({ limit })
+        return ok(res, { entries, limit })
       }
 
       return fail(res, 404, 'route_not_found', route)

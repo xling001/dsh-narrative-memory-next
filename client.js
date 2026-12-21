@@ -1359,6 +1359,113 @@ window.__ModuleLoader__.load({
     }
     .nm-rel-kind { font: 500 10px/1 var(--nm-mono); color: var(--nm-gold); }
     .nm-rel-reason { font-size: 11px; color: var(--nm-ink2); }
+    .nm-settings {
+      margin-top: 4px;
+    }
+    .nm-settings-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .nm-setting-row {
+      padding: 9px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--nm-rule);
+      background: var(--nm-card);
+    }
+    .nm-setting-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .nm-setting-label { font-size: 12.5px; color: var(--nm-ink); }
+    .nm-setting-source {
+      font-size: 10.5px;
+      color: var(--nm-gold);
+      border: 1px solid var(--nm-gold-rule);
+      border-radius: 999px;
+      padding: 1px 7px;
+      white-space: nowrap;
+    }
+    .nm-setting-key {
+      font: 400 10.5px/1.4 var(--nm-mono);
+      color: var(--nm-ink2);
+      opacity: .82;
+      margin-top: 2px;
+    }
+    .nm-setting-control { margin-top: 6px; }
+    .nm-setting-control .nm-input { width: 120px; }
+    .nm-setting-desc { font-size: 11.5px; color: var(--nm-ink2); margin-top: 6px; line-height: 1.5; }
+    .nm-setting-hint { font-size: 11px; color: var(--nm-ink2); margin-top: 4px; opacity: .86; }
+    .nm-setting-host {
+      margin-top: 12px;
+      padding: 9px 11px;
+      border-radius: 6px;
+      border: 1px dashed var(--nm-rule);
+      color: var(--nm-ink2);
+      font-size: 11.5px;
+      line-height: 1.7;
+    }
+    .nm-setting-host-row { overflow-wrap: anywhere; }
+
+    /* 07 Dream Layer (proposal timeline, confirm gate, ledger, read-only echo) */
+    .nm-dream { display: flex; flex-direction: column; gap: 12px; }
+    .nm-dream-toolbar {
+      padding: 10px 12px;
+      border: 1px solid var(--nm-rule);
+      border-radius: 7px;
+      background: var(--nm-card);
+    }
+    .nm-dream-sub { font: 400 11.5px/1.6 var(--nm-body); color: var(--nm-ink2); }
+    .nm-dream-run-line { font: 500 12px/1.6 var(--nm-serif); color: var(--nm-ink); }
+    .nm-dream-block { padding-top: 4px; }
+    .nm-dream-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+    .nm-dream-card {
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--nm-rule);
+      border-left: 2.5px solid var(--nm-accent);
+      background: var(--nm-ticket);
+    }
+    .nm-dream-ended { opacity: .72; border-left-color: var(--nm-rule-strong); }
+    .nm-dream-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .nm-dream-title { flex: 1 1 120px; min-width: 0; font: 600 13.5px/1.45 var(--nm-serif); color: var(--nm-ink); }
+    .nm-dream-status { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; }
+    .nm-dream-confirm {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 5px;
+      border: 1px dashed var(--nm-gold-rule);
+      background: var(--nm-gold-soft);
+    }
+    .nm-dream-tombstone {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px dotted var(--nm-rule);
+      background: color-mix(in srgb, var(--nm-surface) 70%, transparent);
+    }
+    .nm-dream-ledger { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .nm-dream-ledger-row {
+      padding: 7px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--nm-rule);
+      background: var(--nm-card);
+    }
+    .nm-dream-ledger-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .nm-dream-ledger-time { font: 400 10px/1.4 var(--nm-mono); color: var(--nm-ink2); }
+    .nm-dream-ledger-reason { font: 500 11.5px/1.5 var(--nm-serif); color: var(--nm-ink); margin-top: 3px; }
+    .nm-dream-ledger-diff { font: 400 11px/1.55 var(--nm-body); color: var(--nm-ink2); margin-top: 2px; overflow-wrap: anywhere; }
+    .nm-dream-echo-note { margin: 0 0 8px; font: 400 11px/1.6 var(--nm-body); color: var(--nm-ink2); }
+    .nm-dream-echo-card {
+      margin-top: 8px;
+      padding: 9px 11px;
+      border-radius: 6px;
+      border: 1px dotted var(--nm-gold-rule);
+      background: color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket));
+    }
 
     /* Quiet editorial motion: panes settle in, covers catch a sliver of light. */
     @keyframes nm-rise-in {
@@ -2228,6 +2335,15 @@ window.__ModuleLoader__.load({
         const found = candidates.find((v) => typeof v === 'string' && v.trim().length > 0);
         return found !== undefined ? found.trim() : '';
     }
+    function dreamEchoKindLabel(kind) {
+        if (kind === 'thread')
+            return '跨场线索';
+        if (kind === 'doubt')
+            return '旧记忆重审';
+        if (kind === 'drift')
+            return '漂流念头';
+        return kind;
+    }
     function SessionFolioTab(props) {
         const hostId = extractSessionIdFromProps(props);
         const [state, setState] = useState({
@@ -2437,6 +2553,7 @@ window.__ModuleLoader__.load({
         }
         const d = state.data;
         const openCount = d.notes.filter((n) => n.replies.length === 0).length;
+        const dreamEcho = d.dreamEcho ?? [];
         const scrollToSec = (id) => {
             if (typeof document !== 'undefined') {
                 document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2532,7 +2649,9 @@ window.__ModuleLoader__.load({
                         setTitleEditing(true);
                     },
                 }, '✎')
-                : null), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
+                : null), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` })), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), dreamEcho.length > 0
+            ? h('button', { type: 'button', className: 'nm-tocbtn', onClick: () => scrollToSec('nm-sec-dream-echo') }, `余响(${String(dreamEcho.length)})`)
+            : null, h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice?.area === 'notes' ? h('div', { className: 'nm-notice' }, notice.text) : null, 
         // 1. Interweaving Marginalia (工作记录)
         h('section', { id: 'nm-sec-notes', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
             ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `r-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
@@ -2584,6 +2703,10 @@ window.__ModuleLoader__.load({
         h('section', { id: 'nm-sec-memories', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)), d.memories.length === 0
             ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
             : h('div', null, ...d.memories.map(renderMemoryTicket))), 
+        // 5b. Read-only Dream Echo (never copied into the session or counted as memories)
+        dreamEcho.length > 0
+            ? h('section', { id: 'nm-sec-dream-echo', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '梦的余响'), h('span', { className: 'nm-sec-sub' }, `只读 · ${String(dreamEcho.length)} 条`)), h('div', { className: 'nm-dream-echo-note' }, '来自梦层的只读提案，尚未写入本场或正式记忆；确认请到「记忆花园 · 07 梦」。'), ...dreamEcho.map((echo) => h('div', { key: echo.confidenceHash, className: 'nm-dream-echo-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, dreamEchoKindLabel(echo.kind)), h('strong', { className: 'nm-dream-title' }, echo.title), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-dream-sub' }, echo.createdAt.slice(0, 10))), h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, echo.body), h('div', { className: 'nm-dream-sub' }, `来源手记 ${String(echo.sourceMemoryIds.length)} 条 · 来源会话 ${String(echo.sourceSessionIds.length)} 场`))))
+            : null, 
         // 6. Irreversible Seal Safety Drawer
         h('section', { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } }, notice?.area === 'seal' ? h('div', { className: 'nm-notice', style: { textAlign: 'left' } }, notice.text) : null, d.status === 'sealed'
             ? h('div', { className: 'nm-muted' }, h('img', {
@@ -2630,6 +2753,80 @@ window.__ModuleLoader__.load({
     function visibleCharCount(text) {
         return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length;
     }
+    function dreamKindLabel(kind) {
+        if (kind === 'thread')
+            return '跨场线索';
+        if (kind === 'doubt')
+            return '旧记忆重审';
+        if (kind === 'drift')
+            return '漂流念头';
+        return kind;
+    }
+    function dreamStatusLabel(status) {
+        if (status === 'active')
+            return '待确认';
+        if (status === 'confirmed')
+            return '已确认';
+        if (status === 'dismissed')
+            return '已驳回';
+        if (status === 'expired')
+            return '已过期';
+        if (status === 'superseded')
+            return '已取代';
+        return status;
+    }
+    function dreamActionLabel(action) {
+        if (action === 'supersede')
+            return '标作废';
+        if (action === 'revisit')
+            return '追加后来再看';
+        if (action === 'archive')
+            return '沉入冷库';
+        return '无动作';
+    }
+    function dreamRunStatusLabel(status) {
+        if (status === 'completed')
+            return '完成';
+        if (status === 'no_candidates')
+            return '无候选';
+        if (status === 'failed')
+            return '失败';
+        if (status === 'running')
+            return '进行中';
+        return status;
+    }
+    function dreamActorLabel(actor) {
+        if (actor === 'human')
+            return '人工';
+        if (actor === 'model')
+            return '模型';
+        if (actor === 'system')
+            return '系统';
+        return actor;
+    }
+    function dreamJournalEventLabel(entry) {
+        if (entry.event === 'digest.run')
+            return '单场整理';
+        if (entry.event === 'dream.run')
+            return '做梦';
+        if (entry.event === 'dream.confirm')
+            return '固化/采纳';
+        if (entry.event === 'dream.dismiss')
+            return '驳回';
+        if (entry.event === 'dream.expire')
+            return '过期';
+        if (entry.event === 'dream.dedupe')
+            return '去重';
+        if (entry.event === 'dream.suppress')
+            return '墓碑抑制';
+        if (entry.event === 'dream.tombstone')
+            return '解除抑制';
+        if (entry.event === 'dream.delete')
+            return '删除梦记';
+        if (entry.target === 'memory')
+            return '记忆';
+        return entry.target;
+    }
     function GardenArchivePage() {
         const [pane, setPane] = useState('workspaces');
         const [notice, setNotice] = useState(null);
@@ -2666,6 +2863,18 @@ window.__ModuleLoader__.load({
         const [bookChapter, setBookChapter] = useState('now');
         const [draftsOpen, setDraftsOpen] = useState(false);
         const [archivedOpen, setArchivedOpen] = useState(false);
+        // 06 Runtime settings collapsible section (appended at tail to keep hook indices stable)
+        const [settingsState, setSettingsState] = useState(null);
+        const [settingsDraft, setSettingsDraft] = useState({});
+        // 07 Dream layer (appended at tail to keep hook indices stable: 30..36)
+        const [dreamTrack, setDreamTrack] = useState('work');
+        const [dreamBoard, setDreamBoard] = useState(null);
+        const [dreamJournal, setDreamJournal] = useState(null);
+        const [dreamBusy, setDreamBusy] = useState(false);
+        const [dreamLedgerOpen, setDreamLedgerOpen] = useState(false);
+        const [dreamConfirmId, setDreamConfirmId] = useState(null);
+        const [dreamShowEnded, setDreamShowEnded] = useState(false);
+        const [dreamDeleteId, setDreamDeleteId] = useState(null);
         const loadWorkspaces = async () => {
             const res = await apiRequest('/workspaces');
             if (res.ok && res.value)
@@ -2747,6 +2956,34 @@ window.__ModuleLoader__.load({
                 });
             }
         };
+        const loadSettings = async () => {
+            const res = await apiRequest('/settings');
+            if (res.ok && res.value) {
+                setSettingsState(res.value);
+                setSettingsDraft({ ...res.value.effective });
+            }
+            else {
+                setNotice({ area: 'settings', text: res.message ?? '读取运行设置失败' });
+            }
+        };
+        const loadDreams = async (track) => {
+            const [boardRes, ledgerRes] = await Promise.all([
+                apiRequest(`/dreams?track=${track}`),
+                apiRequest('/journal?limit=60'),
+            ]);
+            if (boardRes.ok && boardRes.value) {
+                setDreamBoard(boardRes.value);
+            }
+            else {
+                setNotice({ area: 'dream', text: boardRes.message ?? '读取梦层失败' });
+            }
+            if (ledgerRes.ok && ledgerRes.value) {
+                setDreamJournal(ledgerRes.value);
+            }
+            else if (boardRes.ok) {
+                setNotice({ area: 'dream', text: ledgerRes.message ?? '读取整理账本失败' });
+            }
+        };
         useEffect(() => {
             setNotice(null);
             if (pane === 'workspaces')
@@ -2759,6 +2996,10 @@ window.__ModuleLoader__.load({
                 void loadUs();
             else if (pane === 'garden')
                 void loadStyle();
+            else if (pane === 'dream')
+                void loadDreams(dreamTrack);
+            else if (pane === 'settings')
+                void loadSettings();
         }, [pane]);
         const saveClimate = async () => {
             if (!selectedWs || busy)
@@ -2940,6 +3181,405 @@ window.__ModuleLoader__.load({
                 setNotice({ area: 'style', text: res.message ?? '保存配置失败' });
             }
         };
+        const saveRuntimeSettings = async (reset) => {
+            if (busy || settingsState === null)
+                return;
+            let body;
+            if (reset) {
+                body = { reset: true };
+            }
+            else {
+                const values = {};
+                for (const def of settingsState.definitions) {
+                    const draftValue = settingsDraft[def.key];
+                    if (draftValue === undefined)
+                        continue;
+                    const effectiveValue = settingsState.effective[def.key];
+                    if (draftValue === effectiveValue)
+                        continue;
+                    if (settingsState.sources[def.key] === 'file') {
+                        const pluginValue = settingsState.plugin[def.key];
+                        const lowerValue = pluginValue !== undefined ? pluginValue : settingsState.defaults[def.key];
+                        if (draftValue === lowerValue) {
+                            values[def.key] = null;
+                            continue;
+                        }
+                    }
+                    values[def.key] = draftValue;
+                }
+                if (Object.keys(values).length === 0) {
+                    setNotice({ area: 'settings', text: '没有需要保存的改动。' });
+                    return;
+                }
+                body = { values };
+            }
+            setBusy(true);
+            const res = await apiRequest('/settings', { method: 'POST', body });
+            setBusy(false);
+            if (res.ok && res.value) {
+                setSettingsState(res.value);
+                setSettingsDraft({ ...res.value.effective });
+                setNotice({
+                    area: 'settings',
+                    text: reset ? '已恢复默认：库内设置覆盖已清空。' : '已保存运行设置（下一次会话 / 整理生效）。',
+                });
+            }
+            else {
+                setNotice({ area: 'settings', text: res.message ?? '保存运行设置失败' });
+            }
+        };
+        const renderRuntimeSettings = () => {
+            if (settingsState === null) {
+                return h('div', { className: 'nm-muted' }, '读取运行设置中…');
+            }
+            const sourceLabel = (source) => source === 'file' ? '库内设置' : source === 'plugin' ? '插件配置' : '默认值';
+            const rows = settingsState.definitions.map((def) => {
+                const divisor = def.displayDivisor ?? 1;
+                const draftValue = settingsDraft[def.key] ?? settingsState.effective[def.key] ?? def.defaultValue;
+                const source = settingsState.sources[def.key] ?? 'default';
+                let hint = '';
+                if (def.kind === 'boolean') {
+                    hint = `默认${def.defaultValue ? '开启' : '关闭'}`;
+                }
+                else {
+                    hint = `默认 ${String(Number(def.defaultValue) / divisor)}${def.unit ?? ''}`;
+                    if (def.min !== undefined && def.max !== undefined) {
+                        hint += ` · 范围 ${String(def.min / divisor)}–${String(def.max / divisor)}${def.unit ?? ''}`;
+                    }
+                }
+                const control = def.kind === 'boolean'
+                    ? h('input', {
+                        type: 'checkbox',
+                        checked: Boolean(draftValue),
+                        onChange: (e) => setSettingsDraft({ ...settingsDraft, [def.key]: e.target.checked }),
+                    })
+                    : h('input', {
+                        className: 'nm-input',
+                        type: 'number',
+                        min: def.min !== undefined ? def.min / divisor : undefined,
+                        max: def.max !== undefined ? def.max / divisor : undefined,
+                        step: def.step !== undefined ? def.step / divisor : 1,
+                        value: String(Number(draftValue) / divisor),
+                        onInput: (e) => {
+                            const raw = e.target.value.trim();
+                            const parsed = Number(raw);
+                            if (raw.length === 0 || !Number.isFinite(parsed))
+                                return;
+                            setSettingsDraft({ ...settingsDraft, [def.key]: Math.round(parsed * divisor) });
+                        },
+                    });
+                return h('div', { key: def.key, className: 'nm-setting-row' }, h('div', { className: 'nm-setting-head' }, h('span', { className: 'nm-setting-label' }, def.label), h('span', { className: 'nm-setting-source' }, sourceLabel(source))), h('div', { className: 'nm-setting-key' }, def.key), h('div', { className: 'nm-setting-control' }, control), h('div', { className: 'nm-setting-desc' }, def.description), h('div', { className: 'nm-setting-hint' }, hint));
+            });
+            const host = settingsState.host;
+            const hostRows = host === null
+                ? []
+                : [
+                    h('div', { key: 'vault', className: 'nm-setting-host-row' }, `vaultPath：${host.vaultPath}`),
+                    h('div', { key: 'flags', className: 'nm-setting-host-row' }, `提示词段：${host.enablePromptSection ? '开' : '关'} · 模型工具：${host.enableTools ? '开' : '关'} · 轮次采集：${host.enableTurnCapture ? '开' : '关'}`),
+                    h('div', { key: 'presets', className: 'nm-setting-host-row' }, `陪伴预设：${host.companionPresets.length > 0 ? host.companionPresets.join('、') : '（空）'} · 陪伴工作区：${host.companionWorkspaces.length > 0 ? host.companionWorkspaces.join('、') : '（空）'}`),
+                ];
+            return h('div', { className: 'nm-settings' }, settingsState.file.status === 'corrupted'
+                ? h('div', { className: 'nm-alert-warn' }, `检测到 .narrative/settings.json 损坏，已安全回退到插件配置 / 默认值：${settingsState.file.error ?? 'JSON 格式有误'}。保存会覆盖并留下备份。`)
+                : null, settingsState.file.warnings.length > 0
+                ? h('div', { className: 'nm-alert-warn' }, `读取 .narrative/settings.json 有提示：${settingsState.file.warnings.join('；')}`)
+                : null, h('div', { className: 'nm-muted', style: { marginTop: '8px' } }, '这些是库内运行参数：库内显式保存的值 > DSH 插件配置 > 默认值。改动在下一次会话 / 整理生效，无需重载插件。'), h('div', { className: 'nm-settings-grid' }, ...rows), host !== null
+                ? h('div', { className: 'nm-setting-host' }, h('div', { className: 'nm-muted', style: { marginBottom: '4px' } }, '宿主级只读（请在 DSH 插件配置中修改）'), ...hostRows)
+                : null, h('div', { className: 'nm-row', style: { marginTop: '12px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveRuntimeSettings(false) }, '保存运行设置'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost', disabled: busy, onClick: () => void saveRuntimeSettings(true) }, '恢复默认（清空库内覆盖）'), notice?.area === 'settings'
+                ? h('span', { className: 'nm-inline-msg' }, notice.text)
+                : h('span', { className: 'nm-muted' }, '写入 .narrative/settings.json')));
+        };
+        const switchDreamTrack = (next) => {
+            if (next === dreamTrack)
+                return;
+            setDreamTrack(next);
+            setDreamBoard(null);
+            setDreamConfirmId(null);
+            setNotice(null);
+            void loadDreams(next);
+        };
+        const runDreamNow = async () => {
+            if (dreamBusy || busy)
+                return;
+            setDreamBusy(true);
+            setDreamConfirmId(null);
+            const res = await apiRequest('/dreams/run', {
+                method: 'POST',
+                body: { track: dreamTrack },
+            });
+            setDreamBusy(false);
+            if (res.ok && res.value) {
+                if (res.value.status === 'no_candidates') {
+                    setNotice({ area: 'dream', text: '这一轨暂时没有可做的梦：候选为 0，没有调用模型。' });
+                }
+                else if (res.value.discarded.length > 0) {
+                    setNotice({
+                        area: 'dream',
+                        text: `做完一场梦：留下 ${String(res.value.createdDreamIds.length)} 张梦记，丢弃 ${String(res.value.discarded.length)} 张。`,
+                    });
+                }
+                else {
+                    setNotice({
+                        area: 'dream',
+                        text: `做完一场梦：留下 ${String(res.value.createdDreamIds.length)} 张梦记。`,
+                    });
+                }
+            }
+            else {
+                setNotice({ area: 'dream', text: res.message ?? '做梦失败' });
+            }
+            await loadDreams(dreamTrack);
+        };
+        const submitDreamConfirm = async (dream, targetKind) => {
+            if (dreamBusy)
+                return;
+            setDreamBusy(true);
+            const res = await apiRequest('/dreams/confirm', {
+                method: 'POST',
+                body: { dreamId: dream.id, ...(targetKind === undefined ? {} : { targetKind }) },
+            });
+            setDreamBusy(false);
+            setDreamConfirmId(null);
+            if (res.ok) {
+                setNotice({
+                    area: 'dream',
+                    text: dream.kind === 'thread'
+                        ? `已确认固化：新建${targetKind === 'motif' ? '织线' : '习惯'}记忆 ${res.value?.createdMemoryId ?? ''}。`
+                        : `已采纳建议（${dreamActionLabel(dream.suggestedAction)}）。`,
+                });
+            }
+            else {
+                setNotice({ area: 'dream', text: res.message ?? '确认失败' });
+            }
+            await loadDreams(dreamTrack);
+        };
+        const submitDreamDismiss = async (dream) => {
+            if (dreamBusy)
+                return;
+            setDreamBusy(true);
+            const res = await apiRequest('/dreams/dismiss', {
+                method: 'POST',
+                body: { dreamId: dream.id },
+            });
+            setDreamBusy(false);
+            setDreamConfirmId(null);
+            setNotice({
+                area: 'dream',
+                text: res.ok
+                    ? dream.kind === 'drift'
+                        ? '已记下「知道了」，并写入抑制墓碑。'
+                        : '已驳回并写入抑制墓碑。'
+                    : (res.message ?? '驳回失败'),
+            });
+            await loadDreams(dreamTrack);
+        };
+        const submitDreamDelete = async (dream) => {
+            if (dreamBusy)
+                return;
+            setDreamBusy(true);
+            const res = await apiRequest('/dreams/delete', {
+                method: 'POST',
+                body: { dreamId: dream.id },
+            });
+            setDreamBusy(false);
+            setDreamDeleteId(null);
+            setDreamConfirmId(null);
+            setNotice({
+                area: 'dream',
+                text: res.ok ? `已删除梦记：${dream.title}` : (res.message ?? '删除失败'),
+            });
+            await loadDreams(dreamTrack);
+        };
+        const submitDreamRemoveTombstone = async (tombstone) => {
+            if (dreamBusy)
+                return;
+            setDreamBusy(true);
+            const res = await apiRequest('/dreams/tombstone/remove', {
+                method: 'POST',
+                body: { tombstoneId: tombstone.id },
+            });
+            setDreamBusy(false);
+            setNotice({
+                area: 'dream',
+                text: res.ok
+                    ? `已解除抑制：${tombstone.title || tombstone.kind}。之后相同证据可以再次被提出。`
+                    : (res.message ?? '解除抑制失败'),
+            });
+            await loadDreams(dreamTrack);
+        };
+        const renderDreamConfirmBox = (dream) => {
+            if (dream.kind === 'thread') {
+                const evidenceCount = dream.evidenceMemoryIds.length;
+                const targetWord = dream.track === 'companion' ? ' habit（习惯）或 motif（织线）' : ' habit（习惯）';
+                return h('div', { className: 'nm-dream-confirm' }, h('div', { className: 'nm-dream-sub' }, `二次确认：将新建一条正式${targetWord}记忆，并把 ${String(evidenceCount)} 条源手记标为已归并（digested）。`), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-sm',
+                    disabled: dreamBusy || busy,
+                    onClick: () => void submitDreamConfirm(dream, 'habit'),
+                }, '固化为习惯'), dream.track === 'companion'
+                    ? h('button', {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-sm',
+                        disabled: dreamBusy || busy,
+                        onClick: () => void submitDreamConfirm(dream, 'motif'),
+                    }, '固化为织线')
+                    : null, h('button', {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                    onClick: () => setDreamConfirmId(null),
+                }, '取消')));
+            }
+            return h('div', { className: 'nm-dream-confirm' }, h('div', { className: 'nm-dream-sub' }, `二次确认：将采纳「${dreamActionLabel(dream.suggestedAction)}」，作用于目标记忆 ${dream.targetMemoryId ?? '—'}${dream.suggestedText ? `；建议内容：${dream.suggestedText}` : ''}。`), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', {
+                type: 'button',
+                className: 'nm-btn nm-btn-sm',
+                disabled: dreamBusy || busy,
+                onClick: () => void submitDreamConfirm(dream),
+            }, '确认采纳'), h('button', {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                onClick: () => setDreamConfirmId(null),
+            }, '取消')));
+        };
+        const renderDreamDeleteBox = (dream) => h('div', { className: 'nm-dream-confirm' }, h('div', { className: 'nm-dream-sub' }, '确认删除：从 Dreams/ 移除这张梦记文件，不改动任何正式记忆。'), h('div', { className: 'nm-dream-sub' }, dream.status === 'dismissed'
+            ? '已有的抑制墓碑会保留在「已抑制提案」里；删除卡片不会解除抑制。'
+            : '删除不会写入墓碑；以后相同证据与来源仍可能再次被提出。'), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', {
+            type: 'button',
+            className: 'nm-btn nm-btn-sm',
+            disabled: dreamBusy || busy,
+            onClick: () => void submitDreamDelete(dream),
+        }, '确认删除'), h('button', {
+            type: 'button',
+            className: 'nm-btn nm-btn-ghost nm-btn-sm',
+            onClick: () => setDreamDeleteId(null),
+        }, '取消')));
+        const renderDreamCard = (dream) => {
+            const isActive = dream.status === 'active';
+            const canDelete = dream.status !== 'confirmed';
+            const metaParts = [dreamKindLabel(dream.kind), dreamStatusLabel(dream.status)];
+            if (dream.kind === 'drift' && dream.expiresAt !== undefined) {
+                metaParts.push(`到期 ${dream.expiresAt.slice(0, 10)}`);
+            }
+            if (dream.kind === 'doubt')
+                metaParts.push(`建议 ${dreamActionLabel(dream.suggestedAction)}`);
+            const pendingConfirm = isActive && dreamConfirmId === dream.id;
+            const pendingDelete = canDelete && dreamDeleteId === dream.id;
+            return h('div', { key: dream.id, className: `nm-dream-card ${isActive ? '' : 'nm-dream-ended'}` }, h('div', { className: 'nm-dream-head' }, h('span', { className: 'nm-stamp' }, dreamKindLabel(dream.kind)), h('strong', { className: 'nm-dream-title' }, dream.title), h('span', { className: 'nm-dream-status' }, metaParts.slice(1).join(' · '))), h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, dream.body), dream.staleEvidence === true
+                ? h('div', { className: 'nm-alert-warn' }, `证据有变，待复核：${dream.staleReason ?? '证据记忆或来源会话已不可用'}`)
+                : null, dream.kind === 'doubt'
+                ? h('div', { className: 'nm-dream-sub' }, `目标记忆：${dream.targetMemoryId ?? '—'}${dream.suggestedText ? ` · 建议内容：${dream.suggestedText}` : ''}`)
+                : null, h('div', { className: 'nm-dream-sub' }, `证据手记 ${String(dream.evidenceMemoryIds.length)} 条：${dream.evidenceMemoryIds.join('、') || '—'}`), h('div', { className: 'nm-dream-sub' }, `来源会话 ${String(dream.sourceSessionIds.length)} 场：${dream.sourceSessionIds.join('、') || '—'}`), dream.confirmedTargetId !== undefined
+                ? h('div', { className: 'nm-dream-sub' }, `已确认目标：${dream.confirmedTargetId}`)
+                : null, dream.supersededBy !== undefined
+                ? h('div', { className: 'nm-dream-sub' }, `已被 ${dream.supersededBy} 取代`)
+                : null, pendingConfirm ? renderDreamConfirmBox(dream) : null, pendingDelete ? renderDreamDeleteBox(dream) : null, isActive && !pendingConfirm && !pendingDelete
+                ? h('div', { className: 'nm-row', style: { marginTop: '8px' } }, dream.kind === 'drift'
+                    ? h('button', {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-sm',
+                        disabled: dreamBusy || busy,
+                        onClick: () => void submitDreamDismiss(dream),
+                    }, '知道了')
+                    : h('button', {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-sm',
+                        disabled: dreamBusy || busy,
+                        onClick: () => {
+                            setDreamDeleteId(null);
+                            setDreamConfirmId(dream.id);
+                        },
+                    }, dream.kind === 'thread' ? '确认固化…' : '采纳…'), dream.kind !== 'drift'
+                    ? h('button', {
+                        type: 'button',
+                        className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                        disabled: dreamBusy || busy,
+                        onClick: () => void submitDreamDismiss(dream),
+                    }, '驳回')
+                    : null, h('button', {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                    disabled: dreamBusy || busy,
+                    onClick: () => {
+                        setDreamConfirmId(null);
+                        setDreamDeleteId(dream.id);
+                    },
+                }, '删除…'))
+                : null, !isActive && canDelete && !pendingDelete
+                ? h('div', { className: 'nm-row', style: { marginTop: '8px' } }, h('button', {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                    disabled: dreamBusy || busy,
+                    onClick: () => {
+                        setDreamConfirmId(null);
+                        setDreamDeleteId(dream.id);
+                    },
+                }, '删除梦记…'))
+                : null);
+        };
+        const renderDreamPane = () => {
+            if (dreamBoard === null) {
+                return h('div', { className: 'nm-muted' }, '读取梦层中…');
+            }
+            const board = dreamBoard;
+            const activeDreams = board.dreams.filter((dream) => dream.status === 'active');
+            const endedDreams = board.dreams.filter((dream) => dream.status !== 'active');
+            const ledgerEntries = dreamJournal?.entries ?? [];
+            const run = board.lastRun;
+            const runLine = run === null
+                ? '尚未做过梦。'
+                : `上次运行：${dreamRunStatusLabel(run.status)} · 候选 ${String(run.candidateCount)} 个 · 产出 ${String(run.createdDreamIds.length)} 张 · 丢弃 ${String(run.discarded.length)} 条`;
+            return h('div', { className: 'nm-dream' }, h('div', { className: 'nm-dream-toolbar' }, h('div', { className: 'nm-row' }, h('button', {
+                type: 'button',
+                className: `nm-btn nm-btn-sm ${dreamTrack === 'work' ? '' : 'nm-btn-ghost'}`,
+                onClick: () => switchDreamTrack('work'),
+            }, '工作轨'), h('button', {
+                type: 'button',
+                className: `nm-btn nm-btn-sm ${dreamTrack === 'companion' ? '' : 'nm-btn-ghost'}`,
+                onClick: () => switchDreamTrack('companion'),
+            }, '陪伴轨'), h('span', { className: 'nm-spacer' }), h('button', {
+                type: 'button',
+                className: 'nm-btn',
+                disabled: dreamBusy || busy,
+                onClick: () => void runDreamNow(),
+            }, dreamBusy ? '做梦中的…' : '做个梦')), h('div', { className: 'nm-dream-sub', style: { marginTop: '6px' } }, '手动触发：先做确定性整理，再单次限额模型调用。梦记只是提案，只有你确认才会写入正式记忆。'), h('div', { className: 'nm-dream-run-line', style: { marginTop: '4px' } }, runLine), run !== null && run.error !== undefined
+                ? h('div', { className: 'nm-alert-warn' }, `上次运行失败：${run.error}`)
+                : null, run !== null && run.discarded.length > 0
+                ? h('div', { className: 'nm-dream-sub' }, `丢弃原因：${run.discarded
+                    .map((item) => `${item.title ? `「${item.title}」` : ''}${item.reason}`)
+                    .join('；')}`)
+                : null, board.warnings.length > 0
+                ? h('div', { className: 'nm-dream-sub' }, `读取提示：${board.warnings.join('；')}`)
+                : null, notice?.area === 'dream' ? h('div', { className: 'nm-notice' }, notice.text) : null), h('div', { className: 'nm-dream-block' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '梦记时间线'), h('span', { className: 'nm-sec-sub' }, `待确认 ${String(activeDreams.length)} · 已结束 ${String(endedDreams.length)}`)), activeDreams.length === 0
+                ? h('div', { className: 'nm-muted', style: { marginTop: '8px' } }, '这一轨暂时没有待确认的梦记。点「做个梦」试试，或先积累几条跨场手记。')
+                : h('div', { className: 'nm-dream-list' }, ...activeDreams.map(renderDreamCard)), endedDreams.length > 0
+                ? h('div', null, h('button', {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                    style: { marginTop: '8px' },
+                    onClick: () => setDreamShowEnded(!dreamShowEnded),
+                }, dreamShowEnded
+                    ? `隐藏已结束梦记 (${String(endedDreams.length)})`
+                    : `显示已结束梦记 (${String(endedDreams.length)})`), dreamShowEnded
+                    ? h('div', { className: 'nm-dream-list' }, ...endedDreams.map(renderDreamCard))
+                    : null)
+                : null), board.tombstones.length > 0
+                ? h('div', { className: 'nm-dream-block' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '已抑制提案'), h('span', { className: 'nm-sec-sub' }, `${String(board.tombstones.length)} 条 · 相同证据不再提出`)), ...board.tombstones.map((tombstone) => h('div', { key: tombstone.id, className: 'nm-dream-tombstone' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, dreamKindLabel(tombstone.kind)), h('strong', { className: 'nm-dream-title' }, tombstone.title || '（无标题）'), h('span', { className: 'nm-spacer' }), h('button', {
+                    type: 'button',
+                    className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                    disabled: dreamBusy || busy,
+                    onClick: () => void submitDreamRemoveTombstone(tombstone),
+                }, '解除抑制')), h('div', { className: 'nm-dream-sub' }, `${tombstone.reason || '用户驳回'} · ${tombstone.createdAt.slice(0, 10)} · 指纹 ${tombstone.fingerprint.slice(0, 22)}…`))))
+                : null, h('div', { className: 'nm-dream-block' }, h('button', {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost',
+                style: { width: '100%' },
+                onClick: () => setDreamLedgerOpen(!dreamLedgerOpen),
+            }, `${dreamLedgerOpen ? '收起' : '展开'}整理账本（昨夜整理） · ${String(ledgerEntries.length)} 条`), dreamLedgerOpen
+                ? ledgerEntries.length === 0
+                    ? h('div', { className: 'nm-muted', style: { marginTop: '8px' } }, '账本还是空的：单场整理或做梦后会在这里留下摘要。')
+                    : h('div', { className: 'nm-dream-ledger' }, ...ledgerEntries.map((entry) => h('div', { key: entry.id, className: 'nm-dream-ledger-row' }, h('div', { className: 'nm-dream-ledger-head' }, h('span', { className: 'nm-dream-ledger-time' }, entry.timestamp.replace('T', ' ').slice(0, 16)), h('span', { className: 'nm-stamp' }, dreamJournalEventLabel(entry)), entry.track !== undefined
+                        ? h('span', { className: 'nm-dream-sub' }, trackLabel(entry.track))
+                        : null, h('span', { className: 'nm-dream-sub' }, dreamActorLabel(entry.actor))), h('div', { className: 'nm-dream-ledger-reason' }, entry.reason), h('div', { className: 'nm-dream-ledger-diff' }, entry.diffSummary))))
+                : null));
+        };
         const deleteSuperseded = async (m) => {
             if (busy)
                 return;
@@ -3003,7 +3643,7 @@ window.__ModuleLoader__.load({
         const shelfSessions = wsSessions.filter((s) => s.formed && s.status !== 'archived');
         const draftSessions = wsSessions.filter((s) => !s.formed && s.status !== 'archived' && s.status !== 'sealed');
         const archivedSessions = wsSessions.filter((s) => s.status === 'archived');
-        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('atlas', '03', '图谱'), navItem('horizon', '04', '视界'), navItem('us', '05', '我们'), navItem('garden', '06', '笔法')), notice && (notice.area === 'global' || notice.area === 'vault')
+        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('atlas', '03', '图谱'), navItem('horizon', '04', '视界'), navItem('us', '05', '我们'), navItem('garden', '06', '笔法'), navItem('dream', '07', '梦'), navItem('settings', '08', '设置')), notice && (notice.area === 'global' || notice.area === 'vault')
             ? h('div', { className: 'nm-notice' }, notice.text)
             : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
@@ -3304,6 +3944,18 @@ window.__ModuleLoader__.load({
             }, '保存笔法配置'), notice?.area === 'style'
                 ? h('span', { className: 'nm-inline-msg' }, notice.text)
                 : h('span', { className: 'nm-muted' }, '写入 .narrative/style.json')))
+            : null, 
+        // ── 07 Dream Layer ─────────────────────────────────────────────────────
+        pane === 'dream'
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '梦 · 跨会话的提案层'), h('span', { className: 'nm-sec-sub' }, '手动做梦 · 仅人工确认')), renderDreamPane())
+            : null, 
+        // ── 08 Runtime Settings ────────────────────────────────────────────────
+        pane === 'settings'
+            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记忆节奏 · 运行设置'), h('span', { className: 'nm-sec-sub' }, settingsState === null
+                ? '读取中…'
+                : settingsState.file.status === 'corrupted'
+                    ? 'settings.json 损坏，已安全回退'
+                    : '写入 .narrative/settings.json')), renderRuntimeSettings())
             : null, h('div', { className: 'nm-footer-mark' }, '— • —')));
     }
     // ── entry.js ───────────────────────────────────────────
