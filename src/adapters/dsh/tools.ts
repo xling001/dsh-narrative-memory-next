@@ -101,7 +101,7 @@ export const DSH_TOOL_SPECS: readonly ToolSpec[] = [
   },
   {
     name: 'memory_recall',
-    description: '按需借阅记忆（BM25+1跳翻案边；"session:facts"看更正与批注，"session:list"翻历史目录，"session:<nsId>"借阅历史，reply_note给批注写回执）。',
+    description: '按需借阅记忆（BM25+1跳翻案边；"session:facts"看更正与批注，"session:list"翻目录，"session:<nsId>"借阅历史，"id:<id>"直取单卡全文含冷库，reply_note给批注写回执）。',
     parameters: {
       type: 'object',
       additionalProperties: false,

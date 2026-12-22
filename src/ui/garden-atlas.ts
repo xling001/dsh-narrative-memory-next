@@ -22,7 +22,7 @@ import {
 } from './api.js'
 import type { Child, VNode } from './react-env.js'
 import { ATLAS_PILL, atlasEdgeCurve, layoutAtlas } from './atlas-geometry.js'
-import { CollectorTicket, FrameCorners } from './theme.js'
+import { CollectorTicket, FrameCorners } from './components.js'
 
 type AtlasScope = 'global' | 'local'
 type AtlasTrackFilter = 'all' | 'work' | 'companion'

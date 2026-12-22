@@ -1535,5 +1535,105 @@ describe('Portable Core Engine (src/core/)', () => {
     expect(direct.text).toContain('【单卡原文直取')
     expect(direct.text).toContain('绝对不要直接覆盖生产目录')
     expect((await engine.memoryStore.getMemory(m.id))?.recallCount).toBe(1)
+
+    // Zero-hit catalog exposes exact `query: "id:<...>"` syntax
+    const zeroHit = await engine.recall({
+      sessionId: s.meta.id,
+      query: '完全不存在的关键词xyz',
+      callerPreset: 'engineering',
+    })
+    expect(zeroHit.text).toContain('query: "id:')
+
+    // Archived (cold) memory: hidden from default BM25 recall, but directly readable via id:<id> with [archived] marker
+    await engine.setMemoryArchived(m.id, true)
+    const coldBm25 = await engine.recall({
+      sessionId: s.meta.id,
+      query: '红线 核对',
+      callerPreset: 'engineering',
+    })
+    expect(coldBm25.text).not.toContain('长文红线核对清单')
+    const coldDirect = await engine.recall({
+      sessionId: s.meta.id,
+      query: `id:${m.id}`,
+      callerPreset: 'engineering',
+    })
+    expect(coldDirect.includedCount).toBe(1)
+    expect(coldDirect.text).toContain('|archived]')
+    expect(coldDirect.text).toContain('绝对不要直接覆盖生产目录')
+  })
+
+  it('smartRecallExcerpt enforces strict hard maxChars and code-point safety across 120/220/340, punctuationless, and emoji inputs', () => {
+    const hasLoneSurrogate = (s: string): boolean => {
+      for (let i = 0; i < s.length; i += 1) {
+        const c = s.charCodeAt(i)
+        if (c >= 0xd800 && c <= 0xdbff) {
+          const next = s.charCodeAt(i + 1)
+          if (!(next >= 0xdc00 && next <= 0xdfff)) return true
+          i += 1
+        } else if (c >= 0xdc00 && c <= 0xdfff) {
+          return true
+        }
+      }
+      return false
+    }
+
+    const withRedline = `${'这是一段用于验证摘要严格上限的背景说明文本。'.repeat(20)}最后务必记住：绝对不要覆盖正式库路径 E:\\Vault\\prod。`
+    for (const limit of [120, 220, 340]) {
+      const out = smartRecallExcerpt(withRedline, limit)
+      expect(Array.from(out).length).toBeLessThanOrEqual(limit)
+      expect(hasLoneSurrogate(out)).toBe(false)
+      expect(out).toContain('要点：')
+    }
+
+    const noPunct = '字'.repeat(500)
+    for (const limit of [120, 220, 340]) {
+      const out = smartRecallExcerpt(noPunct, limit)
+      expect(Array.from(out).length).toBeLessThanOrEqual(limit)
+      expect(out.endsWith('…')).toBe(true)
+    }
+
+    const emojiBody = `${'🌸'.repeat(199)}🔥${'✨'.repeat(200)}`
+    for (const limit of [120, 220, 340]) {
+      const out = smartRecallExcerpt(emojiBody, limit)
+      expect(Array.from(out).length).toBeLessThanOrEqual(limit)
+      expect(hasLoneSurrogate(out)).toBe(false)
+    }
+  })
+
+  it('previewRecall stays strictly aligned with live recall ranking and budget while remaining read-only', async () => {
+    const s = await engine.folioStore.createSession({ title: '同源一致性测试', workspace: 'ws', preset: 'engineering' })
+    const m1 = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '同源召回排序主决策',
+      body: '同源召回必须共享一套 BM25 打分与预算装配逻辑，防止预览与真实结果漂移。',
+      provenance: 'original',
+      originSessionId: s.meta.id,
+      workspace: 'ws',
+    })
+    const m2 = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '同源召回补充手记',
+      body: '关于同源召回的补充说明，权重应低于同名决定卡。',
+      provenance: 'derived',
+      originSessionId: s.meta.id,
+      workspace: 'ws',
+    })
+
+    const preview = await engine.previewRecall({ query: '同源召回', track: 'work' })
+    const live = await engine.recall({
+      sessionId: s.meta.id,
+      query: '同源召回',
+      callerPreset: 'engineering',
+    })
+
+    expect(preview.includedCount).toBe(live.includedCount)
+    expect(preview.omittedCount).toBe(live.omittedCount)
+    expect(preview.hits.map((h) => h.id)).toEqual([m1.id, m2.id])
+    expect(live.text.indexOf(m1.title)).toBeLessThan(live.text.indexOf(m2.title))
+    // Preview did not touch recallCount, while live recall incremented both included memories once
+    expect((await engine.memoryStore.getMemory(m1.id))?.recallCount).toBe(1)
+    expect((await engine.memoryStore.getMemory(m2.id))?.recallCount).toBe(1)
   })
 })

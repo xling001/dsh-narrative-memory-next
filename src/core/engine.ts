@@ -14,7 +14,13 @@ import {
 } from './dream-confirm.js'
 import { DreamRunner, type DreamRunResult } from './dream-runner.js'
 import { DreamStage1Runner } from './dream-stage1.js'
-import { DreamStore, dreamRecordFingerprint } from './dream-store.js'
+import { DreamStore } from './dream-store.js'
+import {
+  projectDreamCards,
+  projectDreamEcho,
+  projectDreamTombstones,
+  projectLedgerEntries,
+} from './dream-view.js'
 import { extractSealedSnippets, FolioStore, getOpenNotes } from './folio-store.js'
 import { readTextIfExists, writeFileAtomic } from './fs-atomic.js'
 import { buildGardenGraph } from './graph.js'
@@ -50,6 +56,7 @@ import type {
   NarrativeStyle,
   ScenePreset,
   SessionFolio,
+  SessionMeta,
   SessionNoteEntry,
   StyleReadResult,
 } from './types.js'
@@ -61,7 +68,7 @@ import {
   type RuntimeSettingsSnapshot,
   type RuntimeSettingsWriteInput,
 } from './settings.js'
-import { detectSealedLeak, readNarrativeStyle, writeNarrativeStyle } from './voice.js'
+import { readNarrativeStyle, writeNarrativeStyle } from './voice.js'
 
 const VAULT_README = `# NarrativeVault · 叙事与花园记忆库
 
@@ -88,24 +95,6 @@ export function sessionQualifiesForShelf(folio: SessionFolio, memoryCount: numbe
   if (folio.notes.length > 0) return true
   if (folio.meta.promotedThroughTurn > 0) return true
   return memoryCount > 0
-}
-
-function valueReferencesSealedSession(
-  value: unknown,
-  sealedSessionIds: ReadonlySet<string>,
-  depth = 0,
-): boolean {
-  if (depth > 4) return false
-  if (typeof value === 'string') return sealedSessionIds.has(value)
-  if (Array.isArray(value)) {
-    return value.some((item) => valueReferencesSealedSession(item, sealedSessionIds, depth + 1))
-  }
-  if (value !== null && typeof value === 'object') {
-    return Object.values(value as Record<string, unknown>).some((item) =>
-      valueReferencesSealedSession(item, sealedSessionIds, depth + 1),
-    )
-  }
-  return false
 }
 
 export interface EngineOptions {
@@ -410,6 +399,7 @@ export class NarrativeEngine {
     }
 
     // Mode 2c: Lossless single-memory full lookup (`id:<memoryId>`)
+    // Known IDs return the full card including archived cold entries (marked `[archived]`).
     if (q.startsWith('id:')) {
       const targetId = q.slice('id:'.length).trim()
       const [allMemories, sessions, sealedSnippets, effective] = await Promise.all([
@@ -423,11 +413,7 @@ export class NarrativeEngine {
       if (target === undefined) {
         return { text: `未找到可直取的记忆条目 "${targetId}"。`, includedCount: 0, omittedCount: 0 }
       }
-      const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
-      for (const meta of sessions.slice(0, 30)) {
-        const notes = await this.folioStore.readNotes(meta.id)
-        if (notes.length > 0) notesBySession.set(meta.id, notes)
-      }
+      const notesBySession = await this.loadNotesBySession(sessions)
       const hood = buildMemoryNeighborhood(target, allMemories, notesBySession)
       const text = renderSingleMemoryFull(target, hood, sealedSnippets)
       await this.memoryStore.touchRecalled([target.id]).catch(() => undefined)
@@ -435,47 +421,71 @@ export class NarrativeEngine {
     }
 
     // Mode 3: Zero-model BM25 + 1-hop hard-edge recall
+    const run = await this.executeBm25Recall({
+      query: q,
+      callerPreset: input.callerPreset,
+      callerTrack: resolvedTrack,
+      ...(input.includeCold === undefined ? {} : { includeCold: input.includeCold }),
+      ...(input.sealedSnippets === undefined ? {} : { sealedSnippets: input.sealedSnippets }),
+    })
+    if (run.hits.length === 0) {
+      const catalog = renderRecallCatalog({
+        memories: run.allMemories,
+        visibleTracks: visibleTracksForRecall(resolvedTrack, run.effective.workRecallIncludeCompanion),
+        ...(run.sealedSnippets.length === 0 ? {} : { sealedSnippets: run.sealedSnippets }),
+      })
+      return { text: catalog.text, includedCount: catalog.includedCount, omittedCount: catalog.omittedCount }
+    }
+    await this.memoryStore.touchRecalled(run.payload.includedIds).catch(() => undefined)
+    return run.payload
+  }
+
+  private async loadNotesBySession(
+    sessions: readonly SessionMeta[],
+    limit = 30,
+  ): Promise<Map<string, readonly SessionNoteEntry[]>> {
+    const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
+    for (const meta of sessions.slice(0, limit)) {
+      const notes = await this.folioStore.readNotes(meta.id)
+      if (notes.length > 0) notesBySession.set(meta.id, notes)
+    }
+    return notesBySession
+  }
+
+  private async executeBm25Recall(input: {
+    query: string
+    callerPreset: ScenePreset
+    callerTrack: MemoryTrack
+    includeCold?: boolean
+    sealedSnippets?: readonly string[]
+  }) {
     const [allMemories, sessions, sealedSnippets, effective] = await Promise.all([
       this.memoryStore.listMemories(),
       this.folioStore.listSessions(),
       this.getSealedSnippets(input.sealedSnippets),
       this.getEffectiveSettings(),
     ])
-    const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
-    for (const meta of sessions.slice(0, 30)) {
-      const notes = await this.folioStore.readNotes(meta.id)
-      if (notes.length > 0) notesBySession.set(meta.id, notes)
-    }
-
+    const notesBySession = await this.loadNotesBySession(sessions)
     const hits = rankMemoriesBm25({
-      query: q,
+      query: input.query,
       allMemories,
       callerPreset: input.callerPreset,
-      callerTrack: resolvedTrack,
+      callerTrack: input.callerTrack,
       ...(input.includeCold === undefined ? {} : { includeCold: input.includeCold }),
       workRecallIncludeCompanion: effective.workRecallIncludeCompanion,
       sessionNotesBySession: notesBySession,
     })
-    if (hits.length === 0) {
-      const catalog = renderRecallCatalog({
-        memories: allMemories,
-        visibleTracks: visibleTracksForRecall(resolvedTrack, effective.workRecallIncludeCompanion),
-        ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
-      })
-      return { text: catalog.text, includedCount: catalog.includedCount, omittedCount: catalog.omittedCount }
-    }
     const payload = renderRecallPayload({
       hits,
       budgetTokens: effective.recallBudgetTokens,
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })
-    await this.memoryStore.touchRecalled(payload.includedIds).catch(() => undefined)
-    return payload
+    return { allMemories, sealedSnippets, effective, hits, payload }
   }
 
   /**
    * Read-only recall sandbox preview for the UI (`02 全库` 模拟召回):
-   * runs the exact zero-LLM BM25 + 1-hop scorer without mutating `recallCount` or any file.
+   * shares `executeBm25Recall` with live `recall()` without mutating `recallCount` or any file.
    */
   async previewRecall(input: {
     query: string
@@ -501,13 +511,8 @@ export class NarrativeEngine {
     }[]
   }> {
     const q = input.query.trim()
-    const [allMemories, sessions, sealedSnippets, effective] = await Promise.all([
-      this.memoryStore.listMemories(),
-      this.folioStore.listSessions(),
-      this.getSealedSnippets(),
-      this.getEffectiveSettings(),
-    ])
     if (q.length === 0) {
+      const effective = await this.getEffectiveSettings()
       return {
         query: '',
         track: input.track,
@@ -518,24 +523,11 @@ export class NarrativeEngine {
         hits: [],
       }
     }
-    const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
-    for (const meta of sessions.slice(0, 30)) {
-      const notes = await this.folioStore.readNotes(meta.id)
-      if (notes.length > 0) notesBySession.set(meta.id, notes)
-    }
-    const hits = rankMemoriesBm25({
+    const { effective, hits, payload } = await this.executeBm25Recall({
       query: q,
-      allMemories,
       callerPreset: input.track === 'companion' ? 'companion' : 'general',
       callerTrack: input.track,
       ...(input.includeCold === undefined ? {} : { includeCold: input.includeCold }),
-      workRecallIncludeCompanion: effective.workRecallIncludeCompanion,
-      sessionNotesBySession: notesBySession,
-    })
-    const payload = renderRecallPayload({
-      hits,
-      budgetTokens: effective.recallBudgetTokens,
-      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
     })
     const includedSet = new Set(payload.includedIds)
     return {
@@ -566,11 +558,7 @@ export class NarrativeEngine {
     const target = all.find((m) => m.id === memoryId)
     if (target === undefined) return null
     const sessions = await this.folioStore.listSessions()
-    const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
-    for (const meta of sessions.slice(0, 40)) {
-      const notes = await this.folioStore.readNotes(meta.id)
-      if (notes.length > 0) notesBySession.set(meta.id, notes)
-    }
+    const notesBySession = await this.loadNotesBySession(sessions, 40)
     return buildMemoryNeighborhood(target, all, notesBySession)
   }
 
@@ -724,29 +712,11 @@ export class NarrativeEngine {
       this.memoryStore.listMemories(),
       this.getSealedSnippets(),
     ])
-    const sealedSessionIds = new Set(
-      sessions.filter((session) => session.status === 'sealed').map((session) => session.id),
-    )
-    const memoryById = new Map(memories.map((memory) => [memory.id, memory]))
-    const dreams = dreamsRes.dreams.filter((dream) => {
-      if (dream.sourceSessionIds.some((id) => sealedSessionIds.has(id))) return false
-      if (
-        dream.evidenceMemoryIds.some((id) => {
-          const memory = memoryById.get(id)
-          return memory !== undefined && sealedSessionIds.has(memory.originSessionId)
-        })
-      ) {
-        return false
-      }
-      if (detectSealedLeak(dream.title, sealedSnippets) !== null) return false
-      if (detectSealedLeak(dream.body, sealedSnippets) !== null) return false
-      if (
-        dream.suggestedText !== undefined &&
-        detectSealedLeak(dream.suggestedText, sealedSnippets) !== null
-      ) {
-        return false
-      }
-      return true
+    const dreams = projectDreamCards({
+      dreams: dreamsRes.dreams,
+      sessions,
+      memories,
+      sealedSnippets,
     })
     return { dreams, warnings: [...dreamsRes.warnings] }
   }
@@ -763,14 +733,11 @@ export class NarrativeEngine {
       this.folioStore.listSessions(),
       this.getSealedSnippets(),
     ])
-    const sealedSessionIds = new Set(
-      sessions.filter((session) => session.status === 'sealed').map((session) => session.id),
-    )
-    const entries = tombstoneRes.entries.filter((entry) => {
-      if (options?.track !== undefined && entry.track !== options.track) return false
-      if (entry.sourceSessionIds.some((id) => sealedSessionIds.has(id))) return false
-      if (detectSealedLeak(entry.title, sealedSnippets) !== null) return false
-      return true
+    const entries = projectDreamTombstones({
+      entries: tombstoneRes.entries,
+      ...(options?.track === undefined ? {} : { track: options.track }),
+      sessions,
+      sealedSnippets,
     })
     return { entries, warnings: [...tombstoneRes.warnings] }
   }
@@ -790,46 +757,7 @@ export class NarrativeEngine {
       this.memoryStore.listMemories(),
       this.getSealedSnippets(),
     ])
-    const sessionById = new Map(sessions.map((session) => [session.id, session]))
-    const memoryById = new Map(memories.map((memory) => [memory.id, memory]))
-    const current = sessionById.get(sessionId)
-    if (current === undefined || current.track !== track || current.status === 'sealed') return []
-
-    const echoes: DreamEcho[] = []
-    for (const dream of dreams) {
-      if (dream.status !== 'active' || dream.staleEvidence === true) continue
-      if (!dream.sourceSessionIds.includes(sessionId)) continue
-      const sourcesUsable = dream.sourceSessionIds.every((sourceId) => {
-        const session = sessionById.get(sourceId)
-        return session !== undefined && session.track === track && session.status !== 'sealed'
-      })
-      if (!sourcesUsable) continue
-      const evidenceOriginsUsable = dream.evidenceMemoryIds.every((evidenceId) => {
-        const memory = memoryById.get(evidenceId)
-        if (memory === undefined) return true
-        const origin = sessionById.get(memory.originSessionId)
-        return origin === undefined || origin.status !== 'sealed'
-      })
-      if (!evidenceOriginsUsable) continue
-      if (
-        detectSealedLeak(dream.title, sealedSnippets) !== null ||
-        detectSealedLeak(dream.body, sealedSnippets) !== null
-      ) {
-        continue
-      }
-      echoes.push({
-        id: dream.id,
-        kind: dream.kind,
-        title: dream.title,
-        body: dream.body.length > 160 ? `${dream.body.slice(0, 159)}…` : dream.body,
-        sourceMemoryIds: [...dream.evidenceMemoryIds],
-        sourceSessionIds: [...dream.sourceSessionIds],
-        createdAt: dream.createdAt,
-        confidenceHash: dreamRecordFingerprint(dream),
-      })
-    }
-    echoes.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
-    return echoes
+    return projectDreamEcho({ sessionId, track, dreams, sessions, memories, sealedSnippets })
   }
 
   /**
@@ -837,32 +765,17 @@ export class NarrativeEngine {
    * newest first, seal events and anything referencing a sealed session are omitted.
    */
   async listLedgerEntries(options?: { limit?: number }): Promise<JournalEntry[]> {
-    const entries = await this.livingDocs.listJournalEntries()
-    const [sessions, memories] = await Promise.all([
+    const [entries, sessions, memories] = await Promise.all([
+      this.livingDocs.listJournalEntries(),
       this.folioStore.listSessions(),
       this.memoryStore.listMemories(),
     ])
-    const sealedSessionIds = new Set(
-      sessions.filter((session) => session.status === 'sealed').map((session) => session.id),
-    )
-    let filtered = entries
-    if (sealedSessionIds.size > 0) {
-      const memoryById = new Map(memories.map((memory) => [memory.id, memory]))
-      filtered = entries.filter((entry) => {
-        if (entry.targetId !== undefined && sealedSessionIds.has(entry.targetId)) return false
-        if (entry.target === 'memory' && entry.targetId !== undefined) {
-          const memory = memoryById.get(entry.targetId)
-          if (memory !== undefined && sealedSessionIds.has(memory.originSessionId)) return false
-        }
-        if (entry.meta !== undefined && valueReferencesSealedSession(entry.meta, sealedSessionIds)) {
-          return false
-        }
-        return true
-      })
-    }
-    if (options?.limit === undefined) return filtered
-    const limit = Number.isFinite(options.limit) ? Math.max(0, Math.floor(options.limit)) : 0
-    return filtered.slice(0, limit)
+    return projectLedgerEntries({
+      entries,
+      sessions,
+      memories,
+      ...(options?.limit === undefined ? {} : { limit: options.limit }),
+    })
   }
 
   /**

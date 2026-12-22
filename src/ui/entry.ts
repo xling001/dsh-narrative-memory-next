@@ -6,9 +6,10 @@
 
 import './react-env.js'
 import type { VNode } from './react-env.js'
+import { GardenIcon } from './components.js'
 import { GardenArchivePage } from './garden-archive.js'
 import { SessionFolioTab } from './session-folio.js'
-import { CLIENT_CSS, GardenIcon } from './theme.js'
+import { CLIENT_CSS } from './theme.js'
 
 const PANEL_ID = 'narrative-memory'
 const TAB_ID = 'dsh-narrative-memory/session'

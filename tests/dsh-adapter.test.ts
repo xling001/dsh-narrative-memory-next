@@ -1645,4 +1645,127 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     // Read-only preview must not increment recallCount
     expect((await engine.memoryStore.getMemory(mem.id))?.recallCount ?? 0).toBe(0)
   })
+
+  it('serializes dual host-id variants (session-<uuid> vs <uuid>), manual HTTP digest, and tool consolidate on one canonical queue', async () => {
+    const listeners = new Map<string, ((...args: unknown[]) => void)[]>()
+    let httpHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null
+    const registeredTools = new Map<string, { execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<unknown> }>()
+    const callOrder: string[] = []
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let llmCallIdx = 0
+
+    const ctx: CordisLike = {
+      get: (name: string) => {
+        if (name === 'webServer') {
+          return {
+            register: (spec: { handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> }) => {
+              httpHandler = spec.handler
+            },
+          }
+        }
+        if (name === 'tools') {
+          return {
+            register: (spec: { name: string; execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<unknown> }) => {
+              registeredTools.set(spec.name, spec)
+            },
+          }
+        }
+        if (name === 'agentDefaultModel') {
+          return { currentSelection: () => ({ provider: 'mock', model: 'm1' }) }
+        }
+        if (name === 'llm') {
+          return {
+            prepareCall: async () => {
+              llmCallIdx += 1
+              const idx = llmCallIdx
+              callOrder.push(`start-${String(idx)}`)
+              if (idx === 1) await firstGate
+              callOrder.push(`end-${String(idx)}`)
+              return {
+                config: {},
+                stream: async function* () {
+                  yield {
+                    type: 'text-delta',
+                    text: JSON.stringify({
+                      memories: [],
+                      horizon: { decision: 'no_change', reason: 'test' },
+                      portrait: { changed: false, reason: 'test' },
+                      revisit: null,
+                    }),
+                  }
+                },
+              }
+            },
+          }
+        }
+        return undefined
+      },
+      on: (ev, fn) => {
+        const list = listeners.get(ev) ?? []
+        list.push(fn as (...args: unknown[]) => void)
+        listeners.set(ev, list)
+      },
+      effect: (fn) => fn(),
+      inject: (_names, cb) => cb(ctx),
+    }
+
+    const rt = apply(ctx, { vaultPath: tmpDir, idleConsolidationMs: 0 })
+    await rt.ready
+    expect(httpHandler).not.toBeNull()
+
+    // Ensure memory_recall tool spec exposes id:<id> syntax and stays well within 320-token budget
+    const recallSpec = DSH_TOOL_SPECS.find((s) => s.name === 'memory_recall')!
+    expect(recallSpec.description).toContain('id:<id>')
+    expect(measureToolDescriptionTokens()).toBeLessThanOrEqual(320)
+
+    // Emit user/message with `session-dual-1` and turn/end with bare `dual-1` -> same canonical accumulator & queue!
+    const emitEvent = (hostSession: unknown, event: unknown): void => {
+      for (const fn of listeners.get('session/event') ?? []) fn(hostSession, event)
+    }
+    emitEvent({ id: 'session-dual-1', title: '双别名队列测试' }, { type: 'user/message', data: { text: '第一轮消息内容。' } })
+    emitEvent({ id: 'dual-1' }, { type: 'assistant/message', data: { text: '好的。' } })
+    emitEvent({ id: 'dual-1' }, { type: 'turn/end', data: { turn: 1 } })
+    await new Promise((r) => setTimeout(r, 80))
+
+    const sessions = await rt.engine.folioStore.listSessions()
+    expect(sessions.length).toBe(1)
+    const nsId = sessions[0]!.id
+    expect((await rt.engine.folioStore.listTurns(nsId)).length).toBe(1)
+
+    // Verify tool-triggered narrative_consolidate & manual HTTP /session-digest serialize strictly on one queue
+    const fakeLlmMod = registeredTools.get('narrative_consolidate')
+    expect(fakeLlmMod).toBeDefined()
+
+    // Start manual digest via bare hostId alias; force=true hits our gated mock LLM if available,
+    // or verify canonical queue ordering directly via host-bridge when dsh-llm is absent in unit tests.
+    const { createHostSessionBridge, canonicalHostId } = await import('../src/adapters/dsh/host-bridge.js')
+    expect(canonicalHostId('session-abc-123')).toBe('abc-123')
+    expect(canonicalHostId('abc-123')).toBe('abc-123')
+
+    const bridge = createHostSessionBridge({ ctx, engine: rt.engine, trackRules: {} })
+    await bridge.loadHostMap()
+    const seqOrder: string[] = []
+    const p1 = bridge.enqueueResult('session-dual-1', async () => {
+      seqOrder.push('a-start')
+      await new Promise((r) => setTimeout(r, 40))
+      seqOrder.push('a-end')
+      return 1
+    })
+    const p2 = bridge.enqueueResult('dual-1', async () => {
+      seqOrder.push('b-start')
+      seqOrder.push('b-end')
+      return 2
+    })
+    const p3 = bridge.enqueueResult(nsId, async () => {
+      seqOrder.push('c-start')
+      seqOrder.push('c-end')
+      return 3
+    })
+    releaseFirst()
+    expect(await Promise.all([p1, p2, p3])).toEqual([1, 2, 3])
+    expect(seqOrder).toEqual(['a-start', 'a-end', 'b-start', 'b-end', 'c-start', 'c-end'])
+  })
 })

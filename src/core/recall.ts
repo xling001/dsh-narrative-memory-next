@@ -608,29 +608,54 @@ export function rankMemoriesBm25(input: {
 
 const REDLINE_TAIL_RE = /(?:⚠️|❌|禁[止用碰]|切勿|红线|绝对不|不要|不得|必须|[A-Za-z]:\\|\.narrative\/)/
 
+function sliceCodePoints(text: string, maxCodePoints: number): string {
+  if (maxCodePoints <= 0) return ''
+  const chars = Array.from(text)
+  if (chars.length <= maxCodePoints) return text
+  return chars.slice(0, maxCodePoints).join('')
+}
+
 /**
- * Lossless up to `maxChars` (340); when truncating longer notes, preserves any
- * redline / guardrail / concrete-path sentence from the tail so critical constraints
- * are never silently chopped off during recall.
+ * Lossless up to `maxChars` (340 code points); when truncating longer notes, preserves any
+ * redline / guardrail / concrete-path sentence from the tail while strictly enforcing
+ * `Array.from(result).length <= maxChars` and never splitting UTF-16 surrogate pairs.
  */
 export function smartRecallExcerpt(body: string, maxChars = 340): string {
   const clean = body.replace(/\s+/g, ' ').trim()
-  if (clean.length <= maxChars) return clean
-  const headLimit = Math.max(120, maxChars - 100)
-  const head = clean.slice(0, headLimit).trimEnd()
-  const tail = clean.slice(headLimit)
+  const limit = Math.max(0, Math.floor(maxChars))
+  if (limit === 0) return ''
+  const chars = Array.from(clean)
+  if (chars.length <= limit) return clean
+  if (limit === 1) return chars[0]!
+
+  const marker = '…｜要点：'
+  const markerLen = Array.from(marker).length
+  if (limit < 40) {
+    return `${sliceCodePoints(clean, limit - 1).trimEnd()}…`
+  }
+
+  const tailBudget = Math.min(90, Math.floor((limit - markerLen) * 0.4))
+  const headBudget = limit - markerLen - tailBudget
+  const head = chars.slice(0, headBudget).join('').trimEnd()
+  const tail = chars.slice(headBudget).join('')
   const clauses = tail
     .split(/[。！？；\n]+/)
     .map((s) => s.trim())
-    .filter((s) => s.length >= 4)
+    .filter((s) => Array.from(s).length >= 4)
   // Prefer the last matching critical clause in the truncated tail (skipping any mid-sentence cut at index 0 when others match)
   const completeClauses = clauses.length > 1 ? clauses.slice(1) : clauses
   const critical =
     [...completeClauses].reverse().find((c) => REDLINE_TAIL_RE.test(c)) ??
     clauses.find((c) => REDLINE_TAIL_RE.test(c))
-  if (critical === undefined) return `${clean.slice(0, maxChars).trimEnd()}…`
-  const clipped = critical.length > 90 ? `${critical.slice(0, 90)}…` : critical
-  return `${head}…｜要点：${clipped}`
+  if (critical === undefined) {
+    return `${chars.slice(0, limit - 1).join('').trimEnd()}…`
+  }
+  const criticalChars = Array.from(critical)
+  const clipped =
+    criticalChars.length > tailBudget
+      ? `${criticalChars.slice(0, Math.max(1, tailBudget - 1)).join('').trimEnd()}…`
+      : critical
+  return `${head}${marker}${clipped}`
 }
 
 /** Lossless single-memory full rendering for `memory_recall("id:<memoryId>")`. */
@@ -739,7 +764,7 @@ export function renderRecallCatalog(input: {
   const shown = pool.slice(0, limit)
   const lines = shown.map((m) => `- [${m.id} | ${m.kind}] ${m.title}`)
   return {
-    text: `【记忆库目录（最近 ${String(shown.length)} 条活跃条目）】\n${lines.join('\n')}\n未命中本词，可换关键词再查，或用上面的条目 id 直接借阅/表态。`,
+    text: `【记忆库目录（最近 ${String(shown.length)} 条活跃条目）】\n${lines.join('\n')}\n未命中本词，可换关键词再查；也可用 query: "id:<上方条目 id>" 无损直取单卡全文，或用该 id 调 memory_verdict 表态。`,
     includedCount: shown.length,
     omittedCount: Math.max(0, pool.length - shown.length),
   }

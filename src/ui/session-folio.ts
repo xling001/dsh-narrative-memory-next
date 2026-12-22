@@ -18,7 +18,7 @@ import {
   type SessionPagePayload,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket, FrameCorners, PROP_ASSETS } from './theme.js'
+import { BotanicalFlourish, CollectorTicket, FrameCorners, PROP_ASSETS } from './components.js'
 
 function extractSessionIdFromProps(props: Record<string, unknown>): string {
   const scope = props['scope'] as Record<string, unknown> | undefined

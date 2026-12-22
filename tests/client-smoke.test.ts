@@ -134,6 +134,84 @@ async function loadBuiltClient(seed: unknown[]): Promise<{
   }
 }
 
+/**
+ * Named state seed builders for GardenArchivePage & GardenVaultPane so adding a new
+ * `useState` hook only updates one helper instead of fragile positional arrays across tests.
+ */
+function gardenSeed(overrides: Partial<{
+  pane: string
+  notice: unknown
+  busy: boolean
+  workspaces: unknown[]
+  selectedWs: string
+  climateDraft: { pitfalls: string; rhythm: string; tone: string }
+  wsSessions: unknown[]
+  previewSession: unknown
+  shelfView: 'books' | 'list'
+  bookChapter: string
+  draftsOpen: boolean
+  archivedOpen: boolean
+  horizon: unknown
+  hStandingDraft: string
+  snapView: unknown
+  usDoc: unknown
+  usDraft: string
+  styleState: unknown
+  styleDraft: unknown
+}> = {}): unknown[] {
+  return [
+    overrides.pane ?? 'workspaces',
+    overrides.notice ?? null,
+    overrides.busy ?? false,
+    overrides.workspaces ?? [],
+    overrides.selectedWs ?? '',
+    overrides.climateDraft ?? { pitfalls: '', rhythm: '', tone: '' },
+    overrides.wsSessions ?? [],
+    overrides.previewSession ?? null,
+    overrides.shelfView ?? 'books',
+    overrides.bookChapter ?? 'now',
+    overrides.draftsOpen ?? false,
+    overrides.archivedOpen ?? false,
+    overrides.horizon ?? null,
+    overrides.hStandingDraft ?? '',
+    overrides.snapView ?? null,
+    overrides.usDoc ?? null,
+    overrides.usDraft ?? '',
+    overrides.styleState ?? null,
+    overrides.styleDraft ?? { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+  ]
+}
+
+function vaultSeed(overrides: Partial<{
+  vaultMemories: unknown[]
+  pinnedInfo: { max: number; active: number }
+  query: string
+  kindFilter: string
+  viewMode: 'list' | 'tickets'
+  expandedIds: Record<string, boolean>
+  hoodById: Record<string, unknown>
+  showSuperseded: boolean
+  confirmDeleteMem: string | null
+  recallMode: boolean
+  busy: boolean
+  notice: string | null
+}> = {}): unknown[] {
+  return [
+    overrides.vaultMemories ?? [],
+    overrides.pinnedInfo ?? { max: 3, active: 0 },
+    overrides.query ?? '',
+    overrides.kindFilter ?? 'all',
+    overrides.viewMode ?? 'tickets',
+    overrides.expandedIds ?? {},
+    overrides.hoodById ?? {},
+    overrides.showSuperseded ?? false,
+    overrides.confirmDeleteMem ?? null,
+    overrides.recallMode ?? false,
+    overrides.busy ?? false,
+    overrides.notice ?? null,
+  ]
+}
+
 describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
   it('registers all 5 DSH seats and injects single-encoded paper grain + dual-theme tokens', async () => {
     const { registrations, styleText } = await loadBuiltClient([])
@@ -249,23 +327,16 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
         contrastExamples: [{ aspect: '情绪停顿', prefer: '话说到一半她安静下来。', avoid: '情绪强度0.7', why: '留白' }],
       },
     }
-    // GardenArchivePage hook order:
-    // 0:pane, 1:notice, 2:busy, 3:workspaces, 4:selectedWs, 5:climateDraft, 6:wsSessions,
-    // 7:previewSession, 8:vaultMemories, 9:pinnedInfo, 10:query, 11:kindFilter, 12:viewMode,
-    // 13:expandedIds, 14:hoodById, 15:horizon, 16:hStandingDraft, 17:snapView, 18:usDoc,
-    // 19:usDraft, 20:styleState, 21:styleDraft
-    const seed = [
-      'garden', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '',
-      corruptedStyle,
-      {
+    const seed = gardenSeed({
+      pane: 'garden',
+      styleState: corruptedStyle,
+      styleDraft: {
         userReferenceLabel: '她',
         personaSupplement: '',
         writingFloorText: '表达落回具体动作。',
         contrastExamples: corruptedStyle.style.contrastExamples,
       },
-    ]
+    })
     const { registrations, resetHooks } = await loadBuiltClient(seed)
     const main = registrations.find((r) => r.slot === 'main')!
     resetHooks()
@@ -417,11 +488,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       },
     }
     const seed: unknown[] = [
-      'settings', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false, false,
+      ...gardenSeed({ pane: 'settings' }),
       settingsPayload,
       {
         standingBudgetTokens: 1600,
@@ -604,11 +671,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       ],
     }
     const seed: unknown[] = [
-      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false, false,
+      ...gardenSeed({ pane: 'dream' }),
       'work',
       sampleBoard,
       sampleJournal,
@@ -681,11 +744,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       warnings: [],
     }
     const doubtSeed: unknown[] = [
-      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false, false,
+      ...gardenSeed({ pane: 'dream' }),
       'work', doubtBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-doubt01', false,
     ]
     const { registrations: regsDoubt, resetHooks: resetDoubt } = await loadBuiltClient(doubtSeed)
@@ -718,11 +777,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       warnings: [],
     }
     const compSeed: unknown[] = [
-      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false, false,
+      ...gardenSeed({ pane: 'dream' }),
       'companion', companionBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-threadc', false,
     ]
     const { registrations: regsComp, resetHooks: resetComp } = await loadBuiltClient(compSeed)
@@ -760,11 +815,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       warnings: [],
     }
     const revisionSeed: unknown[] = [
-      'dream', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false, false,
+      ...gardenSeed({ pane: 'dream' }),
       'work', revisionBoard, { entries: [], limit: 60 }, false, false, revisionId, false, null, false,
     ]
     const { registrations, resetHooks } = await loadBuiltClient(revisionSeed)
@@ -796,10 +847,8 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       },
     ]
     const collapsedSeed: unknown[] = [
-      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      sampleMemories, { max: 3, active: 0 }, '', 'all', 'list', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      ...gardenSeed({ pane: 'vault' }),
+      ...vaultSeed({ vaultMemories: sampleMemories, viewMode: 'list' }),
     ]
     const { registrations, resetHooks } = await loadBuiltClient(collapsedSeed)
     const main = registrations.find((r) => r.slot === 'main')!
@@ -808,8 +857,14 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(collapsedText).toContain('名录里的第一条手记')
     expect(collapsedText).not.toContain('这段正文只有在点开这条名录行时才应该展开显示')
 
-    const expandedSeed = [...collapsedSeed]
-    expandedSeed[13] = { 'note-20261214-aa11-测试折叠': true }
+    const expandedSeed: unknown[] = [
+      ...gardenSeed({ pane: 'vault' }),
+      ...vaultSeed({
+        vaultMemories: sampleMemories,
+        viewMode: 'list',
+        expandedIds: { 'note-20261214-aa11-测试折叠': true },
+      }),
+    ]
     const { registrations: regs2, resetHooks: reset2 } = await loadBuiltClient(expandedSeed)
     const main2 = regs2.find((r) => r.slot === 'main')!
     reset2()
@@ -818,20 +873,17 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
   })
 
   it('diffs Horizon snapshots by parsed prose only without YAML frontmatter noise', async () => {
-    const horizonSeed: unknown[] = [
-      'horizon', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      { standing: '现在的底盘', season: '现在的主线', version: 2, seasonMaxChars: 300, snapshots: ['horizon-v1.md'] },
-      '现在的底盘',
-      {
+    const horizonSeed = gardenSeed({
+      pane: 'horizon',
+      horizon: { standing: '现在的底盘', season: '现在的主线', version: 2, seasonMaxChars: 300, snapshots: ['horizon-v1.md'] },
+      hStandingDraft: '现在的底盘',
+      snapView: {
         name: 'horizon-v1.md',
         content: '---\nlast_edited_by: human\nversion: 1\n---\n\n## 常驻底盘\n<!-- narrative:horizon-standing:start -->\n旧版底盘\n<!-- narrative:horizon-standing:end -->',
         standing: '旧版底盘',
         season: '现在的主线',
       },
-      null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-    ]
+    })
     const { registrations, resetHooks } = await loadBuiltClient(horizonSeed)
     const main = registrations.find((r) => r.slot === 'main')!
     resetHooks()
@@ -875,11 +927,8 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       },
     ]
     const hiddenSeed: unknown[] = [
-      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      mixedMemories, { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null,
+      ...gardenSeed({ pane: 'vault' }),
+      ...vaultSeed({ vaultMemories: mixedMemories, showSuperseded: false }),
     ]
     const { registrations, resetHooks } = await loadBuiltClient(hiddenSeed)
     const main = registrations.find((r) => r.slot === 'main')!
@@ -889,8 +938,10 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(hiddenText).not.toContain('被标作废的错误记录')
     expect(hiddenText).toContain('显示已作废/冷库 (1)')
 
-    const shownSeed = [...hiddenSeed]
-    shownSeed[22] = true
+    const shownSeed: unknown[] = [
+      ...gardenSeed({ pane: 'vault' }),
+      ...vaultSeed({ vaultMemories: mixedMemories, showSuperseded: true }),
+    ]
     const { registrations: regs2, resetHooks: reset2 } = await loadBuiltClient(shownSeed)
     const main2 = regs2.find((r) => r.slot === 'main')!
     reset2()
@@ -946,13 +997,13 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       memories: [],
       climate: null,
     }
-    const seed: unknown[] = [
-      'workspaces', null, false, wsList, 'dshproject', { pitfalls: '', rhythm: '', tone: '' }, wsSessions, previewBook,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now',
-    ]
+    const seed = gardenSeed({
+      pane: 'workspaces',
+      workspaces: wsList,
+      selectedWs: 'dshproject',
+      wsSessions,
+      previewSession: previewBook,
+    })
     const { registrations, styleText, resetHooks } = await loadBuiltClient(seed)
     const main = registrations.find((r) => r.slot === 'main')!
     resetHooks()
@@ -1020,14 +1071,11 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(sidebarImgs.some((s) => s.includes('/assets/stamp-'))).toBe(false)
 
     // Left Vault wall displays gilded collector's postage stamps & brass key
-    const vaultSeed: unknown[] = [
-      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      sampleSession.data.decisions, { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now',
+    const vSeed: unknown[] = [
+      ...gardenSeed({ pane: 'vault' }),
+      ...vaultSeed({ vaultMemories: sampleSession.data.decisions }),
     ]
-    const { registrations: vRegs, resetHooks: vReset } = await loadBuiltClient(vaultSeed)
+    const { registrations: vRegs, resetHooks: vReset } = await loadBuiltClient(vSeed)
     const main = vRegs.find((r) => r.slot === 'main')!
     vReset()
     const vaultImgs = imgSrcsOf({ type: main.component, props: {}, children: [] })
@@ -1036,13 +1084,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
   })
 
   it('renders 03 Atlas memory constellation workbench with inferred edges, path finder, and metabolism lens', async () => {
-    const atlasSeed: unknown[] = [
-      'atlas', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now',
-    ]
+    const atlasSeed = gardenSeed({ pane: 'atlas' })
     const { registrations, styleText, resetHooks } = await loadBuiltClient(atlasSeed)
     const main = registrations.find((r) => r.slot === 'main')!
     resetHooks()
@@ -1082,13 +1124,14 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       { id: 'ns-20261214-3c2c9e', shortId: '3c2c9e', title: '只点开过的草稿', track: 'work', preset: 'engineering', status: 'dirty', turnCount: 1, sceneCount: 0, updatedAt: '2026-12-14T15:10:00.000Z', formed: false },
       { id: 'ns-20261214-aaaaaa', shortId: 'aaaaaa', title: '已移出的书', track: 'work', preset: 'engineering', status: 'archived', turnCount: 6, sceneCount: 0, updatedAt: '2026-12-14T15:05:00.000Z', formed: true },
     ]
-    const seed: unknown[] = [
-      'workspaces', null, false, wsList, 'dshproject', { pitfalls: '', rhythm: '', tone: '' }, wsSessions, null,
-      [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false,
-    ]
+    const seed = gardenSeed({
+      pane: 'workspaces',
+      workspaces: wsList,
+      selectedWs: 'dshproject',
+      wsSessions,
+      draftsOpen: false,
+      archivedOpen: false,
+    })
     const { registrations, styleText, resetHooks } = await loadBuiltClient(seed)
     const main = registrations.find((r) => r.slot === 'main')!
     resetHooks()
@@ -1100,9 +1143,14 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(collapsedText).not.toContain('只点开过的草稿')
     expect(collapsedText).not.toContain('已移出的书')
 
-    const expandedSeed = [...seed]
-    expandedSeed[26] = true
-    expandedSeed[27] = true
+    const expandedSeed = gardenSeed({
+      pane: 'workspaces',
+      workspaces: wsList,
+      selectedWs: 'dshproject',
+      wsSessions,
+      draftsOpen: true,
+      archivedOpen: true,
+    })
     const { registrations: regs2, resetHooks: reset2 } = await loadBuiltClient(expandedSeed)
     const main2 = regs2.find((r) => r.slot === 'main')!
     reset2()
@@ -1116,11 +1164,8 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
 
   it('renders 02 Vault recall sandbox preview and right sidebar empty-state refresh recovery', async () => {
     const recallSeed: unknown[] = [
-      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
-      [], { max: 3, active: 0 }, '红线', 'all', 'tickets', {}, {},
-      null, '', null, null, '', null,
-      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false, true,
+      ...gardenSeed({ pane: 'vault' }),
+      ...vaultSeed({ query: '红线', recallMode: true }),
       'work', false,
       {
         query: '红线',

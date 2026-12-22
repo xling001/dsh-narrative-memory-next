@@ -207,246 +207,18 @@ window.__ModuleLoader__.load({
     }
     // ── theme.js ───────────────────────────────────────────
     /**
-     * Classical Editorial & «Library of Babel» Design System (`src/ui/theme.ts`):
-     *  - Dual theme: Midnight Gilded (`午夜鎏金`) + Warm Cotton (`暖棉纸`)
-     *  - Double-hairline editorial masthead & subtle Baroque corner filigree
-     *  - «One Session, One Book» full-bleed gilded hardcover shelf & 5-chapter reader
-     *  - Scalloped collector's tickets (clean full-width in right sidebar; dark-ground gilded postage stamps in Vault)
-     *  - Crimson-gold 1-hop relationship drawer, antique wax seal / brass key props, and Memory Constellation styling
+     * Classical Editorial & «Library of Babel» Stylesheet (`src/ui/theme.ts`):
+     *  - Dual theme tokens: Midnight Gilded (`午夜鎏金`) + Warm Cotton (`暖棉纸`)
+     *  - Double-hairline editorial masthead, hardcover book shelf, collector's tickets,
+     *    constellation atlas, dream timeline, and quiet editorial motion.
+     *  - Shared React components live in `src/ui/components.ts`.
      */
-
     /** Single-encoded `#` (%23g) fractal paper grain — NEVER double-encode (%2523). */
     const PAPER_GRAIN_SVG = 'data:image/svg+xml,' +
         "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'>" +
         "<filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/>" +
         "<feColorMatrix type='saturate' values='0'/></filter>" +
         "<rect width='100%25' height='100%25' filter='url(%23g)' opacity='0.045'/></svg>";
-    /** Sidebar icon: minimalist book-and-sprig line crest. */
-    function GardenIcon(props) {
-        const s = props.size ?? 18;
-        return h('svg', {
-            width: s,
-            height: s,
-            viewBox: '0 0 20 20',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 1.3,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-            'aria-hidden': 'true',
-        }, h('path', { d: 'M4.5 3.5h8.5a2 2 0 0 1 2 2v11l-3.2-1.8L8.5 16.5H4.5z' }), h('path', { d: 'M10 12.2C10 9.6 11.4 7.8 13.5 6.8' }), h('path', { d: 'M10 10.6C8.6 9.9 7.7 8.9 7.4 7.6' }), h('circle', { cx: 13.8, cy: 6.4, r: 0.9, fill: 'currentColor', stroke: 'none' }));
-    }
-    /** Symmetrical gilded botanical scrollwork flanking mastheads and section dividers. */
-    function BotanicalFlourish(props) {
-        const w = props.wide ? 136 : 74;
-        const sprig = (flip) => h('svg', {
-            width: w,
-            height: 20,
-            viewBox: '0 0 112 20',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 0.9,
-            strokeLinecap: 'round',
-            className: 'nm-flourish-svg',
-            style: flip ? { transform: 'scaleX(-1)' } : undefined,
-            'aria-hidden': 'true',
-        }, h('path', { d: 'M2 10 C22 10, 44 10, 106 10' }), h('path', { d: 'M18 10 C26 3, 38 3, 46 8.5' }), h('path', { d: 'M32 10 C40 17, 52 17, 60 11.5' }), h('path', { d: 'M56 10 C64 4, 76 4, 83 9' }), h('path', { d: 'M72 10 C78 15, 88 15, 94 11', opacity: 0.7 }), h('path', { d: 'M94 10 C98 7, 102 7, 105 10 C102 13, 98 13, 94 10' }), h('circle', { cx: 108, cy: 10, r: 1.4, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 46, cy: 5, r: 0.9, fill: 'currentColor', stroke: 'none', opacity: 0.7 }));
-        return h('div', { className: 'nm-flourish' }, sprig(false), props.label
-            ? h('span', { className: 'nm-flourish-label' }, props.label)
-            : h('span', { className: 'nm-flourish-dot' }, '❖'), sprig(true));
-    }
-    /** Classical fine-line engraved emblem per memory kind. */
-    function SpecimenCrest(props) {
-        const k = props.kind;
-        let paths;
-        if (k === 'decision') {
-            paths = [
-                h('circle', { cx: 6.8, cy: 10, r: 3.4 }),
-                h('circle', { cx: 6.8, cy: 10, r: 1.1, fill: 'currentColor', stroke: 'none' }),
-                h('path', { d: 'M10.2 10h7.4M14.8 10v2.8M17.2 10v2.1' }),
-            ];
-        }
-        else if (k === 'verbatim') {
-            paths = [
-                h('circle', { cx: 10, cy: 10, r: 5.5, opacity: 0.55 }),
-                h('path', { d: 'M10 2.6v14.8M2.6 10h14.8' }),
-                h('path', { d: 'M6.2 6.2l7.6 7.6M13.8 6.2l-7.6 7.6', opacity: 0.4 }),
-                h('circle', { cx: 10, cy: 10, r: 1.6, fill: 'currentColor', stroke: 'none' }),
-            ];
-        }
-        else if (k === 'habit') {
-            paths = [
-                h('circle', { cx: 10, cy: 10, r: 6.2, opacity: 0.45 }),
-                h('path', { d: 'M11.6 5.2a4.9 4.9 0 1 0 0 9.6 3.7 3.7 0 1 1 0-9.6z' }),
-                h('circle', { cx: 14.8, cy: 6.4, r: 0.9, fill: 'currentColor', stroke: 'none' }),
-            ];
-        }
-        else if (k === 'motif') {
-            paths = [
-                h('path', { d: 'M3.5 15.5 C7 11, 13 9, 16.5 4.5' }),
-                h('path', { d: 'M3.5 4.5 C8 8, 12 12, 16.5 15.5', opacity: 0.65 }),
-                h('circle', { cx: 10, cy: 10, r: 1.7 }),
-            ];
-        }
-        else {
-            paths = [
-                h('path', { d: 'M4.5 15.5 C7 10, 11 7, 15.5 3.8' }),
-                h('path', { d: 'M7.2 11.8 L5.1 9.6M9.8 9.4 L7.8 7.2M12.2 7.2 L10.4 5.2' }),
-                h('path', { d: 'M8.4 11.6 L11.2 12.4M10.8 9.2 L13.4 9.9' }),
-            ];
-        }
-        return h('svg', {
-            width: 19,
-            height: 19,
-            viewBox: '0 0 20 20',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 1.05,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-            className: 'nm-crest',
-            'aria-hidden': 'true',
-        }, ...paths);
-    }
-    /** 1-Hop Forking Path Botanical Relationship Drawer. */
-    function ForkingPathGraph(props) {
-        if (props.loading) {
-            return h('div', { className: 'nm-forkpath nm-muted' }, '正在读取关联条目…');
-        }
-        if (props.edges.length === 0) {
-            return h('div', { className: 'nm-forkpath nm-muted' }, '暂无关联条目。');
-        }
-        return h('div', { className: 'nm-forkpath' }, h('div', { className: 'nm-forkhead' }, '✦ 关联脉络'), ...props.edges.map((edge, idx) => h('div', { key: `${edge.relation}-${edge.targetId}-${String(idx)}`, className: 'nm-forkrow' }, h('svg', {
-            width: 26,
-            height: 30,
-            viewBox: '0 0 26 30',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 0.95,
-            className: 'nm-forkvine',
-            'aria-hidden': 'true',
-        }, h('path', { d: 'M6 0 L6 15 C6 21, 13 21, 21 21' }), h('circle', { cx: 21, cy: 21, r: 2.3, fill: 'currentColor', stroke: 'none' }), h('path', { d: 'M6 10 C10 8, 13 6, 14 3.5', opacity: 0.65 }), h('path', { d: 'M6 16 C3 14, 2 12, 2.5 9.5', opacity: 0.45 })), h('button', {
-            type: 'button',
-            className: `nm-forkcard ${edge.relation === 'superseded_by' ? 'nm-forkwarn' : ''}`,
-            onClick: () => props.onJump?.(edge),
-        }, h('div', { className: 'nm-forkmeta' }, h('span', { className: 'nm-forkrel' }, relationLabel(edge.relation)), h('span', { className: 'nm-forktitle' }, edge.label)), edge.excerpt ? h('div', { className: 'nm-forkexcerpt' }, edge.excerpt) : null))));
-    }
-    /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card (optional gilded stamp for Vault wall). */
-    function CollectorTicket(props) {
-        const m = props.memory;
-        const stamp = props.showStamp ? pickStampPlate(m.kind) : null;
-        const parts = m.body.split(/\n(?=##\s+后来再看)/);
-        const mainBody = parts[0] ?? m.body;
-        const revisits = parts.slice(1);
-        const proseChildren = [
-            h('p', { className: 'nm-ticket-body' }, mainBody.trim()),
-            m.quote
-                ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), m.quote)
-                : null,
-            m.supersededReason
-                ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
-                : null,
-            ...revisits.map((rev, idx) => h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim())),
-        ];
-        return h('article', {
-            className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' || m.status === 'archived' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
-        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'archived' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '冷库') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), stamp
-            ? h('div', { className: 'nm-ticket-stage' }, h('div', { className: 'nm-ticket-prose' }, ...proseChildren), h('div', { className: 'nm-ticket-stamp-frame', 'aria-hidden': 'true' }, h('img', {
-                className: 'nm-ticket-stamp-img',
-                src: assetUrl(stamp.file),
-                alt: '',
-                loading: 'lazy',
-                decoding: 'async',
-            })))
-            : h('div', { className: 'nm-ticket-prose' }, ...proseChildren), props.neighborhood !== undefined && props.neighborhood !== null
-            ? h(ForkingPathGraph, {
-                edges: props.neighborhood,
-                loading: Boolean(props.neighborhoodLoading),
-                onJump: props.onJumpEdge,
-            })
-            : null, h('footer', { className: 'nm-ticket-stub' }, h('span', { className: 'nm-stub-code' }, `NO. ${shortTicketCode(m.id)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${provLabel(m.provenance)} · ${trackLabel(m.track)}`), h('div', { className: 'nm-stub-actions' }, props.actions ?? null))));
-    }
-    /** «One Session, One Book» Full-Bleed Gilded Hardcover Book Cover Card. */
-    function SessionBookCard(props) {
-        const s = props.session;
-        const ed = pickBookEdition(s.id);
-        const dateLabel = s.updatedAt ? s.updatedAt.slice(5, 10).replace('-', '.') : '';
-        return h('button', {
-            type: 'button',
-            className: `nm-book-card nm-ed-${ed.key} ${props.active ? 'nm-book-open' : ''} ${s.status === 'sealed' ? 'nm-book-sealed' : ''}`,
-            onClick: props.onOpen,
-        }, h('img', {
-            className: 'nm-book-img',
-            src: assetUrl(ed.coverFile),
-            alt: '',
-            loading: 'lazy',
-            decoding: 'async',
-        }), h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }), h('div', { className: 'nm-book-overlay' }, h('div', { className: 'nm-book-top' }, h('span', { className: 'nm-book-pill' }, ed.motifName), h('span', { className: 'nm-book-pill' }, trackLabel(s.track))), h('div', { className: 'nm-book-caption' }, h('div', { className: 'nm-book-title' }, s.title), h('div', { className: 'nm-book-foot' }, h('span', null, `${String(s.turnCount)} 轮`), h('span', null, `${dateLabel || s.shortId}`)))));
-    }
-    /** Opened Hardcover Session Book with table of contents & categorized chapter browsing. */
-    function OpenBookFolio(props) {
-        const s = props.session;
-        const ed = pickBookEdition(s.id);
-        const ch = props.chapter;
-        const chapters = [
-            { key: 'now', label: '此刻在场', empty: !s.page.now && !s.page.open && !s.page.facts },
-            { key: 'notes', label: '页边批注', count: s.notes.length, empty: s.notes.length === 0 },
-            { key: 'decisions', label: '决定账本', count: s.decisions.length, empty: s.decisions.length === 0 },
-            { key: 'scenes', label: '第一现场', count: s.scenes.length, empty: s.scenes.length === 0 },
-            { key: 'memories', label: '本场手记', count: s.memories.length, empty: s.memories.length === 0 },
-        ];
-        let chapterBody;
-        if (ch === 'now') {
-            chapterBody = h('div', null, h('p', { className: 'nm-ticket-body' }, s.page.now || '（这场对话的此刻在场尚未起笔。）'), s.page.open
-                ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场未完'), h('p', { className: 'nm-ticket-body' }, s.page.open))
-                : null, s.page.facts
-                ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场更正'), h('p', { className: 'nm-ticket-body' }, s.page.facts))
-                : null);
-        }
-        else if (ch === 'notes') {
-            chapterBody =
-                s.notes.length === 0
-                    ? h('div', { className: 'nm-muted' }, '这场尚无页边批注。')
-                    : h('div', null, ...s.notes.map((n) => h('div', { key: `bn-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
-                        ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `br-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
-                        : null)));
-        }
-        else if (ch === 'decisions') {
-            chapterBody =
-                s.decisions.length === 0
-                    ? h('div', { className: 'nm-muted' }, '这场尚无沉淀的决定。')
-                    : h('div', null, ...s.decisions.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
-        }
-        else if (ch === 'scenes') {
-            chapterBody =
-                s.scenes.length === 0
-                    ? h('div', { className: 'nm-muted' }, '这场尚无抓取的第一现场。')
-                    : h('div', null, ...s.scenes.map((sc) => h('div', { key: sc.id, className: 'nm-note-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, `第 ${String(sc.turn)} 轮`), h('strong', null, sc.title)), h('p', { className: 'nm-ticket-body', style: { marginTop: '4px' } }, sc.body), sc.quote ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), sc.quote) : null)));
-        }
-        else {
-            chapterBody =
-                s.memories.length === 0
-                    ? h('div', { className: 'nm-muted' }, '这场尚无提炼的跨会话手记。')
-                    : h('div', null, ...s.memories.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
-        }
-        return h('article', { className: `nm-open-book nm-ed-${ed.key}` }, h(FrameCorners, null), h('header', { className: 'nm-open-book-head' }, h('div', { className: 'nm-open-book-cover' }, h('img', {
-            className: 'nm-open-book-thumb',
-            src: assetUrl(ed.coverFile),
-            alt: '',
-            decoding: 'async',
-        })), h('div', { style: { flex: '1', minWidth: '0' } }, h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`), h('h3', { className: 'nm-open-book-title' }, s.title)), h('div', { className: 'nm-row' }, props.onDeleteEmpty !== undefined
-            ? h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: props.onDeleteEmpty }, '删除此册')
-            : null, props.onArchive !== undefined
-            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onArchive }, '移出书架')
-            : null, props.onRestore !== undefined
-            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onRestore }, '放回书架')
-            : null, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书'))), h('nav', { className: 'nm-book-toc', 'aria-label': '书内目录' }, ...chapters.map((item) => h('button', {
-            key: item.key,
-            type: 'button',
-            className: `nm-book-chbtn ${ch === item.key ? 'nm-on' : ''} ${item.empty ? 'nm-ch-empty' : ''}`,
-            onClick: () => props.onSelectChapter(item.key),
-        }, item.label, item.count !== undefined ? h('span', { className: 'nm-ch-count' }, String(item.count)) : null))), h('div', { className: 'nm-open-book-body' }, chapterBody));
-    }
     const CLIENT_CSS = `
     .nm-page, .nm-tab {
       color-scheme: dark;
@@ -1544,6 +1316,242 @@ window.__ModuleLoader__.load({
       .nm-frame { animation: none !important; }
     }
     `;
+    // ── components.js ───────────────────────────────────────────
+    /**
+     * Shared Classical Editorial UI Components (`src/ui/components.ts`):
+     *  - Sidebar crest icon (`GardenIcon`), symmetrical scrollwork (`BotanicalFlourish`),
+     *    and fine-line memory emblems (`SpecimenCrest`)
+     *  - 1-hop relationship drawer (`ForkingPathGraph`)
+     *  - Library of Babel collector's ticket card (`CollectorTicket`)
+     *  - «One Session, One Book» hardcover cover (`SessionBookCard`) and 5-chapter reader (`OpenBookFolio`)
+     */
+
+    /** Sidebar icon: minimalist book-and-sprig line crest. */
+    function GardenIcon(props) {
+        const s = props.size ?? 18;
+        return h('svg', {
+            width: s,
+            height: s,
+            viewBox: '0 0 20 20',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.3,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+        }, h('path', { d: 'M4.5 3.5h8.5a2 2 0 0 1 2 2v11l-3.2-1.8L8.5 16.5H4.5z' }), h('path', { d: 'M10 12.2C10 9.6 11.4 7.8 13.5 6.8' }), h('path', { d: 'M10 10.6C8.6 9.9 7.7 8.9 7.4 7.6' }), h('circle', { cx: 13.8, cy: 6.4, r: 0.9, fill: 'currentColor', stroke: 'none' }));
+    }
+    /** Symmetrical gilded botanical scrollwork flanking mastheads and section dividers. */
+    function BotanicalFlourish(props) {
+        const w = props.wide ? 136 : 74;
+        const sprig = (flip) => h('svg', {
+            width: w,
+            height: 20,
+            viewBox: '0 0 112 20',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 0.9,
+            strokeLinecap: 'round',
+            className: 'nm-flourish-svg',
+            style: flip ? { transform: 'scaleX(-1)' } : undefined,
+            'aria-hidden': 'true',
+        }, h('path', { d: 'M2 10 C22 10, 44 10, 106 10' }), h('path', { d: 'M18 10 C26 3, 38 3, 46 8.5' }), h('path', { d: 'M32 10 C40 17, 52 17, 60 11.5' }), h('path', { d: 'M56 10 C64 4, 76 4, 83 9' }), h('path', { d: 'M72 10 C78 15, 88 15, 94 11', opacity: 0.7 }), h('path', { d: 'M94 10 C98 7, 102 7, 105 10 C102 13, 98 13, 94 10' }), h('circle', { cx: 108, cy: 10, r: 1.4, fill: 'currentColor', stroke: 'none' }), h('circle', { cx: 46, cy: 5, r: 0.9, fill: 'currentColor', stroke: 'none', opacity: 0.7 }));
+        return h('div', { className: 'nm-flourish' }, sprig(false), props.label
+            ? h('span', { className: 'nm-flourish-label' }, props.label)
+            : h('span', { className: 'nm-flourish-dot' }, '❖'), sprig(true));
+    }
+    /** Classical fine-line engraved emblem per memory kind. */
+    function SpecimenCrest(props) {
+        const k = props.kind;
+        let paths;
+        if (k === 'decision') {
+            paths = [
+                h('circle', { cx: 6.8, cy: 10, r: 3.4 }),
+                h('circle', { cx: 6.8, cy: 10, r: 1.1, fill: 'currentColor', stroke: 'none' }),
+                h('path', { d: 'M10.2 10h7.4M14.8 10v2.8M17.2 10v2.1' }),
+            ];
+        }
+        else if (k === 'verbatim') {
+            paths = [
+                h('circle', { cx: 10, cy: 10, r: 5.5, opacity: 0.55 }),
+                h('path', { d: 'M10 2.6v14.8M2.6 10h14.8' }),
+                h('path', { d: 'M6.2 6.2l7.6 7.6M13.8 6.2l-7.6 7.6', opacity: 0.4 }),
+                h('circle', { cx: 10, cy: 10, r: 1.6, fill: 'currentColor', stroke: 'none' }),
+            ];
+        }
+        else if (k === 'habit') {
+            paths = [
+                h('circle', { cx: 10, cy: 10, r: 6.2, opacity: 0.45 }),
+                h('path', { d: 'M11.6 5.2a4.9 4.9 0 1 0 0 9.6 3.7 3.7 0 1 1 0-9.6z' }),
+                h('circle', { cx: 14.8, cy: 6.4, r: 0.9, fill: 'currentColor', stroke: 'none' }),
+            ];
+        }
+        else if (k === 'motif') {
+            paths = [
+                h('path', { d: 'M3.5 15.5 C7 11, 13 9, 16.5 4.5' }),
+                h('path', { d: 'M3.5 4.5 C8 8, 12 12, 16.5 15.5', opacity: 0.65 }),
+                h('circle', { cx: 10, cy: 10, r: 1.7 }),
+            ];
+        }
+        else {
+            paths = [
+                h('path', { d: 'M4.5 15.5 C7 10, 11 7, 15.5 3.8' }),
+                h('path', { d: 'M7.2 11.8 L5.1 9.6M9.8 9.4 L7.8 7.2M12.2 7.2 L10.4 5.2' }),
+                h('path', { d: 'M8.4 11.6 L11.2 12.4M10.8 9.2 L13.4 9.9' }),
+            ];
+        }
+        return h('svg', {
+            width: 19,
+            height: 19,
+            viewBox: '0 0 20 20',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.05,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            className: 'nm-crest',
+            'aria-hidden': 'true',
+        }, ...paths);
+    }
+    /** 1-Hop Forking Path Botanical Relationship Drawer. */
+    function ForkingPathGraph(props) {
+        if (props.loading) {
+            return h('div', { className: 'nm-forkpath nm-muted' }, '正在读取关联条目…');
+        }
+        if (props.edges.length === 0) {
+            return h('div', { className: 'nm-forkpath nm-muted' }, '暂无关联条目。');
+        }
+        return h('div', { className: 'nm-forkpath' }, h('div', { className: 'nm-forkhead' }, '✦ 关联脉络'), ...props.edges.map((edge, idx) => h('div', { key: `${edge.relation}-${edge.targetId}-${String(idx)}`, className: 'nm-forkrow' }, h('svg', {
+            width: 26,
+            height: 30,
+            viewBox: '0 0 26 30',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 0.95,
+            className: 'nm-forkvine',
+            'aria-hidden': 'true',
+        }, h('path', { d: 'M6 0 L6 15 C6 21, 13 21, 21 21' }), h('circle', { cx: 21, cy: 21, r: 2.3, fill: 'currentColor', stroke: 'none' }), h('path', { d: 'M6 10 C10 8, 13 6, 14 3.5', opacity: 0.65 }), h('path', { d: 'M6 16 C3 14, 2 12, 2.5 9.5', opacity: 0.45 })), h('button', {
+            type: 'button',
+            className: `nm-forkcard ${edge.relation === 'superseded_by' ? 'nm-forkwarn' : ''}`,
+            onClick: () => props.onJump?.(edge),
+        }, h('div', { className: 'nm-forkmeta' }, h('span', { className: 'nm-forkrel' }, relationLabel(edge.relation)), h('span', { className: 'nm-forktitle' }, edge.label)), edge.excerpt ? h('div', { className: 'nm-forkexcerpt' }, edge.excerpt) : null))));
+    }
+    /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card (optional gilded stamp for Vault wall). */
+    function CollectorTicket(props) {
+        const m = props.memory;
+        const stamp = props.showStamp ? pickStampPlate(m.kind) : null;
+        const parts = m.body.split(/\n(?=##\s+后来再看)/);
+        const mainBody = parts[0] ?? m.body;
+        const revisits = parts.slice(1);
+        const proseChildren = [
+            h('p', { className: 'nm-ticket-body' }, mainBody.trim()),
+            m.quote
+                ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), m.quote)
+                : null,
+            m.supersededReason
+                ? h('div', { className: 'nm-voidnote' }, `作废理由：${m.supersededReason}`)
+                : null,
+            ...revisits.map((rev, idx) => h('div', { key: `rev-${String(idx)}`, className: 'nm-revisit-box' }, rev.trim())),
+        ];
+        return h('article', {
+            className: `nm-collector-ticket nm-kind-${m.kind} ${m.status === 'superseded' || m.status === 'archived' ? 'nm-ticket-void' : ''} ${m.pinned ? 'nm-ticket-pinned' : ''}`,
+        }, h('div', { className: 'nm-ticket-inner' }, h('header', { className: 'nm-ticket-head' }, h('span', { className: 'nm-crest-badge' }, h(SpecimenCrest, { kind: m.kind })), h('span', { className: 'nm-ticket-title' }, m.title), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), m.status === 'superseded' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '已作废') : null, m.status === 'archived' ? h('span', { className: 'nm-stamp nm-stamp-void' }, '冷库') : null, m.status === 'digested' ? h('span', { className: 'nm-stamp' }, '已织合') : null), stamp
+            ? h('div', { className: 'nm-ticket-stage' }, h('div', { className: 'nm-ticket-prose' }, ...proseChildren), h('div', { className: 'nm-ticket-stamp-frame', 'aria-hidden': 'true' }, h('img', {
+                className: 'nm-ticket-stamp-img',
+                src: assetUrl(stamp.file),
+                alt: '',
+                loading: 'lazy',
+                decoding: 'async',
+            })))
+            : h('div', { className: 'nm-ticket-prose' }, ...proseChildren), props.neighborhood !== undefined && props.neighborhood !== null
+            ? h(ForkingPathGraph, {
+                edges: props.neighborhood,
+                loading: Boolean(props.neighborhoodLoading),
+                onJump: props.onJumpEdge,
+            })
+            : null, h('footer', { className: 'nm-ticket-stub' }, h('span', { className: 'nm-stub-code' }, `NO. ${shortTicketCode(m.id)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${provLabel(m.provenance)} · ${trackLabel(m.track)}`), h('div', { className: 'nm-stub-actions' }, props.actions ?? null))));
+    }
+    /** «One Session, One Book» Full-Bleed Gilded Hardcover Book Cover Card. */
+    function SessionBookCard(props) {
+        const s = props.session;
+        const ed = pickBookEdition(s.id);
+        const dateLabel = s.updatedAt ? s.updatedAt.slice(5, 10).replace('-', '.') : '';
+        return h('button', {
+            type: 'button',
+            className: `nm-book-card nm-ed-${ed.key} ${props.active ? 'nm-book-open' : ''} ${s.status === 'sealed' ? 'nm-book-sealed' : ''}`,
+            onClick: props.onOpen,
+        }, h('img', {
+            className: 'nm-book-img',
+            src: assetUrl(ed.coverFile),
+            alt: '',
+            loading: 'lazy',
+            decoding: 'async',
+        }), h('span', { className: 'nm-book-spine', 'aria-hidden': 'true' }), h('div', { className: 'nm-book-overlay' }, h('div', { className: 'nm-book-top' }, h('span', { className: 'nm-book-pill' }, ed.motifName), h('span', { className: 'nm-book-pill' }, trackLabel(s.track))), h('div', { className: 'nm-book-caption' }, h('div', { className: 'nm-book-title' }, s.title), h('div', { className: 'nm-book-foot' }, h('span', null, `${String(s.turnCount)} 轮`), h('span', null, `${dateLabel || s.shortId}`)))));
+    }
+    /** Opened Hardcover Session Book with table of contents & categorized chapter browsing. */
+    function OpenBookFolio(props) {
+        const s = props.session;
+        const ed = pickBookEdition(s.id);
+        const ch = props.chapter;
+        const chapters = [
+            { key: 'now', label: '此刻在场', empty: !s.page.now && !s.page.open && !s.page.facts },
+            { key: 'notes', label: '页边批注', count: s.notes.length, empty: s.notes.length === 0 },
+            { key: 'decisions', label: '决定账本', count: s.decisions.length, empty: s.decisions.length === 0 },
+            { key: 'scenes', label: '第一现场', count: s.scenes.length, empty: s.scenes.length === 0 },
+            { key: 'memories', label: '本场手记', count: s.memories.length, empty: s.memories.length === 0 },
+        ];
+        let chapterBody;
+        if (ch === 'now') {
+            chapterBody = h('div', null, h('p', { className: 'nm-ticket-body' }, s.page.now || '（这场对话的此刻在场尚未起笔。）'), s.page.open
+                ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场未完'), h('p', { className: 'nm-ticket-body' }, s.page.open))
+                : null, s.page.facts
+                ? h('div', { style: { marginTop: '10px' } }, h('div', { className: 'nm-sec-sub' }, '本场更正'), h('p', { className: 'nm-ticket-body' }, s.page.facts))
+                : null);
+        }
+        else if (ch === 'notes') {
+            chapterBody =
+                s.notes.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无页边批注。')
+                    : h('div', null, ...s.notes.map((n) => h('div', { key: `bn-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
+                        ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `br-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
+                        : null)));
+        }
+        else if (ch === 'decisions') {
+            chapterBody =
+                s.decisions.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无沉淀的决定。')
+                    : h('div', null, ...s.decisions.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
+        }
+        else if (ch === 'scenes') {
+            chapterBody =
+                s.scenes.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无抓取的第一现场。')
+                    : h('div', null, ...s.scenes.map((sc) => h('div', { key: sc.id, className: 'nm-note-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, `第 ${String(sc.turn)} 轮`), h('strong', null, sc.title)), h('p', { className: 'nm-ticket-body', style: { marginTop: '4px' } }, sc.body), sc.quote ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), sc.quote) : null)));
+        }
+        else {
+            chapterBody =
+                s.memories.length === 0
+                    ? h('div', { className: 'nm-muted' }, '这场尚无提炼的跨会话手记。')
+                    : h('div', null, ...s.memories.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
+        }
+        return h('article', { className: `nm-open-book nm-ed-${ed.key}` }, h(FrameCorners, null), h('header', { className: 'nm-open-book-head' }, h('div', { className: 'nm-open-book-cover' }, h('img', {
+            className: 'nm-open-book-thumb',
+            src: assetUrl(ed.coverFile),
+            alt: '',
+            decoding: 'async',
+        })), h('div', { style: { flex: '1', minWidth: '0' } }, h('div', { className: 'nm-sec-sub' }, `${s.id} · ${trackLabel(s.track)} · 共 ${String(s.turnCount)} 轮 · ${ed.motifName}`), h('h3', { className: 'nm-open-book-title' }, s.title)), h('div', { className: 'nm-row' }, props.onDeleteEmpty !== undefined
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: props.onDeleteEmpty }, '删除此册')
+            : null, props.onArchive !== undefined
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onArchive }, '移出书架')
+            : null, props.onRestore !== undefined
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onRestore }, '放回书架')
+            : null, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: props.onClose }, '合上此书'))), h('nav', { className: 'nm-book-toc', 'aria-label': '书内目录' }, ...chapters.map((item) => h('button', {
+            key: item.key,
+            type: 'button',
+            className: `nm-book-chbtn ${ch === item.key ? 'nm-on' : ''} ${item.empty ? 'nm-ch-empty' : ''}`,
+            onClick: () => props.onSelectChapter(item.key),
+        }, item.label, item.count !== undefined ? h('span', { className: 'nm-ch-count' }, String(item.count)) : null))), h('div', { className: 'nm-open-book-body' }, chapterBody));
+    }
     // ── atlas-geometry.js ───────────────────────────────────────────
     /**
      * Pure geometry for «03 图谱» card-pill constellation (`src/ui/atlas-geometry.ts`).
@@ -2654,6 +2662,259 @@ window.__ModuleLoader__.load({
                 }, '牵起关联线'))
                 : null))
             : null);
+    }
+    // ── garden-vault.js ───────────────────────────────────────────
+    /**
+     * «02 全库» Babel Collector's Vault & Read-Only Recall Sandbox (`src/ui/garden-vault.ts`):
+     *  - Dark-ground gilded postage stamp ticket wall / collapsible catalogue list
+     *  - Pinning (max 3 per track), 1-hop relationship drawer, cold-archive wake, superseded delete
+     *  - Toggleable zero-LLM BM25 + 1-hop recall preview sandbox (`VaultRecallSandbox`)
+     */
+
+
+    function VaultRecallSandbox(props) {
+        const [recallTrack, setRecallTrack] = useState('work');
+        const [recallBusy, setRecallBusy] = useState(false);
+        const [recallPreview, setRecallPreview] = useState(null);
+        const [recallErr, setRecallErr] = useState(null);
+        const runPreview = async (trackOverride) => {
+            const q = props.query.trim();
+            const track = trackOverride ?? recallTrack;
+            if (q.length === 0) {
+                setRecallPreview(null);
+                setRecallErr('先在上方输入框填一个问题或关键词，再点「模拟召回」。');
+                return;
+            }
+            setRecallBusy(true);
+            setRecallErr(null);
+            const res = await apiRequest(`/recall-preview?query=${encodeURIComponent(q)}&track=${track}&includeCold=${props.includeCold ? '1' : '0'}`);
+            setRecallBusy(false);
+            if (res.ok && res.value) {
+                setRecallPreview(res.value);
+            }
+            else {
+                setRecallErr(res.message ?? '模拟召回失败');
+            }
+        };
+        return h('div', { className: 'nm-note-card', style: { marginBottom: '12px' } }, h('div', { className: 'nm-row', style: { marginBottom: '8px' } }, h('span', { className: 'nm-sec-title', style: { fontSize: '13px' } }, '模拟召回（零模型 BM25 + 1 跳边预览，不改动热度）'), h('span', { className: 'nm-spacer' }), h('button', {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${recallTrack === 'work' ? '' : 'nm-btn-ghost'}`,
+            onClick: () => {
+                setRecallTrack('work');
+                if (props.query.trim().length > 0)
+                    void runPreview('work');
+            },
+        }, '工作轨'), h('button', {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${recallTrack === 'companion' ? '' : 'nm-btn-ghost'}`,
+            onClick: () => {
+                setRecallTrack('companion');
+                if (props.query.trim().length > 0)
+                    void runPreview('companion');
+            },
+        }, '陪伴轨'), h('button', {
+            type: 'button',
+            className: 'nm-btn nm-btn-sm',
+            disabled: recallBusy,
+            onClick: () => void runPreview(),
+        }, recallBusy ? '计算中…' : '测试召回')), recallErr !== null ? h('div', { className: 'nm-muted' }, recallErr) : null, recallPreview !== null
+            ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginBottom: '8px' } }, `查询「${recallPreview.query}」· ${trackLabel(recallPreview.track)} · 命中 ${String(recallPreview.hits.length)} 条（装入预算 ${String(recallPreview.includedCount)} 条${recallPreview.omittedCount > 0 ? `，超预算略去 ${String(recallPreview.omittedCount)} 条` : ''} · 约 ${String(recallPreview.totalTokens)} / ${String(recallPreview.budgetTokens)} tok）`), recallPreview.hits.length === 0
+                ? h('div', { className: 'nm-muted' }, '本次查询未命中任何活跃记忆（实际调用时会降级返回最近 10 条目录）。')
+                : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, ...recallPreview.hits.map((hit, idx) => h('div', {
+                    key: hit.id,
+                    className: 'nm-cat-item',
+                    style: { padding: '8px 10px', opacity: hit.included ? 1 : 0.55 },
+                }, h('div', { className: 'nm-row', style: { marginBottom: '4px' } }, h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')), h('strong', null, hit.title), h('span', { className: 'nm-stamp' }, kindLabel(hit.kind)), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-sec-sub' }, `分值 ${String(hit.score)} · ${trackLabel(hit.track)}${hit.included ? '' : ' · 超预算未装入'}`)), h('div', { className: 'nm-muted', style: { fontSize: '12px' } }, hit.excerpt), ...hit.edges.map((e, ei) => h('div', { key: `${hit.id}-e-${String(ei)}`, className: 'nm-sec-sub', style: { marginTop: '3px' } }, e.relation === 'superseded_by'
+                    ? `⚠️ 已被取代 → ${e.label}`
+                    : e.relation === 'supersedes'
+                        ? `↳ 翻案来路：${e.label}`
+                        : `↳ 页边批注：${e.excerpt}`))))))
+            : null);
+    }
+    function GardenVaultPane() {
+        const [vaultMemories, setVaultMemories] = useState([]);
+        const [pinnedInfo, setPinnedInfo] = useState({ max: 3, active: 0 });
+        const [query, setQuery] = useState('');
+        const [kindFilter, setKindFilter] = useState('all');
+        const [viewMode, setViewMode] = useState('tickets');
+        const [expandedIds, setExpandedIds] = useState({});
+        const [hoodById, setHoodById] = useState({});
+        const [showSuperseded, setShowSuperseded] = useState(false);
+        const [confirmDeleteMem, setConfirmDeleteMem] = useState(null);
+        const [recallMode, setRecallMode] = useState(false);
+        const [busy, setBusy] = useState(false);
+        const [notice, setNotice] = useState(null);
+        const loadVault = async () => {
+            const res = await apiRequest('/vault');
+            if (res.ok && res.value) {
+                setVaultMemories(res.value.memories);
+                setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount });
+            }
+        };
+        useEffect(() => {
+            void loadVault();
+        }, []);
+        const togglePin = async (m) => {
+            setBusy(true);
+            const res = await apiRequest('/memory-pin', {
+                method: 'POST',
+                body: { id: m.id, pinned: !m.pinned },
+            });
+            setBusy(false);
+            if (res.ok && res.value) {
+                setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount });
+                setNotice(!m.pinned
+                    ? `已置顶（开场只带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
+                    : '已取消置顶。');
+                await loadVault();
+            }
+            else {
+                setNotice(res.message ?? '置顶失败');
+            }
+        };
+        const toggleHood = async (id) => {
+            if (hoodById[id] !== undefined) {
+                const copy = { ...hoodById };
+                delete copy[id];
+                setHoodById(copy);
+                return;
+            }
+            const res = await apiRequest(`/memory-neighborhood?id=${encodeURIComponent(id)}`);
+            if (res.ok && res.value) {
+                setHoodById((prev) => ({ ...prev, [id]: res.value.edges }));
+            }
+        };
+        const deleteSuperseded = async (m) => {
+            if (busy)
+                return;
+            setBusy(true);
+            const res = await apiRequest('/memory-delete', {
+                method: 'POST',
+                body: { id: m.id, reason: '人工在记忆花园全库彻底删除已作废条目' },
+            });
+            setBusy(false);
+            setConfirmDeleteMem(null);
+            if (res.ok) {
+                setNotice(`已彻底移出已作废条目《${m.title}》。`);
+                await loadVault();
+            }
+            else {
+                setNotice(res.message ?? '删除失败');
+            }
+        };
+        const wakeArchived = async (m) => {
+            if (busy)
+                return;
+            setBusy(true);
+            const res = await apiRequest('/memory-metabolism', {
+                method: 'POST',
+                body: { id: m.id, action: 'wake' },
+            });
+            setBusy(false);
+            if (res.ok) {
+                setNotice(`已从冷库重新唤醒《${m.title}》。`);
+                await loadVault();
+            }
+            else {
+                setNotice(res.message ?? '唤醒失败');
+            }
+        };
+        const supersededCount = vaultMemories.filter((m) => m.status === 'superseded' || m.status === 'archived').length;
+        const filteredVault = vaultMemories.filter((m) => {
+            if (!showSuperseded && (m.status === 'superseded' || m.status === 'archived'))
+                return false;
+            if (kindFilter !== 'all' && m.kind !== kindFilter)
+                return false;
+            const q = query.trim().toLowerCase();
+            if (!q)
+                return true;
+            return `${m.title} ${m.body} ${m.quote ?? ''} ${m.workspace} ${m.id}`.toLowerCase().includes(q);
+        });
+        const renderVaultActions = (m) => h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
+            : null, m.status === 'archived'
+            ? h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void wakeArchived(m) }, '从冷库唤醒')
+            : null, m.status === 'superseded'
+            ? confirmDeleteMem === m.id
+                ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) }, '确认删除？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) }, '算了'))
+                : h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) }, '彻底删除')
+            : null);
+        const handleJumpEdge = (edge) => {
+            if (edge.relation === 'origin_session') {
+                setNotice(`出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。`);
+            }
+            else {
+                setQuery(edge.label);
+            }
+        };
+        return h('section', { className: 'nm-frame' }, h(FrameCorners, null), notice !== null ? h('div', { className: 'nm-notice', style: { marginTop: '0', marginBottom: '10px' } }, notice) : null, h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
+            className: 'nm-brass-key-accent',
+            src: assetUrl(PROP_ASSETS.brassKey),
+            alt: '',
+            'aria-hidden': 'true',
+        }), h('span', { className: 'nm-sec-title' }, '全库记忆')), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 每轨开场置顶上限 ${String(pinnedInfo.max)} 条（当前已置顶 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
+            type: 'search',
+            className: 'nm-input',
+            style: { flex: '1 1 220px' },
+            placeholder: recallMode
+                ? '输入任意问题或关键词，点下方「测试召回」看模型实际会召回哪些记忆…'
+                : '按标题、正文、原话或工作区筛选…',
+            value: query,
+            onInput: (e) => setQuery(e.target.value),
+        }), h('button', {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${recallMode ? '' : 'nm-btn-ghost'}`,
+            onClick: () => setRecallMode(!recallMode),
+        }, recallMode ? '收起模拟召回' : '模拟召回'), h('button', {
+            type: 'button',
+            className: 'nm-btn nm-btn-ghost nm-btn-sm',
+            onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
+        }, viewMode === 'tickets' ? '切名录视图' : '切卡片墙')), recallMode ? h(VaultRecallSandbox, { query, includeCold: showSuperseded }) : null, h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
+            key: k,
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,
+            onClick: () => setKindFilter(k),
+        }, k === 'all' ? '全部' : kindLabel(k))), supersededCount > 0
+            ? h('button', {
+                type: 'button',
+                className: `nm-btn nm-btn-sm ${showSuperseded ? '' : 'nm-btn-ghost'}`,
+                style: { marginLeft: 'auto' },
+                onClick: () => {
+                    setShowSuperseded(!showSuperseded);
+                    setConfirmDeleteMem(null);
+                },
+            }, showSuperseded ? `隐藏已作废/冷库 (${String(supersededCount)})` : `显示已作废/冷库 (${String(supersededCount)})`)
+            : null), filteredVault.length === 0
+            ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
+            : viewMode === 'tickets'
+                ? h('div', { className: 'nm-ticket-grid' }, ...filteredVault.map((m) => h(CollectorTicket, {
+                    key: m.id,
+                    memory: m,
+                    showStamp: true,
+                    neighborhood: hoodById[m.id] ?? null,
+                    onJumpEdge: handleJumpEdge,
+                    actions: renderVaultActions(m),
+                })))
+                : h('div', { className: 'nm-cat-list' }, ...filteredVault.map((m) => {
+                    const open = Boolean(expandedIds[m.id]);
+                    return h('div', { key: m.id, className: `nm-cat-item ${m.status === 'superseded' || m.status === 'archived' ? 'nm-cat-void' : ''}` }, h('button', {
+                        type: 'button',
+                        className: 'nm-cat-row',
+                        'aria-expanded': open,
+                        onClick: () => setExpandedIds((prev) => ({
+                            ...prev,
+                            [m.id]: !prev[m.id],
+                        })),
+                    }, h('span', { className: 'nm-cat-chevron' }, open ? '▾' : '▸'), h(SpecimenCrest, { kind: m.kind }), h('span', { className: 'nm-cat-title' }, `${m.pinned ? '✦ ' : ''}${m.title}`), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), h('span', { className: 'nm-cat-meta' }, `${trackLabel(m.track)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${shortTicketCode(m.id)}`)), open
+                        ? h('div', { className: 'nm-cat-body' }, h(CollectorTicket, {
+                            memory: m,
+                            showStamp: true,
+                            neighborhood: hoodById[m.id] ?? null,
+                            onJumpEdge: handleJumpEdge,
+                            actions: renderVaultActions(m),
+                        }))
+                        : null);
+                })));
     }
     // ── garden-dreams.js ───────────────────────────────────────────
     /**
@@ -3773,69 +4034,11 @@ window.__ModuleLoader__.load({
 
 
 
+
     /** Guard against stale `/workspace-sessions` responses after a quick close/switch. */
     let wsRequestSeq = 0;
     function visibleCharCount(text) {
         return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length;
-    }
-    function VaultRecallSandbox(props) {
-        const [recallTrack, setRecallTrack] = useState('work');
-        const [recallBusy, setRecallBusy] = useState(false);
-        const [recallPreview, setRecallPreview] = useState(null);
-        const [recallErr, setRecallErr] = useState(null);
-        const runPreview = async (trackOverride) => {
-            const q = props.query.trim();
-            const track = trackOverride ?? recallTrack;
-            if (q.length === 0) {
-                setRecallPreview(null);
-                setRecallErr('先在上方输入框填一个问题或关键词，再点「模拟召回」。');
-                return;
-            }
-            setRecallBusy(true);
-            setRecallErr(null);
-            const res = await apiRequest(`/recall-preview?query=${encodeURIComponent(q)}&track=${track}&includeCold=${props.includeCold ? '1' : '0'}`);
-            setRecallBusy(false);
-            if (res.ok && res.value) {
-                setRecallPreview(res.value);
-            }
-            else {
-                setRecallErr(res.message ?? '模拟召回失败');
-            }
-        };
-        return h('div', { className: 'nm-note-card', style: { marginBottom: '12px' } }, h('div', { className: 'nm-row', style: { marginBottom: '8px' } }, h('span', { className: 'nm-sec-title', style: { fontSize: '13px' } }, '模拟召回（零模型 BM25 + 1 跳边预览，不改动热度）'), h('span', { className: 'nm-spacer' }), h('button', {
-            type: 'button',
-            className: `nm-btn nm-btn-sm ${recallTrack === 'work' ? '' : 'nm-btn-ghost'}`,
-            onClick: () => {
-                setRecallTrack('work');
-                if (props.query.trim().length > 0)
-                    void runPreview('work');
-            },
-        }, '工作轨'), h('button', {
-            type: 'button',
-            className: `nm-btn nm-btn-sm ${recallTrack === 'companion' ? '' : 'nm-btn-ghost'}`,
-            onClick: () => {
-                setRecallTrack('companion');
-                if (props.query.trim().length > 0)
-                    void runPreview('companion');
-            },
-        }, '陪伴轨'), h('button', {
-            type: 'button',
-            className: 'nm-btn nm-btn-sm',
-            disabled: recallBusy,
-            onClick: () => void runPreview(),
-        }, recallBusy ? '计算中…' : '测试召回')), recallErr !== null ? h('div', { className: 'nm-muted' }, recallErr) : null, recallPreview !== null
-            ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginBottom: '8px' } }, `查询「${recallPreview.query}」· ${trackLabel(recallPreview.track)} · 命中 ${String(recallPreview.hits.length)} 条（装入预算 ${String(recallPreview.includedCount)} 条${recallPreview.omittedCount > 0 ? `，超预算略去 ${String(recallPreview.omittedCount)} 条` : ''} · 约 ${String(recallPreview.totalTokens)} / ${String(recallPreview.budgetTokens)} tok）`), recallPreview.hits.length === 0
-                ? h('div', { className: 'nm-muted' }, '本次查询未命中任何活跃记忆（实际调用时会降级返回最近 10 条目录）。')
-                : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, ...recallPreview.hits.map((hit, idx) => h('div', {
-                    key: hit.id,
-                    className: 'nm-cat-item',
-                    style: { padding: '8px 10px', opacity: hit.included ? 1 : 0.55 },
-                }, h('div', { className: 'nm-row', style: { marginBottom: '4px' } }, h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')), h('strong', null, hit.title), h('span', { className: 'nm-stamp' }, kindLabel(hit.kind)), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-sec-sub' }, `分值 ${String(hit.score)} · ${trackLabel(hit.track)}${hit.included ? '' : ' · 超预算未装入'}`)), h('div', { className: 'nm-muted', style: { fontSize: '12px' } }, hit.excerpt), ...hit.edges.map((e, ei) => h('div', { key: `${hit.id}-e-${String(ei)}`, className: 'nm-sec-sub', style: { marginTop: '3px' } }, e.relation === 'superseded_by'
-                    ? `⚠️ 已被取代 → ${e.label}`
-                    : e.relation === 'supersedes'
-                        ? `↳ 翻案来路：${e.label}`
-                        : `↳ 页边批注：${e.excerpt}`))))))
-            : null);
     }
     function GardenArchivePage() {
         const [pane, setPane] = useState('workspaces');
@@ -3847,34 +4050,20 @@ window.__ModuleLoader__.load({
         const [climateDraft, setClimateDraft] = useState({ pitfalls: '', rhythm: '', tone: '' });
         const [wsSessions, setWsSessions] = useState([]);
         const [previewSession, setPreviewSession] = useState(null);
-        // 02 Collector's Vault (Babel)
-        const [vaultMemories, setVaultMemories] = useState([]);
-        const [pinnedInfo, setPinnedInfo] = useState({ max: 3, active: 0 });
-        const [query, setQuery] = useState('');
-        const [kindFilter, setKindFilter] = useState('all');
-        const [viewMode, setViewMode] = useState('tickets');
-        const [expandedIds, setExpandedIds] = useState({});
-        const [hoodById, setHoodById] = useState({});
-        // 03 Horizon
-        const [horizon, setHorizon] = useState(null);
-        const [hStandingDraft, setHStandingDraft] = useState('');
-        const [snapView, setSnapView] = useState(null);
-        // 04 Us
-        const [usDoc, setUsDoc] = useState(null);
-        const [usDraft, setUsDraft] = useState('');
-        // 05 Pen & Memory Style Settings
-        const [styleState, setStyleState] = useState(null);
-        const [styleDraft, setStyleDraft] = useState({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] });
-        // 02 Vault superseded visibility & two-step delete confirmation (appended at tail to keep hook indices stable)
-        const [showSuperseded, setShowSuperseded] = useState(false);
-        const [confirmDeleteMem, setConfirmDeleteMem] = useState(null);
-        // 01 Bookshelf cover wall & opened reading book chapter
         const [shelfView, setShelfView] = useState('books');
         const [bookChapter, setBookChapter] = useState('now');
         const [draftsOpen, setDraftsOpen] = useState(false);
         const [archivedOpen, setArchivedOpen] = useState(false);
-        // 02 Vault recall sandbox toggle (appended at tail to keep hook indices stable)
-        const [recallMode, setRecallMode] = useState(false);
+        // 04 Horizon
+        const [horizon, setHorizon] = useState(null);
+        const [hStandingDraft, setHStandingDraft] = useState('');
+        const [snapView, setSnapView] = useState(null);
+        // 05 Us
+        const [usDoc, setUsDoc] = useState(null);
+        const [usDraft, setUsDraft] = useState('');
+        // 06 Pen & Memory Style Settings
+        const [styleState, setStyleState] = useState(null);
+        const [styleDraft, setStyleDraft] = useState({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] });
         const loadWorkspaces = async () => {
             const res = await apiRequest('/workspaces');
             if (res.ok && res.value)
@@ -3923,13 +4112,6 @@ window.__ModuleLoader__.load({
                 setNotice({ area: 'global', text: res.message ?? '无法读取历史会话本' });
             }
         };
-        const loadVault = async () => {
-            const res = await apiRequest('/vault');
-            if (res.ok && res.value) {
-                setVaultMemories(res.value.memories);
-                setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount });
-            }
-        };
         const loadHorizon = async () => {
             const res = await apiRequest('/horizon');
             if (res.ok && res.value) {
@@ -3960,8 +4142,6 @@ window.__ModuleLoader__.load({
             setNotice(null);
             if (pane === 'workspaces')
                 void loadWorkspaces();
-            else if (pane === 'vault')
-                void loadVault();
             else if (pane === 'horizon')
                 void loadHorizon();
             else if (pane === 'us')
@@ -4062,39 +4242,6 @@ window.__ModuleLoader__.load({
             await refreshWsSessions(selectedWs);
             await loadWorkspaces();
         };
-        const togglePin = async (m) => {
-            setBusy(true);
-            const res = await apiRequest('/memory-pin', {
-                method: 'POST',
-                body: { id: m.id, pinned: !m.pinned },
-            });
-            setBusy(false);
-            if (res.ok && res.value) {
-                setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount });
-                setNotice({
-                    area: 'vault',
-                    text: !m.pinned
-                        ? `已置顶（开场只带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
-                        : '已取消置顶。',
-                });
-                await loadVault();
-            }
-            else {
-                setNotice({ area: 'vault', text: res.message ?? '置顶失败' });
-            }
-        };
-        const toggleHood = async (id) => {
-            if (hoodById[id] !== undefined) {
-                const copy = { ...hoodById };
-                delete copy[id];
-                setHoodById(copy);
-                return;
-            }
-            const res = await apiRequest(`/memory-neighborhood?id=${encodeURIComponent(id)}`);
-            if (res.ok && res.value) {
-                setHoodById((prev) => ({ ...prev, [id]: res.value.edges }));
-            }
-        };
         const saveHorizonStanding = async () => {
             setBusy(true);
             const res = await apiRequest('/horizon', { method: 'POST', body: { standing: hStandingDraft } });
@@ -4149,61 +4296,6 @@ window.__ModuleLoader__.load({
                 setNotice({ area: 'style', text: res.message ?? '保存配置失败' });
             }
         };
-        const deleteSuperseded = async (m) => {
-            if (busy)
-                return;
-            setBusy(true);
-            const res = await apiRequest('/memory-delete', {
-                method: 'POST',
-                body: { id: m.id, reason: '人工在记忆花园全库彻底删除已作废条目' },
-            });
-            setBusy(false);
-            setConfirmDeleteMem(null);
-            if (res.ok) {
-                setNotice({ area: 'vault', text: `已彻底移出已作废条目《${m.title}》。` });
-                await loadVault();
-            }
-            else {
-                setNotice({ area: 'vault', text: res.message ?? '删除失败' });
-            }
-        };
-        const wakeArchived = async (m) => {
-            if (busy)
-                return;
-            setBusy(true);
-            const res = await apiRequest('/memory-metabolism', {
-                method: 'POST',
-                body: { id: m.id, action: 'wake' },
-            });
-            setBusy(false);
-            if (res.ok) {
-                setNotice({ area: 'vault', text: `已从冷库重新唤醒《${m.title}》。` });
-                await loadVault();
-            }
-            else {
-                setNotice({ area: 'vault', text: res.message ?? '唤醒失败' });
-            }
-        };
-        const supersededCount = vaultMemories.filter((m) => m.status === 'superseded' || m.status === 'archived').length;
-        const filteredVault = vaultMemories.filter((m) => {
-            if (!showSuperseded && (m.status === 'superseded' || m.status === 'archived'))
-                return false;
-            if (kindFilter !== 'all' && m.kind !== kindFilter)
-                return false;
-            const q = query.trim().toLowerCase();
-            if (!q)
-                return true;
-            return `${m.title} ${m.body} ${m.quote ?? ''} ${m.workspace} ${m.id}`.toLowerCase().includes(q);
-        });
-        const renderVaultActions = (m) => h('div', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) }, hoodById[m.id] ? '收起关联' : '关联'), m.status === 'active'
-            ? h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) }, m.pinned ? '✦ 已置顶' : '置顶')
-            : null, m.status === 'archived'
-            ? h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void wakeArchived(m) }, '从冷库唤醒')
-            : null, m.status === 'superseded'
-            ? confirmDeleteMem === m.id
-                ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) }, '确认删除？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) }, '算了'))
-                : h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) }, '彻底删除')
-            : null);
         const navItem = (id, num, label) => h('button', {
             type: 'button',
             className: `nm-navbtn ${pane === id ? 'nm-on' : ''}`,
@@ -4212,7 +4304,7 @@ window.__ModuleLoader__.load({
         const shelfSessions = wsSessions.filter((s) => s.formed && s.status !== 'archived');
         const draftSessions = wsSessions.filter((s) => !s.formed && s.status !== 'archived' && s.status !== 'sealed');
         const archivedSessions = wsSessions.filter((s) => s.status === 'archived');
-        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('atlas', '03', '图谱'), navItem('horizon', '04', '视界'), navItem('us', '05', '我们'), navItem('garden', '06', '笔法'), navItem('dream', '07', '梦'), navItem('settings', '08', '设置')), notice && (notice.area === 'global' || notice.area === 'vault')
+        return h('div', { className: 'nm-page' }, h('div', { className: 'nm-shell' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'MEMORY GARDEN'), h('span', null, formatCnDate())), h('h1', { className: 'nm-mast-title' }, '记忆花园'), h(BotanicalFlourish, { wide: true })), h('nav', { className: 'nm-nav' }, navItem('workspaces', '01', '工作区'), navItem('vault', '02', '全库'), navItem('atlas', '03', '图谱'), navItem('horizon', '04', '视界'), navItem('us', '05', '我们'), navItem('garden', '06', '笔法'), navItem('dream', '07', '梦'), navItem('settings', '08', '设置')), notice && notice.area === 'global'
             ? h('div', { className: 'nm-notice' }, notice.text)
             : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
@@ -4303,90 +4395,7 @@ window.__ModuleLoader__.load({
                 : null)
             : null, 
         // ── 02 Babel Collector's Vault ─────────────────────────────────────────
-        pane === 'vault'
-            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
-                className: 'nm-brass-key-accent',
-                src: assetUrl(PROP_ASSETS.brassKey),
-                alt: '',
-                'aria-hidden': 'true',
-            }), h('span', { className: 'nm-sec-title' }, '全库记忆')), h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 每轨开场置顶上限 ${String(pinnedInfo.max)} 条（当前已置顶 ${String(pinnedInfo.active)}）`)), h('div', { className: 'nm-row', style: { marginBottom: '10px' } }, h('input', {
-                type: 'search',
-                className: 'nm-input',
-                style: { flex: '1 1 220px' },
-                placeholder: recallMode
-                    ? '输入任意问题或关键词，点下方「测试召回」看模型实际会召回哪些记忆…'
-                    : '按标题、正文、原话或工作区筛选…',
-                value: query,
-                onInput: (e) => setQuery(e.target.value),
-            }), h('button', {
-                type: 'button',
-                className: `nm-btn nm-btn-sm ${recallMode ? '' : 'nm-btn-ghost'}`,
-                onClick: () => setRecallMode(!recallMode),
-            }, recallMode ? '收起模拟召回' : '模拟召回'), h('button', {
-                type: 'button',
-                className: 'nm-btn nm-btn-ghost nm-btn-sm',
-                onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
-            }, viewMode === 'tickets' ? '切名录视图' : '切卡片墙')), recallMode ? h(VaultRecallSandbox, { query, includeCold: showSuperseded }) : null, h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
-                key: k,
-                type: 'button',
-                className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,
-                onClick: () => setKindFilter(k),
-            }, k === 'all' ? '全部' : kindLabel(k))), supersededCount > 0
-                ? h('button', {
-                    type: 'button',
-                    className: `nm-btn nm-btn-sm ${showSuperseded ? '' : 'nm-btn-ghost'}`,
-                    style: { marginLeft: 'auto' },
-                    onClick: () => {
-                        setShowSuperseded(!showSuperseded);
-                        setConfirmDeleteMem(null);
-                    },
-                }, showSuperseded ? `隐藏已作废/冷库 (${String(supersededCount)})` : `显示已作废/冷库 (${String(supersededCount)})`)
-                : null), filteredVault.length === 0
-                ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
-                : viewMode === 'tickets'
-                    ? h('div', { className: 'nm-ticket-grid' }, ...filteredVault.map((m) => h(CollectorTicket, {
-                        key: m.id,
-                        memory: m,
-                        showStamp: true,
-                        neighborhood: hoodById[m.id] ?? null,
-                        onJumpEdge: (edge) => {
-                            if (edge.relation === 'origin_session') {
-                                setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` });
-                            }
-                            else {
-                                setQuery(edge.label);
-                            }
-                        },
-                        actions: renderVaultActions(m),
-                    })))
-                    : h('div', { className: 'nm-cat-list' }, ...filteredVault.map((m) => {
-                        const open = Boolean(expandedIds[m.id]);
-                        return h('div', { key: m.id, className: `nm-cat-item ${m.status === 'superseded' || m.status === 'archived' ? 'nm-cat-void' : ''}` }, h('button', {
-                            type: 'button',
-                            className: 'nm-cat-row',
-                            'aria-expanded': open,
-                            onClick: () => setExpandedIds((prev) => ({
-                                ...prev,
-                                [m.id]: !prev[m.id],
-                            })),
-                        }, h('span', { className: 'nm-cat-chevron' }, open ? '▾' : '▸'), h(SpecimenCrest, { kind: m.kind }), h('span', { className: 'nm-cat-title' }, `${m.pinned ? '✦ ' : ''}${m.title}`), h('span', { className: 'nm-stamp' }, kindLabel(m.kind)), h('span', { className: 'nm-cat-meta' }, `${trackLabel(m.track)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${shortTicketCode(m.id)}`)), open
-                            ? h('div', { className: 'nm-cat-body' }, h(CollectorTicket, {
-                                memory: m,
-                                showStamp: true,
-                                neighborhood: hoodById[m.id] ?? null,
-                                onJumpEdge: (edge) => {
-                                    if (edge.relation === 'origin_session') {
-                                        setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` });
-                                    }
-                                    else {
-                                        setQuery(edge.label);
-                                    }
-                                },
-                                actions: renderVaultActions(m),
-                            }))
-                            : null);
-                    })))
-            : null, 
+        pane === 'vault' ? h(GardenVaultPane, {}) : null, 
         // ── 03 Memory Constellation Atlas ──────────────────────────────────────
         pane === 'atlas' ? h(GardenAtlasPane, {}) : null, 
         // ── 04 Horizon ─────────────────────────────────────────────────────────
@@ -4414,7 +4423,7 @@ window.__ModuleLoader__.load({
                     : null)
                 : null)
             : null, 
-        // ── 04 Us ──────────────────────────────────────────────────────────────
+        // ── 05 Us ──────────────────────────────────────────────────────────────
         pane === 'us'
             ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
                 className: 'nm-brass-key-accent',
@@ -4430,7 +4439,7 @@ window.__ModuleLoader__.load({
                     void saveUsStanding(); },
             }), h('div', { className: 'nm-row', style: { marginTop: '8px', marginBottom: '16px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveUsStanding() }, '保存「我们」底盘'), notice?.area === 'us' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null), h('div', { className: 'nm-muted' }, `近况（陪伴轨整理时由模型写入，硬上限 ${String(usDoc?.seasonMaxChars ?? 120)} 字，界面不绕过长度门）`), h('blockquote', { className: 'nm-quote' }, usDoc?.season || '（尚未在陪伴轨写下近况）'))
             : null, 
-        // ── 05 Pen & Memory Style Settings ─────────────────────────────────────
+        // ── 06 Pen & Memory Style Settings ─────────────────────────────────────
         pane === 'garden'
             ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'), h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法')), styleState?.source === 'corrupted'
                 ? h('div', { className: 'nm-alert-warn' }, h('strong', null, '检测到 .narrative/style.json 语法损坏，已锁定常规保存以保护你的原稿'), h('p', { style: { margin: '4px 0 8px' } }, `错误详情：${styleState.error ?? 'JSON 格式有误'}。请先在编辑器中修复，或点击下方按钮将损坏文件留存备份后再以当前表单重置。`), h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void saveGardenStyle(true) }, '备份损坏原稿并重置写入'))
@@ -4531,6 +4540,7 @@ window.__ModuleLoader__.load({
      * Preserves all verified DSH slot contracts, including dual registration for
      * `dsh-better-sidebar` and automatic header button hiding.
      */
+
 
 
 

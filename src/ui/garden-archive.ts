@@ -17,169 +17,36 @@ import {
   assetUrl,
   computeParagraphDiff,
   formatCnDate,
-  formatShortStubDate,
   isSubmitKey,
-  kindLabel,
-  shortTicketCode,
   trackLabel,
   type ContrastExampleItem,
-  type NeighborhoodEdge,
-  type PanelMemory,
-  type RecallPreviewPayload,
   type SessionPagePayload,
   type StylePayload,
   type WorkspaceSessionItem,
   type WorkspaceSummary,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { GardenAtlasPane } from './garden-atlas.js'
-import { GardenDreamsPane } from './garden-dreams.js'
-import { GardenSettingsPane } from './garden-settings.js'
 import {
   BotanicalFlourish,
-  CollectorTicket,
   FrameCorners,
   OpenBookFolio,
   PROP_ASSETS,
   SessionBookCard,
-  SpecimenCrest,
   type BookChapterKey,
-} from './theme.js'
+} from './components.js'
+import { GardenAtlasPane } from './garden-atlas.js'
+import { GardenDreamsPane } from './garden-dreams.js'
+import { GardenSettingsPane } from './garden-settings.js'
+import { GardenVaultPane } from './garden-vault.js'
 
 type PaneId = 'workspaces' | 'vault' | 'atlas' | 'horizon' | 'us' | 'garden' | 'dream' | 'settings'
-type NoticeState = { area: 'global' | 'climate' | 'vault' | 'horizon' | 'us' | 'style'; text: string } | null
+type NoticeState = { area: 'global' | 'climate' | 'horizon' | 'us' | 'style'; text: string } | null
 
 /** Guard against stale `/workspace-sessions` responses after a quick close/switch. */
 let wsRequestSeq = 0
 
 function visibleCharCount(text: string): number {
   return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length
-}
-
-function VaultRecallSandbox(props: { query: string; includeCold: boolean }): VNode {
-  const [recallTrack, setRecallTrack] = useState<'work' | 'companion'>('work')
-  const [recallBusy, setRecallBusy] = useState(false)
-  const [recallPreview, setRecallPreview] = useState<RecallPreviewPayload | null>(null)
-  const [recallErr, setRecallErr] = useState<string | null>(null)
-
-  const runPreview = async (trackOverride?: 'work' | 'companion'): Promise<void> => {
-    const q = props.query.trim()
-    const track = trackOverride ?? recallTrack
-    if (q.length === 0) {
-      setRecallPreview(null)
-      setRecallErr('先在上方输入框填一个问题或关键词，再点「模拟召回」。')
-      return
-    }
-    setRecallBusy(true)
-    setRecallErr(null)
-    const res = await apiRequest<RecallPreviewPayload>(
-      `/recall-preview?query=${encodeURIComponent(q)}&track=${track}&includeCold=${props.includeCold ? '1' : '0'}`,
-    )
-    setRecallBusy(false)
-    if (res.ok && res.value) {
-      setRecallPreview(res.value)
-    } else {
-      setRecallErr(res.message ?? '模拟召回失败')
-    }
-  }
-
-  return h(
-    'div',
-    { className: 'nm-note-card', style: { marginBottom: '12px' } },
-    h(
-      'div',
-      { className: 'nm-row', style: { marginBottom: '8px' } },
-      h('span', { className: 'nm-sec-title', style: { fontSize: '13px' } }, '模拟召回（零模型 BM25 + 1 跳边预览，不改动热度）'),
-      h('span', { className: 'nm-spacer' }),
-      h(
-        'button',
-        {
-          type: 'button',
-          className: `nm-btn nm-btn-sm ${recallTrack === 'work' ? '' : 'nm-btn-ghost'}`,
-          onClick: () => {
-            setRecallTrack('work')
-            if (props.query.trim().length > 0) void runPreview('work')
-          },
-        },
-        '工作轨',
-      ),
-      h(
-        'button',
-        {
-          type: 'button',
-          className: `nm-btn nm-btn-sm ${recallTrack === 'companion' ? '' : 'nm-btn-ghost'}`,
-          onClick: () => {
-            setRecallTrack('companion')
-            if (props.query.trim().length > 0) void runPreview('companion')
-          },
-        },
-        '陪伴轨',
-      ),
-      h(
-        'button',
-        {
-          type: 'button',
-          className: 'nm-btn nm-btn-sm',
-          disabled: recallBusy,
-          onClick: () => void runPreview(),
-        },
-        recallBusy ? '计算中…' : '测试召回',
-      ),
-    ),
-    recallErr !== null ? h('div', { className: 'nm-muted' }, recallErr) : null,
-    recallPreview !== null
-      ? h(
-          'div',
-          null,
-          h(
-            'div',
-            { className: 'nm-sec-sub', style: { marginBottom: '8px' } },
-            `查询「${recallPreview.query}」· ${trackLabel(recallPreview.track)} · 命中 ${String(recallPreview.hits.length)} 条（装入预算 ${String(recallPreview.includedCount)} 条${recallPreview.omittedCount > 0 ? `，超预算略去 ${String(recallPreview.omittedCount)} 条` : ''} · 约 ${String(recallPreview.totalTokens)} / ${String(recallPreview.budgetTokens)} tok）`,
-          ),
-          recallPreview.hits.length === 0
-            ? h('div', { className: 'nm-muted' }, '本次查询未命中任何活跃记忆（实际调用时会降级返回最近 10 条目录）。')
-            : h(
-                'div',
-                { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-                ...recallPreview.hits.map((hit, idx) =>
-                  h(
-                    'div',
-                    {
-                      key: hit.id,
-                      className: 'nm-cat-item',
-                      style: { padding: '8px 10px', opacity: hit.included ? 1 : 0.55 },
-                    },
-                    h(
-                      'div',
-                      { className: 'nm-row', style: { marginBottom: '4px' } },
-                      h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')),
-                      h('strong', null, hit.title),
-                      h('span', { className: 'nm-stamp' }, kindLabel(hit.kind)),
-                      h('span', { className: 'nm-spacer' }),
-                      h(
-                        'span',
-                        { className: 'nm-sec-sub' },
-                        `分值 ${String(hit.score)} · ${trackLabel(hit.track)}${hit.included ? '' : ' · 超预算未装入'}`,
-                      ),
-                    ),
-                    h('div', { className: 'nm-muted', style: { fontSize: '12px' } }, hit.excerpt),
-                    ...hit.edges.map((e, ei) =>
-                      h(
-                        'div',
-                        { key: `${hit.id}-e-${String(ei)}`, className: 'nm-sec-sub', style: { marginTop: '3px' } },
-                        e.relation === 'superseded_by'
-                          ? `⚠️ 已被取代 → ${e.label}`
-                          : e.relation === 'supersedes'
-                            ? `↳ 翻案来路：${e.label}`
-                            : `↳ 页边批注：${e.excerpt}`,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-        )
-      : null,
-  )
 }
 
 export function GardenArchivePage(): VNode {
@@ -193,17 +60,12 @@ export function GardenArchivePage(): VNode {
   const [climateDraft, setClimateDraft] = useState({ pitfalls: '', rhythm: '', tone: '' })
   const [wsSessions, setWsSessions] = useState<readonly WorkspaceSessionItem[]>([])
   const [previewSession, setPreviewSession] = useState<SessionPagePayload | null>(null)
+  const [shelfView, setShelfView] = useState<'books' | 'list'>('books')
+  const [bookChapter, setBookChapter] = useState<BookChapterKey>('now')
+  const [draftsOpen, setDraftsOpen] = useState(false)
+  const [archivedOpen, setArchivedOpen] = useState(false)
 
-  // 02 Collector's Vault (Babel)
-  const [vaultMemories, setVaultMemories] = useState<readonly PanelMemory[]>([])
-  const [pinnedInfo, setPinnedInfo] = useState({ max: 3, active: 0 })
-  const [query, setQuery] = useState('')
-  const [kindFilter, setKindFilter] = useState('all')
-  const [viewMode, setViewMode] = useState<'list' | 'tickets'>('tickets')
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
-  const [hoodById, setHoodById] = useState<Record<string, readonly NeighborhoodEdge[]>>({})
-
-  // 03 Horizon
+  // 04 Horizon
   const [horizon, setHorizon] = useState<{
     standing: string
     season: string
@@ -214,11 +76,11 @@ export function GardenArchivePage(): VNode {
   const [hStandingDraft, setHStandingDraft] = useState('')
   const [snapView, setSnapView] = useState<{ name: string; content: string; standing?: string; season?: string } | null>(null)
 
-  // 04 Us
+  // 05 Us
   const [usDoc, setUsDoc] = useState<{ standing: string; season: string; seasonMaxChars: number } | null>(null)
   const [usDraft, setUsDraft] = useState('')
 
-  // 05 Pen & Memory Style Settings
+  // 06 Pen & Memory Style Settings
   const [styleState, setStyleState] = useState<StylePayload | null>(null)
   const [styleDraft, setStyleDraft] = useState<{
     userReferenceLabel: string
@@ -226,17 +88,6 @@ export function GardenArchivePage(): VNode {
     writingFloorText: string
     contrastExamples: ContrastExampleItem[]
   }>({ userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] })
-
-  // 02 Vault superseded visibility & two-step delete confirmation (appended at tail to keep hook indices stable)
-  const [showSuperseded, setShowSuperseded] = useState(false)
-  const [confirmDeleteMem, setConfirmDeleteMem] = useState<string | null>(null)
-  // 01 Bookshelf cover wall & opened reading book chapter
-  const [shelfView, setShelfView] = useState<'books' | 'list'>('books')
-  const [bookChapter, setBookChapter] = useState<BookChapterKey>('now')
-  const [draftsOpen, setDraftsOpen] = useState(false)
-  const [archivedOpen, setArchivedOpen] = useState(false)
-  // 02 Vault recall sandbox toggle (appended at tail to keep hook indices stable)
-  const [recallMode, setRecallMode] = useState(false)
 
   const loadWorkspaces = async (): Promise<void> => {
     const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
@@ -287,14 +138,6 @@ export function GardenArchivePage(): VNode {
     }
   }
 
-  const loadVault = async (): Promise<void> => {
-    const res = await apiRequest<{ memories: PanelMemory[]; maxPinnedItems: number; activePinnedCount: number }>('/vault')
-    if (res.ok && res.value) {
-      setVaultMemories(res.value.memories)
-      setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount })
-    }
-  }
-
   const loadHorizon = async (): Promise<void> => {
     const res = await apiRequest<{
       standing: string
@@ -333,7 +176,6 @@ export function GardenArchivePage(): VNode {
   useEffect(() => {
     setNotice(null)
     if (pane === 'workspaces') void loadWorkspaces()
-    else if (pane === 'vault') void loadVault()
     else if (pane === 'horizon') void loadHorizon()
     else if (pane === 'us') void loadUs()
     else if (pane === 'garden') void loadStyle()
@@ -429,42 +271,6 @@ export function GardenArchivePage(): VNode {
     await loadWorkspaces()
   }
 
-  const togglePin = async (m: PanelMemory): Promise<void> => {
-    setBusy(true)
-    const res = await apiRequest<{ maxPinnedItems: number; activePinnedCount: number }>('/memory-pin', {
-      method: 'POST',
-      body: { id: m.id, pinned: !m.pinned },
-    })
-    setBusy(false)
-    if (res.ok && res.value) {
-      setPinnedInfo({ max: res.value.maxPinnedItems, active: res.value.activePinnedCount })
-      setNotice({
-        area: 'vault',
-        text: !m.pinned
-          ? `已置顶（开场只带最近 ${String(res.value.maxPinnedItems)} 条，当前本轨已置顶 ${String(res.value.activePinnedCount)} 条）。`
-          : '已取消置顶。',
-      })
-      await loadVault()
-    } else {
-      setNotice({ area: 'vault', text: res.message ?? '置顶失败' })
-    }
-  }
-
-  const toggleHood = async (id: string): Promise<void> => {
-    if (hoodById[id] !== undefined) {
-      const copy = { ...hoodById }
-      delete copy[id]
-      setHoodById(copy)
-      return
-    }
-    const res = await apiRequest<{ edges: readonly NeighborhoodEdge[] }>(
-      `/memory-neighborhood?id=${encodeURIComponent(id)}`,
-    )
-    if (res.ok && res.value) {
-      setHoodById((prev) => ({ ...prev, [id]: res.value!.edges }))
-    }
-  }
-
   const saveHorizonStanding = async (): Promise<void> => {
     setBusy(true)
     const res = await apiRequest('/horizon', { method: 'POST', body: { standing: hStandingDraft } })
@@ -521,96 +327,6 @@ export function GardenArchivePage(): VNode {
     }
   }
 
-  const deleteSuperseded = async (m: PanelMemory): Promise<void> => {
-    if (busy) return
-    setBusy(true)
-    const res = await apiRequest('/memory-delete', {
-      method: 'POST',
-      body: { id: m.id, reason: '人工在记忆花园全库彻底删除已作废条目' },
-    })
-    setBusy(false)
-    setConfirmDeleteMem(null)
-    if (res.ok) {
-      setNotice({ area: 'vault', text: `已彻底移出已作废条目《${m.title}》。` })
-      await loadVault()
-    } else {
-      setNotice({ area: 'vault', text: res.message ?? '删除失败' })
-    }
-  }
-
-  const wakeArchived = async (m: PanelMemory): Promise<void> => {
-    if (busy) return
-    setBusy(true)
-    const res = await apiRequest('/memory-metabolism', {
-      method: 'POST',
-      body: { id: m.id, action: 'wake' },
-    })
-    setBusy(false)
-    if (res.ok) {
-      setNotice({ area: 'vault', text: `已从冷库重新唤醒《${m.title}》。` })
-      await loadVault()
-    } else {
-      setNotice({ area: 'vault', text: res.message ?? '唤醒失败' })
-    }
-  }
-
-  const supersededCount = vaultMemories.filter((m) => m.status === 'superseded' || m.status === 'archived').length
-
-  const filteredVault = vaultMemories.filter((m) => {
-    if (!showSuperseded && (m.status === 'superseded' || m.status === 'archived')) return false
-    if (kindFilter !== 'all' && m.kind !== kindFilter) return false
-    const q = query.trim().toLowerCase()
-    if (!q) return true
-    return `${m.title} ${m.body} ${m.quote ?? ''} ${m.workspace} ${m.id}`.toLowerCase().includes(q)
-  })
-
-  const renderVaultActions = (m: PanelMemory): VNode =>
-    h(
-      'div',
-      { className: 'nm-row' },
-      h(
-        'button',
-        { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void toggleHood(m.id) },
-        hoodById[m.id] ? '收起关联' : '关联',
-      ),
-      m.status === 'active'
-        ? h(
-            'button',
-            { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => void togglePin(m) },
-            m.pinned ? '✦ 已置顶' : '置顶',
-          )
-        : null,
-      m.status === 'archived'
-        ? h(
-            'button',
-            { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void wakeArchived(m) },
-            '从冷库唤醒',
-          )
-        : null,
-      m.status === 'superseded'
-        ? confirmDeleteMem === m.id
-          ? h(
-              'span',
-              { className: 'nm-row' },
-              h(
-                'button',
-                { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteSuperseded(m) },
-                '确认删除？',
-              ),
-              h(
-                'button',
-                { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDeleteMem(null) },
-                '算了',
-              ),
-            )
-          : h(
-              'button',
-              { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => setConfirmDeleteMem(m.id) },
-              '彻底删除',
-            )
-        : null,
-    )
-
   const navItem = (id: PaneId, num: string, label: string): VNode =>
     h(
       'button',
@@ -652,7 +368,7 @@ export function GardenArchivePage(): VNode {
         navItem('dream', '07', '梦'),
         navItem('settings', '08', '设置'),
       ),
-      notice && (notice.area === 'global' || notice.area === 'vault')
+      notice && notice.area === 'global'
         ? h('div', { className: 'nm-notice' }, notice.text)
         : null,
 
@@ -908,168 +624,7 @@ export function GardenArchivePage(): VNode {
         : null,
 
       // ── 02 Babel Collector's Vault ─────────────────────────────────────────
-      pane === 'vault'
-        ? h(
-            'section',
-            { className: 'nm-frame' },
-            h(FrameCorners, null),
-            h(
-              'div',
-              { className: 'nm-sec-head', style: { alignItems: 'center' } },
-              h(
-                'div',
-                { className: 'nm-row' },
-                h('img', {
-                  className: 'nm-brass-key-accent',
-                  src: assetUrl(PROP_ASSETS.brassKey),
-                  alt: '',
-                  'aria-hidden': 'true',
-                }),
-                h('span', { className: 'nm-sec-title' }, '全库记忆'),
-              ),
-              h('span', { className: 'nm-sec-sub' }, `共 ${String(filteredVault.length)} 条 · 每轨开场置顶上限 ${String(pinnedInfo.max)} 条（当前已置顶 ${String(pinnedInfo.active)}）`),
-            ),
-            h(
-              'div',
-              { className: 'nm-row', style: { marginBottom: '10px' } },
-              h('input', {
-                type: 'search',
-                className: 'nm-input',
-                style: { flex: '1 1 220px' },
-                placeholder: recallMode
-                  ? '输入任意问题或关键词，点下方「测试召回」看模型实际会召回哪些记忆…'
-                  : '按标题、正文、原话或工作区筛选…',
-                value: query,
-                onInput: (e: Event) => setQuery((e.target as HTMLInputElement).value),
-              }),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: `nm-btn nm-btn-sm ${recallMode ? '' : 'nm-btn-ghost'}`,
-                  onClick: () => setRecallMode(!recallMode),
-                },
-                recallMode ? '收起模拟召回' : '模拟召回',
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'nm-btn nm-btn-ghost nm-btn-sm',
-                  onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
-                },
-                viewMode === 'tickets' ? '切名录视图' : '切卡片墙',
-              ),
-            ),
-            recallMode ? h(VaultRecallSandbox, { query, includeCold: showSuperseded }) : null,
-            h(
-              'div',
-              { className: 'nm-row', style: { marginBottom: '12px' } },
-              ...(['all', 'decision', 'verbatim', 'note', 'habit', 'motif'] as const).map((k) =>
-                h(
-                  'button',
-                  {
-                    key: k,
-                    type: 'button',
-                    className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,
-                    onClick: () => setKindFilter(k),
-                  },
-                  k === 'all' ? '全部' : kindLabel(k),
-                ),
-              ),
-              supersededCount > 0
-                ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: `nm-btn nm-btn-sm ${showSuperseded ? '' : 'nm-btn-ghost'}`,
-                      style: { marginLeft: 'auto' },
-                      onClick: () => {
-                        setShowSuperseded(!showSuperseded)
-                        setConfirmDeleteMem(null)
-                      },
-                    },
-                    showSuperseded ? `隐藏已作废/冷库 (${String(supersededCount)})` : `显示已作废/冷库 (${String(supersededCount)})`,
-                  )
-                : null,
-            ),
-            filteredVault.length === 0
-              ? h('div', { className: 'nm-muted' }, '未检索到匹配的记忆卡片。')
-              : viewMode === 'tickets'
-                ? h(
-                    'div',
-                    { className: 'nm-ticket-grid' },
-                    ...filteredVault.map((m) =>
-                      h(CollectorTicket, {
-                        key: m.id,
-                        memory: m,
-                        showStamp: true,
-                        neighborhood: hoodById[m.id] ?? null,
-                        onJumpEdge: (edge: NeighborhoodEdge) => {
-                          if (edge.relation === 'origin_session') {
-                            setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` })
-                          } else {
-                            setQuery(edge.label)
-                          }
-                        },
-                        actions: renderVaultActions(m),
-                      }),
-                    ),
-                  )
-                : h(
-                    'div',
-                    { className: 'nm-cat-list' },
-                    ...filteredVault.map((m) => {
-                      const open = Boolean(expandedIds[m.id])
-                      return h(
-                        'div',
-                        { key: m.id, className: `nm-cat-item ${m.status === 'superseded' || m.status === 'archived' ? 'nm-cat-void' : ''}` },
-                        h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: 'nm-cat-row',
-                            'aria-expanded': open,
-                            onClick: () =>
-                              setExpandedIds((prev) => ({
-                                ...prev,
-                                [m.id]: !prev[m.id],
-                              })),
-                          },
-                          h('span', { className: 'nm-cat-chevron' }, open ? '▾' : '▸'),
-                          h(SpecimenCrest, { kind: m.kind }),
-                          h('span', { className: 'nm-cat-title' }, `${m.pinned ? '✦ ' : ''}${m.title}`),
-                          h('span', { className: 'nm-stamp' }, kindLabel(m.kind)),
-                          h(
-                            'span',
-                            { className: 'nm-cat-meta' },
-                            `${trackLabel(m.track)} · ${formatShortStubDate(m.dateStamp || m.createdAt)} · ${shortTicketCode(m.id)}`,
-                          ),
-                        ),
-                        open
-                          ? h(
-                              'div',
-                              { className: 'nm-cat-body' },
-                              h(CollectorTicket, {
-                                memory: m,
-                                showStamp: true,
-                                neighborhood: hoodById[m.id] ?? null,
-                                onJumpEdge: (edge: NeighborhoodEdge) => {
-                                  if (edge.relation === 'origin_session') {
-                                    setNotice({ area: 'vault', text: `出自会话 ${edge.targetId}，可在「01 工作区」历史名录中翻阅该场会话本。` })
-                                  } else {
-                                    setQuery(edge.label)
-                                  }
-                                },
-                                actions: renderVaultActions(m),
-                              }),
-                            )
-                          : null,
-                      )
-                    }),
-                  ),
-          )
-        : null,
+      pane === 'vault' ? h(GardenVaultPane, {}) : null,
 
       // ── 03 Memory Constellation Atlas ──────────────────────────────────────
       pane === 'atlas' ? h(GardenAtlasPane, {}) : null,
@@ -1145,7 +700,7 @@ export function GardenArchivePage(): VNode {
           )
         : null,
 
-      // ── 04 Us ──────────────────────────────────────────────────────────────
+      // ── 05 Us ──────────────────────────────────────────────────────────────
       pane === 'us'
         ? h(
             'section',
@@ -1186,7 +741,7 @@ export function GardenArchivePage(): VNode {
           )
         : null,
 
-      // ── 05 Pen & Memory Style Settings ─────────────────────────────────────
+      // ── 06 Pen & Memory Style Settings ─────────────────────────────────────
       pane === 'garden'
         ? h(
             'section',

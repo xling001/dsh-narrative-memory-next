@@ -11,9 +11,6 @@ import { fileURLToPath } from 'node:url'
 import {
   CorruptedStyleFileError,
   DEFAULT_NARRATIVE_STYLE,
-  DreamConfirmError,
-  DreamRunError,
-  dreamRecordFingerprint,
   LENGTH_LIMITS,
   MAX_PINNED_ITEMS,
   parseBackgroundModelSpec,
@@ -21,15 +18,13 @@ import {
   sessionQualifiesForShelf,
   SettingsValidationError,
   type DigestResult,
-  type DreamRecord,
-  type DreamRunRecord,
-  type DreamTombstone,
   type LlmClient,
-  type MemoryKind,
   type MemoryRecord,
   type NarrativeEngine,
   type NarrativeStyle,
+  type SessionMeta,
 } from '../../core/index.js'
+import { handleDreamAndLedgerRoutes } from './http-dreams.js'
 import type { HostModelCatalog } from './llm.js'
 
 export const NARRATIVE_API_PREFIX = '/dsh-narrative-memory/api'
@@ -132,65 +127,6 @@ function toPanelMemory(m: MemoryRecord) {
   }
 }
 
-function toPanelDream(dream: DreamRecord) {
-  return {
-    id: dream.id,
-    track: dream.track,
-    kind: dream.kind,
-    status: dream.status,
-    title: dream.title,
-    body: dream.body,
-    evidenceMemoryIds: dream.evidenceMemoryIds,
-    sourceSessionIds: dream.sourceSessionIds,
-    dreamRunId: dream.dreamRunId,
-    createdAt: dream.createdAt,
-    updatedAt: dream.updatedAt,
-    fingerprint: dreamRecordFingerprint(dream),
-    ...(dream.expiresAt === undefined ? {} : { expiresAt: dream.expiresAt }),
-    ...(dream.reviewAfter === undefined ? {} : { reviewAfter: dream.reviewAfter }),
-    ...(dream.suggestedAction === undefined ? {} : { suggestedAction: dream.suggestedAction }),
-    ...(dream.targetMemoryId === undefined ? {} : { targetMemoryId: dream.targetMemoryId }),
-    ...(dream.targetDoc === undefined ? {} : { targetDoc: dream.targetDoc }),
-    ...(dream.suggestedText === undefined ? {} : { suggestedText: dream.suggestedText }),
-    ...(dream.confirmedTargetId === undefined ? {} : { confirmedTargetId: dream.confirmedTargetId }),
-    ...(dream.confirmedAt === undefined ? {} : { confirmedAt: dream.confirmedAt }),
-    ...(dream.supersededBy === undefined ? {} : { supersededBy: dream.supersededBy }),
-    ...(dream.staleEvidence === true ? { staleEvidence: true } : {}),
-    ...(dream.staleReason === undefined ? {} : { staleReason: dream.staleReason }),
-  }
-}
-
-function toPanelTombstone(tombstone: DreamTombstone) {
-  return {
-    id: tombstone.id,
-    track: tombstone.track,
-    kind: tombstone.kind,
-    fingerprint: tombstone.fingerprint,
-    title: tombstone.title,
-    evidenceMemoryIds: tombstone.evidenceMemoryIds,
-    sourceSessionIds: tombstone.sourceSessionIds,
-    reason: tombstone.reason,
-    createdAt: tombstone.createdAt,
-  }
-}
-
-function toPanelRun(run: DreamRunRecord) {
-  return {
-    runId: run.runId,
-    track: run.track,
-    status: run.status,
-    startedAt: run.startedAt,
-    ...(run.finishedAt === undefined ? {} : { finishedAt: run.finishedAt }),
-    ...(run.durationMs === undefined ? {} : { durationMs: run.durationMs }),
-    candidateCount: run.candidates.length,
-    createdDreamIds: run.createdDreamIds,
-    discarded: run.discarded,
-    warnings: run.warnings,
-    ...(run.model === undefined ? {} : { model: run.model }),
-    ...(run.error === undefined ? {} : { error: run.error }),
-  }
-}
-
 export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
   const { engine } = deps
 
@@ -212,12 +148,22 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
     return counts
   }
 
+  /** Fast-path shelf formation check: skips full `readFolio()` when metadata already proves formed. */
   const isFormedSession = async (
-    sessionId: string,
+    meta: SessionMeta,
     counts: ReadonlyMap<string, number>,
   ): Promise<boolean> => {
-    const folio = await engine.folioStore.readFolio(sessionId)
-    return folio !== null && sessionQualifiesForShelf(folio, counts.get(sessionId) ?? 0)
+    const memCount = counts.get(meta.id) ?? 0
+    if (
+      meta.status === 'sealed' ||
+      meta.sceneCount > 0 ||
+      meta.promotedThroughTurn > 0 ||
+      memCount > 0
+    ) {
+      return true
+    }
+    const folio = await engine.folioStore.readFolio(meta.id)
+    return folio !== null && sessionQualifiesForShelf(folio, memCount)
   }
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -456,8 +402,8 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         }
         const formedById = new Map<string, boolean>()
         await Promise.all(
-          [...new Set(sessions.map((s) => s.id))].map(async (id) => {
-            formedById.set(id, await isFormedSession(id, memCounts))
+          sessions.map(async (s) => {
+            if (!formedById.has(s.id)) formedById.set(s.id, await isFormedSession(s, memCounts))
           }),
         )
         const items = await Promise.all(
@@ -499,7 +445,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
               const live = await deps.getLiveHostTitle(m.id).catch(() => null)
               if (live !== null && live.trim().length > 0) title = live
             }
-            const formed = await isFormedSession(m.id, memCounts)
+            const formed = await isFormedSession(m, memCounts)
             return {
               id: m.id,
               shortId: m.shortId,
@@ -622,7 +568,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         })
       }
 
-      if ((route === '/memory-verdict' || route === '/claim-verdict') && method === 'POST') {
+      if (route === '/memory-verdict' && method === 'POST') {
         const body = await readJsonBody(req)
         const id = typeof body['id'] === 'string' ? body['id'].trim() : ''
         const action = typeof body['action'] === 'string' ? body['action'].trim() : ''
@@ -794,161 +740,6 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         }
       }
 
-      // ── 5. Dream Layer Human Routes (manual only; never model tools) ───────
-      if (route === '/dreams' && method === 'GET') {
-        const trackRaw = (url.searchParams.get('track') ?? '').trim()
-        if (trackRaw.length > 0 && trackRaw !== 'work' && trackRaw !== 'companion') {
-          return fail(res, 400, 'invalid_input', 'track 必须是 work 或 companion')
-        }
-        const trackFilter = trackRaw === 'work' || trackRaw === 'companion' ? trackRaw : undefined
-        const [dreamsRes, tombstoneRes, runs] = await Promise.all([
-          engine.listDreamCards(trackFilter === undefined ? undefined : { track: trackFilter }),
-          engine.listDreamTombstones(trackFilter === undefined ? undefined : { track: trackFilter }),
-          engine.dreamStore.listRuns(trackFilter),
-        ])
-        const lastRun = runs[0]
-        return ok(res, {
-          dreams: dreamsRes.dreams.map(toPanelDream),
-          tombstones: tombstoneRes.entries.map(toPanelTombstone),
-          lastRun: lastRun === undefined ? null : toPanelRun(lastRun),
-          warnings: [...dreamsRes.warnings, ...tombstoneRes.warnings],
-        })
-      }
-
-      if (route === '/dreams/run' && method === 'POST') {
-        const body = await readJsonBody(req)
-        const trackRaw = typeof body['track'] === 'string' ? body['track'].trim() : ''
-        if (trackRaw !== 'work' && trackRaw !== 'companion') {
-          return fail(res, 400, 'invalid_input', 'track 必须是 work 或 companion')
-        }
-        if (deps.llm === undefined) {
-          return fail(res, 503, 'llm_unavailable', '宿主模型不可用，无法做梦')
-        }
-        try {
-          const result = await engine.runDream({ track: trackRaw, llm: deps.llm })
-          return ok(res, {
-            runId: result.runId,
-            track: result.track,
-            status: result.status,
-            createdDreamIds: result.createdDreamIds,
-            discarded: result.discarded,
-            warnings: result.warnings,
-            run: toPanelRun(result.run),
-          })
-        } catch (err) {
-          if (err instanceof DreamRunError) {
-            return fail(res, 500, 'dream_run_failed', err.message)
-          }
-          throw err
-        }
-      }
-
-      if (route === '/dreams/confirm' && method === 'POST') {
-        const body = await readJsonBody(req)
-        const dreamId = typeof body['dreamId'] === 'string' ? body['dreamId'].trim() : ''
-        if (dreamId.length === 0) return fail(res, 400, 'invalid_input', '缺少 dreamId')
-        const targetKindRaw = body['targetKind']
-        if (targetKindRaw !== undefined && targetKindRaw !== null && typeof targetKindRaw !== 'string') {
-          return fail(res, 400, 'invalid_input', 'targetKind 不合法')
-        }
-        const targetKind =
-          typeof targetKindRaw === 'string' && targetKindRaw.trim().length > 0
-            ? (targetKindRaw.trim() as MemoryKind)
-            : undefined
-        const mergeSourcesRaw = body['mergeSources']
-        if (
-          mergeSourcesRaw !== undefined &&
-          mergeSourcesRaw !== null &&
-          typeof mergeSourcesRaw !== 'boolean'
-        ) {
-          return fail(res, 400, 'invalid_input', 'mergeSources 必须是布尔值')
-        }
-        const mergeSources = typeof mergeSourcesRaw === 'boolean' ? mergeSourcesRaw : undefined
-        try {
-          const result = await engine.confirmDream({
-            dreamId,
-            ...(targetKind === undefined ? {} : { targetKind }),
-            ...(mergeSources === undefined ? {} : { mergeSources }),
-          })
-          return ok(res, {
-            kind: result.kind,
-            dream: toPanelDream(result.dream),
-            ...(result.createdMemoryId === undefined ? {} : { createdMemoryId: result.createdMemoryId }),
-            ...(result.targetMemoryId === undefined ? {} : { targetMemoryId: result.targetMemoryId }),
-            ...(result.action === undefined ? {} : { action: result.action }),
-            ...(result.mergeSources === undefined ? {} : { mergeSources: result.mergeSources }),
-            ...(result.targetDoc === undefined ? {} : { targetDoc: result.targetDoc }),
-          })
-        } catch (err) {
-          if (err instanceof DreamConfirmError) {
-            const notFound = err.message.includes('未找到')
-            return fail(res, notFound ? 404 : 400, notFound ? 'not_found' : 'dream_confirm_failed', err.message)
-          }
-          throw err
-        }
-      }
-
-      if (route === '/dreams/dismiss' && method === 'POST') {
-        const body = await readJsonBody(req)
-        const dreamId = typeof body['dreamId'] === 'string' ? body['dreamId'].trim() : ''
-        if (dreamId.length === 0) return fail(res, 400, 'invalid_input', '缺少 dreamId')
-        try {
-          const result = await engine.dismissDream(dreamId)
-          return ok(res, {
-            dream: toPanelDream(result.dream),
-            tombstone: toPanelTombstone(result.tombstone),
-          })
-        } catch (err) {
-          if (err instanceof DreamConfirmError) {
-            const notFound = err.message.includes('未找到')
-            return fail(res, notFound ? 404 : 400, notFound ? 'not_found' : 'dream_dismiss_failed', err.message)
-          }
-          throw err
-        }
-      }
-
-      if (route === '/dreams/delete' && method === 'POST') {
-        const body = await readJsonBody(req)
-        const dreamId = typeof body['dreamId'] === 'string' ? body['dreamId'].trim() : ''
-        if (dreamId.length === 0) return fail(res, 400, 'invalid_input', '缺少 dreamId')
-        try {
-          const result = await engine.deleteDream(dreamId)
-          return ok(res, { deleted: true, ...result })
-        } catch (err) {
-          if (err instanceof DreamConfirmError) {
-            const notFound = err.message.includes('未找到')
-            return fail(res, notFound ? 404 : 400, notFound ? 'not_found' : 'dream_delete_failed', err.message)
-          }
-          throw err
-        }
-      }
-
-      if (route === '/dreams/tombstone/remove' && method === 'POST') {
-        const body = await readJsonBody(req)
-        const fromPrimary = typeof body['tombstoneId'] === 'string' ? body['tombstoneId'].trim() : ''
-        const fromAlias = typeof body['id'] === 'string' ? body['id'].trim() : ''
-        const tombstoneId = fromPrimary.length > 0 ? fromPrimary : fromAlias
-        if (tombstoneId.length === 0) return fail(res, 400, 'invalid_input', '缺少 tombstoneId')
-        try {
-          const removed = await engine.removeDreamTombstone(tombstoneId)
-          if (removed === null) return fail(res, 404, 'not_found', `未找到墓碑：${tombstoneId}`)
-          return ok(res, { removed: true, tombstone: toPanelTombstone(removed) })
-        } catch (err) {
-          if (err instanceof DreamConfirmError) {
-            return fail(res, 400, 'dream_tombstone_failed', err.message)
-          }
-          throw err
-        }
-      }
-
-      if (route === '/dreams/echo' && method === 'GET') {
-        const rawId = url.searchParams.get('sessionId') ?? url.searchParams.get('hostId')
-        const nsId = await resolveNsId(rawId)
-        if (nsId === null) return fail(res, 404, 'not_found', `未找到会话映射：${rawId ?? ''}`)
-        const echoes = await engine.getDreamEcho(nsId)
-        return ok(res, { sessionId: nsId, echoes })
-      }
-
       if (route === '/recall-preview' && method === 'GET') {
         const q = (url.searchParams.get('query') ?? '').trim()
         const trackRaw = (url.searchParams.get('track') ?? 'work').trim()
@@ -960,23 +751,25 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
         return ok(res, preview)
       }
 
-      if (route === '/journal' && method === 'GET') {
-        const DEFAULT_LEDGER_LIMIT = 100
-        const MAX_LEDGER_LIMIT = 500
-        const limitRaw = url.searchParams.get('limit')
-        let limit = DEFAULT_LEDGER_LIMIT
-        if (limitRaw !== null && limitRaw.trim().length > 0) {
-          if (!/^\d+$/.test(limitRaw.trim())) {
-            return fail(res, 400, 'invalid_input', 'limit 必须是正整数')
-          }
-          const parsed = Number(limitRaw.trim())
-          if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-            return fail(res, 400, 'invalid_input', 'limit 必须是正整数')
-          }
-          limit = Math.min(parsed, MAX_LEDGER_LIMIT)
-        }
-        const entries = await engine.listLedgerEntries({ limit })
-        return ok(res, { entries, limit })
+      // ── 5. Dream Layer & Unified Ledger Human Routes ───────────────────────
+      if (
+        await handleDreamAndLedgerRoutes(
+          {
+            engine,
+            ...(deps.llm === undefined ? {} : { llm: deps.llm }),
+            resolveNsId,
+            readJsonBody,
+            ok,
+            fail,
+          },
+          route,
+          method,
+          url,
+          req,
+          res,
+        )
+      ) {
+        return
       }
 
       return fail(res, 404, 'route_not_found', route)

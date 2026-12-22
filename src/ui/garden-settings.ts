@@ -7,7 +7,7 @@
 import './react-env.js'
 import { apiRequest, type RuntimeSettingsPayload } from './api.js'
 import type { VNode } from './react-env.js'
-import { FrameCorners } from './theme.js'
+import { FrameCorners } from './components.js'
 
 export function GardenSettingsPane(): VNode {
   const [settingsState, setSettingsState] = useState<RuntimeSettingsPayload | null>(null)
