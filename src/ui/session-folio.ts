@@ -281,7 +281,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       'div',
       { className: 'nm-tab' },
       h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')),
-      h('div', { className: 'nm-muted' }, '本场尚未成册。写下第一则页边批注，或聊起来后会自动落笔。'),
+      h('div', { className: 'nm-muted' }, '本场尚未落笔。聊一轮或写下第一则页边批注后，会自动展开本场叙事。'),
       h(
         'div',
         { className: 'nm-note-card' },

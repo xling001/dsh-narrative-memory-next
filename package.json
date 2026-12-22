@@ -1,6 +1,6 @@
 {
   "name": "dsh-narrative-memory",
-  "version": "3.6.5",
+  "version": "3.6.6",
   "license": "AGPL-3.0-or-later",
   "description": "Cross-session narrative memory plugin for DeepSeek Harness (DSH)",
   "type": "module",

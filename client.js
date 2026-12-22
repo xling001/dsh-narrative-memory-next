@@ -3543,7 +3543,7 @@ window.__ModuleLoader__.load({
             return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-muted' }, '正在展开本场会话本…'));
         }
         if (state.phase === 'empty') {
-            return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')), h('div', { className: 'nm-muted' }, '本场尚未成册。写下第一则页边批注，或聊起来后会自动落笔。'), h('div', { className: 'nm-note-card' }, h('textarea', {
+            return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')), h('div', { className: 'nm-muted' }, '本场尚未落笔。聊一轮或写下第一则页边批注后，会自动展开本场叙事。'), h('div', { className: 'nm-note-card' }, h('textarea', {
                 className: 'nm-textarea',
                 rows: 3,
                 placeholder: '写给模型的一句眉批或纠偏（落笔即成册）…',

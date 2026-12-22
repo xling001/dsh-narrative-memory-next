@@ -1162,7 +1162,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const tab = emptyRegs.find((r) => r.slot === 'sidebar.right.pane.tab')!
     emptyReset()
     const emptyText = textOf({ type: tab.component, props: { scope: { sessionId: 'session-new' } }, children: [] })
-    expect(emptyText).toContain('本场尚未成册')
+    expect(emptyText).toContain('本场尚未落笔')
     expect(emptyText).toContain('↻ 重新读取')
   })
 })

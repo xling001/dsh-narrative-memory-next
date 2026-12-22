@@ -531,8 +531,11 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     return res
   }
 
-  // Host session removed: unformed & memory-less drafts are physically cleaned; formed books get a
-  // final incremental digest and are archived off the main shelf (memory cards are kept intact).
+  // Host session runtime unloaded/disposed (e.g. DSH restart, tab sleep, or close):
+  //  - Unformed & memory-less 1-turn drafts are physically cleaned and unmapped.
+  //  - Formed or multi-turn sessions flush pending page updates and run a final incremental
+  //    digest, while KEEPING their shelf status (`active`) and `host-map.json` binding intact
+  //    so reopening the conversation after a restart seamlessly reconnects to the same book.
   const handleDisposedSession = async (hostId: string): Promise<void> => {
     const timer = idleTimers.get(hostId)
     if (timer !== undefined) {
@@ -544,6 +547,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
     const nsId = lookupNsId(hostId)
     if (nsId === null) return
     engine.snapshotManager.clear(nsId)
+    let deletedDraft = false
     try {
       const folio = await engine.folioStore.readFolio(nsId)
       if (folio !== null && folio.meta.status !== 'sealed') {
@@ -552,6 +556,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         const turns = await engine.folioStore.listTurns(nsId)
         if (!formed && !isIdleDigestEligible(folio, turns)) {
           await engine.deleteEmptySession(nsId)
+          deletedDraft = true
         } else {
           try {
             await toolHandlers.flushPendingPageUpdate(nsId, Math.max(folio.meta.turnCount, 0), true)
@@ -559,19 +564,17 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
           } catch (err) {
             ctx.logger?.warn('dsh-narrative-memory: final digest on dispose failed: %s', err instanceof Error ? err.message : String(err))
           }
-          const after = await engine.folioStore.readFolio(nsId)
-          if (after !== null && after.meta.status !== 'sealed') {
-            await engine.folioStore.updateMeta(nsId, { status: 'archived' })
-          }
         }
       }
     } catch (err) {
       ctx.logger?.warn('dsh-narrative-memory: dispose cleanup failed: %s', err instanceof Error ? err.message : String(err))
     } finally {
-      removeHostMapEntries(nsId, hostId)
       snapshotTextByNs.delete(nsId)
       hostSessionRefByNs.delete(nsId)
-      await saveHostMap().catch(() => undefined)
+      if (deletedDraft) {
+        removeHostMapEntries(nsId, hostId)
+        await saveHostMap().catch(() => undefined)
+      }
     }
   }
 

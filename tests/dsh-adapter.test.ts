@@ -1296,7 +1296,7 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(await rt.engine.folioStore.listTurns(draftNs)).toEqual([])
     expect((await readMap())['session-draft-1']).toBeUndefined()
 
-    // Two real turns without any page/notes: eligible for a last digest, never wiped as an empty draft
+    // Two real turns without any page/notes: eligible for a last digest, never wiped and keeps host-map binding across restarts
     const hChatty = { id: 'session-chatty-1', title: '安静聊了两轮' }
     emitEvent(hChatty, { type: 'user/message', data: { text: '今天有点累。' } })
     emitEvent(hChatty, { type: 'assistant/message', data: { text: '我在。' } })
@@ -1304,33 +1304,35 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     emitEvent(hChatty, { type: 'user/message', data: { text: '陪我一小会儿就好。' } })
     emitEvent(hChatty, { type: 'assistant/message', data: { text: '好。' } })
     emitEvent(hChatty, { type: 'turn/end', data: { turn: 2 } })
-    await new Promise((r) => setTimeout(r, 80))
+    await new Promise((r) => setTimeout(r, 150))
     const chattyNs = (await readMap())['session-chatty-1']!
     expect(chattyNs).toBeTruthy()
     await dispose(hChatty)
     expect(await rt.engine.folioStore.hasSession(chattyNs)).toBe(true)
-    expect((await rt.engine.folioStore.readFolio(chattyNs))?.meta.status).toBe('archived')
+    expect((await rt.engine.folioStore.readFolio(chattyNs))?.meta.status).not.toBe('archived')
+    expect((await readMap())['session-chatty-1']).toBe(chattyNs)
 
-    // Formed: has a live page + a memory -> archived but memory kept intact
+    // Formed: has a live page + a memory -> stays on shelf & preserves host-map binding across DSH restarts
     const hFormed = { id: 'session-formed-1', title: '有痕会话' }
     emitEvent(hFormed, { type: 'user/message', data: { text: '我们把这件事定下来。' } })
     emitEvent(hFormed, { type: 'assistant/message', data: { text: '好的。' } })
     emitEvent(hFormed, { type: 'turn/end', data: { turn: 1 } })
-    await new Promise((r) => setTimeout(r, 80))
+    await new Promise((r) => setTimeout(r, 150))
     const formedNs = (await readMap())['session-formed-1']!
     await rt.engine.folioStore.updatePage(formedNs, { now: '我正在验证成册生命周期。' }, { turn: 1 })
     const memory = await rt.engine.memoryStore.createMemory({
       kind: 'note',
       track: 'work',
       title: '保留的记忆卡片',
-      body: '删掉会话后这条记忆卡片仍然保留。',
+      body: '卸载会话后这条记忆卡片与书架绑定仍然保留。',
       provenance: 'derived',
       originSessionId: formedNs,
       workspace: 'ws',
     })
     await dispose(hFormed)
     expect(await rt.engine.folioStore.hasSession(formedNs)).toBe(true)
-    expect((await rt.engine.folioStore.readFolio(formedNs))?.meta.status).toBe('archived')
+    expect((await rt.engine.folioStore.readFolio(formedNs))?.meta.status).not.toBe('archived')
+    expect((await readMap())['session-formed-1']).toBe(formedNs)
     expect((await rt.engine.memoryStore.getMemory(memory.id))?.status).toBe('active')
 
     // Subagent session events never create a booking
