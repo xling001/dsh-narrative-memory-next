@@ -17,8 +17,11 @@ import {
   type PanelMemory,
   type RecallPreviewPayload,
 } from './api.js'
-import { CollectorTicket, FrameCorners, PROP_ASSETS, SpecimenCrest } from './components.js'
+import { CollectorTicket, PROP_ASSETS, SpecimenCrest } from './components.js'
 import type { VNode } from './react-env.js'
+
+/** Guard against stale `/recall-preview` responses when switching tracks or editing queries mid-flight. */
+let recallPreviewSeq = 0
 
 function VaultRecallSandbox(props: { query: string; includeCold: boolean }): VNode {
   const [recallTrack, setRecallTrack] = useState<'work' | 'companion'>('work')
@@ -29,7 +32,9 @@ function VaultRecallSandbox(props: { query: string; includeCold: boolean }): VNo
   const runPreview = async (trackOverride?: 'work' | 'companion'): Promise<void> => {
     const q = props.query.trim()
     const track = trackOverride ?? recallTrack
+    const seq = (recallPreviewSeq += 1)
     if (q.length === 0) {
+      setRecallBusy(false)
       setRecallPreview(null)
       setRecallErr('先在上方输入框填一个问题或关键词，再点「模拟召回」。')
       return
@@ -39,6 +44,7 @@ function VaultRecallSandbox(props: { query: string; includeCold: boolean }): VNo
     const res = await apiRequest<RecallPreviewPayload>(
       `/recall-preview?query=${encodeURIComponent(q)}&track=${track}&includeCold=${props.includeCold ? '1' : '0'}`,
     )
+    if (seq !== recallPreviewSeq) return
     setRecallBusy(false)
     if (res.ok && res.value) {
       setRecallPreview(res.value)
@@ -308,7 +314,6 @@ export function GardenVaultPane(): VNode {
   return h(
     'section',
     { className: 'nm-frame' },
-    h(FrameCorners, null),
     notice !== null ? h('div', { className: 'nm-notice', style: { marginTop: '0', marginBottom: '10px' } }, notice) : null,
     h(
       'div',

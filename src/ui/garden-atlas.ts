@@ -1,13 +1,14 @@
 /**
- * «03 图谱» True Memory-to-Memory Constellation Workbench (`src/ui/garden-atlas.ts`):
- *  - Obsidian-style relational graph over real memories ONLY (no directory/folder shell nodes).
- *  - Deterministic card-pill constellation layout computed by `atlas-geometry.ts`
- *    (component clustering + non-overlapping pill packing + side-edge curves — zero perpetual animation).
- *  - Four truthful relation layers: `supersedes` (翻案), `digested` (织合),
- *    `manual`/`wikilink` (手牵/双链), and offline explainable `inferred` (语义推断 + 理由).
- *  - Interactive global / 1–2 hop local focus, two-node shortest-path exploration,
- *    individual node dragging, zoom/pan, collision-aware labels, and dual-track metabolic
- *    vitality lens (Work editorial archive/wake vs. Companion natural living fade).
+ * «03 图谱» Classic Relational Memory Graph Workbench (`src/ui/garden-atlas.ts`):
+ *  - Obsidian-style classic relational graph over real memories ONLY.
+ *  - Deterministic natural force-cloud layout (`atlas-geometry.ts`) with three-tier
+ *    memory hierarchy coloring & sizing:
+ *      • Top (`草金`):  habit / motif / pinned
+ *      • Mid (`苔绿`):  decision / note
+ *      • Base (`紫藤`): verbatim first-hand quotes
+ *  - Clean solid soft-glowing dots (with generous invisible hit targets + keyboard a11y),
+ *    optional «仅看相连» filter, local 1–2 hop ego rings, two-node shortest path,
+ *    random «🍃 随机一条», drag/zoom/pan, dual-track metabolism lens, and manual linking.
  */
 
 import './react-env.js'
@@ -21,25 +22,28 @@ import {
   type PanelMemory,
 } from './api.js'
 import type { Child, VNode } from './react-env.js'
-import { ATLAS_PILL, atlasEdgeCurve, layoutAtlas } from './atlas-geometry.js'
-import { CollectorTicket, FrameCorners } from './components.js'
+import { atlasEdgeCurve, layoutAtlas, type AtlasMemoryLayer } from './atlas-geometry.js'
+import { CollectorTicket } from './components.js'
 
 type AtlasScope = 'global' | 'local'
 type AtlasTrackFilter = 'all' | 'work' | 'companion'
 
-function jewelColorForMemory(n: GraphNodeItem): string {
-  if (n.kind === 'decision') return 'var(--nm-jewel-decision)'
-  if (n.kind === 'verbatim') return 'var(--nm-jewel-verbatim)'
-  if (n.kind === 'note') return 'var(--nm-jewel-note)'
-  if (n.kind === 'habit') return 'var(--nm-jewel-habit)'
-  if (n.kind === 'motif') return 'var(--nm-jewel-motif)'
-  return 'var(--nm-gold)'
+function layerColor(layer: AtlasMemoryLayer): string {
+  if (layer === 'top') return 'var(--nm-layer-top)'
+  if (layer === 'base') return 'var(--nm-layer-base)'
+  return 'var(--nm-layer-mid)'
+}
+
+function layerLabel(layer: AtlasMemoryLayer): string {
+  if (layer === 'top') return '规律层'
+  if (layer === 'base') return '原话层'
+  return '手记层'
 }
 
 function vitalityLabel(phase: GraphNodeItem['vitality']['phase'], track: GraphNodeItem['track']): string {
   if (phase === 'vivid') return '鲜活'
   if (phase === 'settling') return '沉淀中'
-  if (phase === 'faded') return track === 'companion' ? '褪色远星' : '待修剪'
+  if (phase === 'faded') return track === 'companion' ? '自然褪色' : '待修剪'
   return '休眠 / 冷库'
 }
 
@@ -160,6 +164,8 @@ export function GardenAtlasPane(props: {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [suppressClickUntil, setSuppressClickUntil] = useState(0)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [connectedOnly, setConnectedOnly] = useState(false)
 
   const loadGraph = async (withArchived = includeArchived): Promise<void> => {
     setLoading(true)
@@ -168,7 +174,7 @@ export function GardenAtlasPane(props: {
     if (res.ok && res.value) {
       setData(res.value)
     } else {
-      setNotice(res.message ?? '未能读取记忆关系图谱')
+      setNotice(res.message ?? '未能读取记忆图谱')
     }
   }
 
@@ -188,7 +194,7 @@ export function GardenAtlasPane(props: {
     setBusy(false)
     if (res.ok) {
       setLinkTargetId('')
-      setNotice(action === 'link' ? '已写入永久人工关联线（Obsidian frontmatter related）。' : '已解开这条人工关联线。')
+      setNotice(action === 'link' ? '已写入永久关联线（Obsidian frontmatter related）。' : '已解开这条人工关联线。')
       await loadGraph(includeArchived)
     } else {
       setNotice(res.message ?? '关联操作失败')
@@ -215,8 +221,7 @@ export function GardenAtlasPane(props: {
     return h(
       'section',
       { className: 'nm-frame' },
-      h(FrameCorners, null),
-      h('div', { className: 'nm-muted' }, '正在计算记忆之间的关联与星图坐标…'),
+      h('div', { className: 'nm-muted' }, '正在读取记忆关系图谱…'),
     )
   }
 
@@ -244,13 +249,24 @@ export function GardenAtlasPane(props: {
     return edgeFilter[e.kind]
   })
 
+  // Optional filter: hide isolated nodes in global view
+  const connectedIds = new Set<string>()
+  for (const e of trackEdges) {
+    connectedIds.add(e.source)
+    connectedIds.add(e.target)
+  }
+  const filteredGlobalNodes =
+    scope === 'global' && connectedOnly ? trackNodes.filter((n) => connectedIds.has(n.id)) : trackNodes
+
   const effectiveSelectedId = selectedId !== null && trackNodeIds.has(selectedId) ? selectedId : null
-  const localFocusId = scope === 'local' ? (effectiveSelectedId ?? data?.graph.hubIds.find((id) => trackNodeIds.has(id)) ?? trackNodes[0]?.id ?? null) : null
+  const localFocusId = scope === 'local'
+    ? (effectiveSelectedId ?? data?.graph.hubIds.find((id) => trackNodeIds.has(id)) ?? trackNodes[0]?.id ?? null)
+    : null
   const localSub = scope === 'local' && localFocusId !== null
     ? selectLocalSubgraph(localFocusId, localDepth, trackNodes, trackEdges)
     : null
 
-  const visibleNodes = localSub ? localSub.nodes : trackNodes
+  const visibleNodes = localSub ? localSub.nodes : filteredGlobalNodes
   const visibleEdges = localSub ? localSub.edges : trackEdges
   const visibleNodeMap = new Map<string, GraphNodeItem>(visibleNodes.map((n) => [n.id, n]))
 
@@ -262,16 +278,24 @@ export function GardenAtlasPane(props: {
   const pathNodeSet = new Set(activePath?.nodeIds ?? [])
   const pathEdgeSet = new Set(activePath?.edgeIds ?? [])
 
-  // Neighbor spotlight for selected node (when not in path result mode)
+  // Neighbor spotlight for selected or hovered node
+  const spotlightAnchor =
+    activePath !== null
+      ? null
+      : effectiveSelectedId && visibleNodeMap.has(effectiveSelectedId)
+        ? effectiveSelectedId
+        : hoveredId && visibleNodeMap.has(hoveredId)
+          ? hoveredId
+          : null
   const spotlightNodes = new Set<string>()
   const spotlightEdges = new Set<string>()
   if (activePath) {
     for (const id of pathNodeSet) spotlightNodes.add(id)
     for (const eid of pathEdgeSet) spotlightEdges.add(eid)
-  } else if (effectiveSelectedId && visibleNodeMap.has(effectiveSelectedId)) {
-    spotlightNodes.add(effectiveSelectedId)
+  } else if (spotlightAnchor !== null) {
+    spotlightNodes.add(spotlightAnchor)
     for (const e of visibleEdges) {
-      if (e.source === effectiveSelectedId || e.target === effectiveSelectedId) {
+      if (e.source === spotlightAnchor || e.target === spotlightAnchor) {
         spotlightEdges.add(e.id)
         spotlightNodes.add(e.source)
         spotlightNodes.add(e.target)
@@ -291,8 +315,24 @@ export function GardenAtlasPane(props: {
 
   const selectedNode = effectiveSelectedId ? (visibleNodeMap.get(effectiveSelectedId) ?? allNodes.find((n) => n.id === effectiveSelectedId) ?? null) : null
   const selectedMemory: PanelMemory | null = selectedNode ? (memoriesById[selectedNode.memoryId] ?? null) : null
+  const hoveredNode = hoveredId !== null ? (visibleNodeMap.get(hoveredId) ?? null) : null
+  const hoveredBox = hoveredId !== null ? (layout.boxes.get(hoveredId) ?? null) : null
 
-  // All edges incident to selected node (both hard and inferred, with human-readable reasons!)
+  const pickRandomNode = (): void => {
+    if (visibleNodes.length === 0) return
+    const pool = visibleNodes.length > 1
+      ? visibleNodes.filter((n) => n.id !== effectiveSelectedId)
+      : visibleNodes
+    const chosen = pool[Math.floor(Math.random() * pool.length)]
+    if (chosen) {
+      setPathMode(false)
+      setSelectedId(chosen.id)
+      setLinkTargetId('')
+      setNotice(`已选中：《${chosen.label}》`)
+    }
+  }
+
+  // All edges incident to selected node (both hard and inferred, with reasons)
   const incidentEdges = selectedNode
     ? trackEdges
         .filter((e) => e.source === selectedNode.id || e.target === selectedNode.id)
@@ -356,9 +396,7 @@ export function GardenAtlasPane(props: {
     setZoom((z) => Math.max(0.5, Math.min(2.4, Number((z + delta).toFixed(2)))))
   }
 
-  const onStarClick = (nodeId: string, e: MouseEvent): void => {
-    e.stopPropagation()
-    if (Date.now() < suppressClickUntil) return
+  const selectNode = (nodeId: string): void => {
     setNotice(null)
     if (pathMode) {
       if (!pathEnds.start || (pathEnds.start && pathEnds.end)) {
@@ -374,7 +412,12 @@ export function GardenAtlasPane(props: {
     setLinkTargetId('')
   }
 
-  // Build directional SVG arrowhead markers for directed lineage curves (`supersedes` / `digested`)
+  const onStarClick = (nodeId: string, e: MouseEvent): void => {
+    e.stopPropagation()
+    if (Date.now() < suppressClickUntil) return
+    selectNode(nodeId)
+  }
+
   const arrowMarker = (id: string, color: string): Child =>
     h(
       'marker',
@@ -384,11 +427,11 @@ export function GardenAtlasPane(props: {
         viewBox: '0 0 10 10',
         refX: 9,
         refY: 5,
-        markerWidth: 7,
-        markerHeight: 7,
+        markerWidth: 6,
+        markerHeight: 6,
         orient: 'auto-start-reverse',
       },
-      h('path', { d: 'M 1 1.6 L 9 5 L 1 8.4 z', fill: color }),
+      h('path', { d: 'M 1.5 2 L 8.8 5 L 1.5 8 z', fill: color }),
     )
   const svgDefs: Child[] = [
     arrowMarker('nm-arr-sup', 'var(--nm-edge-sup)'),
@@ -396,22 +439,23 @@ export function GardenAtlasPane(props: {
     arrowMarker('nm-arr-man', 'var(--nm-edge-man)'),
   ]
 
+  const totalEdges = stats.hardEdges + stats.inferredEdges
+
   return h(
     'section',
     { className: 'nm-frame' },
-    h(FrameCorners, null),
     h(
       'div',
       { className: 'nm-sec-head' },
-      h('span', { className: 'nm-sec-title' }, '记忆星图 · 条目关系与新陈代谢'),
+      h('span', { className: 'nm-sec-title' }, '图谱'),
       h(
         'span',
         { className: 'nm-sec-sub' },
-        `记忆 ${String(stats.totalNodes)} · 星群 ${String(stats.communityCount)} 组 · 相连 ${String(stats.totalNodes - stats.isolatedCount)} 条 · 散星 ${String(stats.isolatedCount)} 条 · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 褪色 ${String(stats.fadedCount)}`,
+        `${String(stats.totalNodes)} 条记忆 · ${String(stats.communityCount)} 组相连 · ${String(totalEdges)} 条连线 · ${String(stats.isolatedCount)} 条独立`,
       ),
     ),
 
-    // Controls Toolbar
+    // Clean Classic Toolbar
     h(
       'div',
       { className: 'nm-atlas-bar' },
@@ -425,7 +469,7 @@ export function GardenAtlasPane(props: {
             className: `nm-btn nm-btn-sm ${scope === 'global' ? '' : 'nm-btn-ghost'}`,
             onClick: () => { setScope('global'); setZoom(1); setPan({ x: 0, y: 0 }) },
           },
-          '全馆星图',
+          '全图',
         ),
         h(
           'button',
@@ -446,7 +490,15 @@ export function GardenAtlasPane(props: {
               },
               localDepth === 1 ? '扩至 2 跳' : '收至 1 跳',
             )
-          : null,
+          : h(
+              'button',
+              {
+                type: 'button',
+                className: `nm-btn nm-btn-sm ${connectedOnly ? '' : 'nm-btn-ghost'}`,
+                onClick: () => setConnectedOnly(!connectedOnly),
+              },
+              connectedOnly ? '✦ 仅看相连' : '仅看相连',
+            ),
         h('span', { className: 'nm-atlas-sep' }),
         ...(['all', 'work', 'companion'] as const).map((tr) =>
           h(
@@ -457,7 +509,7 @@ export function GardenAtlasPane(props: {
               className: `nm-btn nm-btn-sm ${trackFilter === tr ? '' : 'nm-btn-ghost'}`,
               onClick: () => setTrackFilter(tr),
             },
-            tr === 'all' ? '全馆' : trackLabel(tr),
+            tr === 'all' ? '全部' : trackLabel(tr),
           ),
         ),
         h('span', { className: 'nm-atlas-sep' }),
@@ -483,16 +535,35 @@ export function GardenAtlasPane(props: {
           },
           metabolismLens ? '✦ 代谢透视' : '代谢透视',
         ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'nm-btn nm-btn-ghost nm-btn-sm',
+            disabled: visibleNodes.length === 0,
+            onClick: pickRandomNode,
+          },
+          '🍃 随机一条',
+        ),
       ),
       h(
         'div',
         { className: 'nm-row' },
+        // 3-tier node layer color key
+        h(
+          'span',
+          { className: 'nm-graph-layers', 'aria-label': '记忆层级图例' },
+          h('span', { className: 'nm-graph-layer-item' }, h('span', { className: 'nm-atlas-dot nm-dot-layer-top' }), '规律/置顶'),
+          h('span', { className: 'nm-graph-layer-item' }, h('span', { className: 'nm-atlas-dot nm-dot-layer-mid' }), '决定/手记'),
+          h('span', { className: 'nm-graph-layer-item' }, h('span', { className: 'nm-atlas-dot nm-dot-layer-base' }), '第一现场'),
+        ),
+        h('span', { className: 'nm-atlas-sep' }),
         ...(
           [
-            { k: 'supersedes', label: '翻案', cls: 'nm-dot-sup' },
             { k: 'digested', label: '织合', cls: 'nm-dot-dig' },
-            { k: 'manual', label: '手牵/双链', cls: 'nm-dot-man' },
-            { k: 'inferred', label: '自动推断', cls: 'nm-dot-inf' },
+            { k: 'supersedes', label: '翻案', cls: 'nm-dot-sup' },
+            { k: 'manual', label: '手牵', cls: 'nm-dot-man' },
+            { k: 'inferred', label: '推断', cls: 'nm-dot-inf' },
           ] as const
         ).map((item) =>
           h(
@@ -530,6 +601,7 @@ export function GardenAtlasPane(props: {
               setPan({ x: 0, y: 0 })
               setNodeOffsets({})
               setSelectedId(null)
+              setHoveredId(null)
               setPathEnds({ start: null, end: null })
             },
           },
@@ -544,20 +616,26 @@ export function GardenAtlasPane(props: {
           'div',
           { className: 'nm-notice' },
           !pathEnds.start
-            ? '两点寻路：请先在星图上点选【起点】记忆，再点选【终点】记忆。'
+            ? '两点寻路：请先在图谱上点选【起点】记忆，再点选【终点】记忆。'
             : !pathEnds.end
               ? `起点已选「${visibleNodeMap.get(pathEnds.start)?.label ?? pathEnds.start}」，请再点选【终点】记忆…`
               : activePath
                 ? `找到最短路径（共 ${String(activePath.edgeIds.length)} 跳）：${activePath.nodeIds.map((id) => visibleNodeMap.get(id)?.label ?? id).join('  →  ')}`
-                : `「${visibleNodeMap.get(pathEnds.start)?.label ?? ''}」与「${visibleNodeMap.get(pathEnds.end)?.label ?? ''}」之间目前没有连通路径，可以给它们亲手牵一条线！`,
+                : `「${visibleNodeMap.get(pathEnds.start)?.label ?? ''}」与「${visibleNodeMap.get(pathEnds.end)?.label ?? ''}」之间目前没有连通路径，可以在下方亲手牵一条关联线。`,
         )
       : null,
 
     notice ? h('div', { className: 'nm-notice' }, notice) : null,
 
-    // Interactive SVG Constellation Stage
+    // Interactive SVG Classic Graph Stage
     visibleNodes.length === 0
-      ? h('div', { className: 'nm-muted', style: { padding: '28px 0', textAlign: 'center' } }, '当前筛选下尚无记忆星点。沉淀几条记忆后，它们会自动在这里聚成关系星图。')
+      ? h(
+          'div',
+          { className: 'nm-muted', style: { padding: '28px 0', textAlign: 'center' } },
+          connectedOnly
+            ? '当前筛选下没有已相连的记忆，关闭「仅看相连」即可查看全部记忆。'
+            : '当前筛选下尚无记忆节点。沉淀几条记忆后，它们会自动出现在图谱中。',
+        )
       : h(
           'div',
           {
@@ -565,16 +643,26 @@ export function GardenAtlasPane(props: {
             onMouseDown: onCanvasMouseDown,
             onMouseMove: onCanvasMouseMove,
             onMouseUp: onCanvasMouseUp,
-            onMouseLeave: onCanvasMouseUp,
+            onMouseLeave: () => {
+              onCanvasMouseUp()
+              setHoveredId(null)
+            },
             onWheel: onCanvasWheel,
           },
+          hoveredNode && hoveredBox
+            ? h(
+                'div',
+                { className: 'nm-graph-tooltip', role: 'status' },
+                `${layerLabel(hoveredBox.layer)} · ${kindLabel(hoveredNode.kind)} · ${trackLabel(hoveredNode.track)}｜${hoveredNode.label}${hoveredNode.degree > 0 ? `（${String(hoveredNode.degree)} 条关联）` : '（暂未连线，点击可查看或牵线）'}`,
+              )
+            : null,
           h(
             'svg',
             {
               className: 'nm-atlas-svg',
               viewBox: `0 0 ${String(layout.viewBox.width)} ${String(layout.viewBox.height)}`,
               role: 'img',
-              'aria-label': '记忆关系星图',
+              'aria-label': '记忆关系图谱',
               onClick: (e: MouseEvent) => {
                 if (!(e.target as HTMLElement | null)?.closest('[data-star-id]')) {
                   if (!pathMode) setSelectedId(null)
@@ -587,7 +675,7 @@ export function GardenAtlasPane(props: {
               {
                 transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${(layout.viewBox.width / 2).toFixed(1)} ${(layout.viewBox.height / 2).toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-layout.viewBox.width / 2).toFixed(1)} ${(-layout.viewBox.height / 2).toFixed(1)})`,
               },
-              // Local ego mode keeps quiet brass orbit rings at the real ring radii.
+              // Local ego orbit guides
               ...(scope === 'local' && layout.focusCenter !== null
                 ? layout.orbitRadii.map((radius, index) =>
                     h('circle', {
@@ -600,32 +688,7 @@ export function GardenAtlasPane(props: {
                   )
                 : []),
 
-              // Divider + caption introducing the tidy tray of not-yet-linked memories.
-              layout.dividerY !== null
-                ? h('line', {
-                    x1: 150,
-                    y1: layout.dividerY,
-                    x2: layout.viewBox.width - 150,
-                    y2: layout.dividerY,
-                    className: 'nm-atlas-divider',
-                  })
-                : null,
-              layout.isolatedHeadingY !== null && layout.isolatedCount > 0
-                ? h(
-                    'text',
-                    {
-                      x: layout.viewBox.width / 2,
-                      y: layout.isolatedHeadingY,
-                      textAnchor: 'middle',
-                      className: 'nm-atlas-zone-label',
-                    },
-                    layout.clusterCount > 0
-                      ? `散星 · ${String(layout.isolatedCount)} 条尚未相连的记忆`
-                      : `星尘 · ${String(layout.isolatedCount)} 条尚未相连的记忆`,
-                  )
-                : null,
-
-              // Edges Layer: curves anchored on the card-pill rims (inferred first, hard ties above).
+              // Edges Layer (inferred below hard ties)
               ...[...visibleEdges]
                 .sort((a, b) => Number(a.kind === 'inferred') - Number(b.kind === 'inferred') || a.id.localeCompare(b.id))
                 .map((edge) => {
@@ -655,97 +718,103 @@ export function GardenAtlasPane(props: {
                   )
                 }),
 
-              // Memory Cards: each memory is a crisp gilt-edged pill tinted by kind.
+              // Nodes Layer: classic solid circular dots colored & sized by 3-tier memory layer
               ...layout.orderedIds.map((id) => {
                 const box = layout.boxes.get(id)
                 const n = visibleNodeMap.get(id)
                 if (!box || !n) return null
                 const isSelected = effectiveSelectedId === n.id || pathEnds.start === n.id || pathEnds.end === n.id
+                const isHovered = hoveredId === n.id
                 const isLit = spotlightNodes.has(n.id)
                 const isFaded = n.vitality.phase === 'faded' || n.vitality.phase === 'dormant'
                 const dimmed =
                   (hasSpotlight && !isLit) ||
                   (metabolismLens && !isFaded && !isSelected)
-                const tone = jewelColorForMemory(n)
+                const tone = layerColor(box.layer)
                 const baseOpacity = dimmed
                   ? undefined
                   : metabolismLens && isFaded
                     ? 1
                     : n.vitality.phase === 'dormant'
-                      ? 0.46
+                      ? 0.42
                       : n.vitality.phase === 'faded'
-                        ? 0.66
-                        : n.vitality.phase === 'settling'
-                          ? 0.9
+                        ? 0.62
+                        : box.zone === 'isolated' && !isSelected && !isHovered
+                          ? 0.78
                           : 1
-                const showHalo = isSelected || n.pinned || box.hub || (metabolismLens && isFaded && !dimmed)
-                const haloStroke =
-                  metabolismLens && isFaded
-                    ? 'var(--nm-warn)'
-                    : isSelected
-                      ? 'var(--nm-gold)'
-                      : n.pinned
-                        ? 'var(--nm-gold)'
-                        : tone
+                const dotR = isSelected ? box.r + 2 : isHovered ? box.r + 1.4 : box.r
+                const showGlow = isSelected || isHovered || box.layer === 'top' || box.hub || (metabolismLens && isFaded && !dimmed)
+                const showLabel =
+                  isSelected ||
+                  isHovered ||
+                  box.zone !== 'isolated' ||
+                  box.layer === 'top' ||
+                  zoom >= 1.25
+                const labelText = isSelected || isHovered ? n.label : box.displayLabel
+
                 return h(
                   'g',
                   {
                     key: n.id,
                     'data-star-id': n.id,
-                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${box.hub ? 'nm-node-hub' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-label': `${n.label}（${layerLabel(box.layer)} · ${kindLabel(n.kind)} · ${trackLabel(n.track)}）`,
+                    className: `nm-atlas-node nm-graph-node nm-layer-${box.layer} ${isSelected ? 'nm-node-sel' : ''} ${box.zone === 'isolated' ? 'nm-node-iso' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
                     style: baseOpacity !== undefined ? { opacity: baseOpacity } : undefined,
                     onClick: (e: MouseEvent) => onStarClick(n.id, e),
+                    onKeyDown: (e: KeyboardEvent) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        selectNode(n.id)
+                      }
+                    },
+                    onMouseEnter: () => setHoveredId(n.id),
+                    onMouseLeave: () => setHoveredId((prev) => (prev === n.id ? null : prev)),
+                    onFocus: () => setHoveredId(n.id),
+                    onBlur: () => setHoveredId((prev) => (prev === n.id ? null : prev)),
                   },
                   h(
                     'title',
                     null,
-                    `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`,
+                    `${n.label}（${layerLabel(box.layer)} · ${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`,
                   ),
-                  showHalo
-                    ? h('rect', {
-                        x: box.x - box.w / 2 - (isSelected ? 4 : 3),
-                        y: box.y - box.h / 2 - (isSelected ? 4 : 3),
-                        width: box.w + (isSelected ? 8 : 6),
-                        height: box.h + (isSelected ? 8 : 6),
-                        rx: ATLAS_PILL.radius + (isSelected ? 3 : 2),
-                        className: `nm-node-halo ${isSelected ? 'nm-node-halo-sel' : ''} ${n.pinned && !isSelected ? 'nm-node-halo-pin' : ''}`,
-                        style: { stroke: haloStroke },
+                  // Generous invisible hit target so small dots remain easy to click
+                  h('circle', {
+                    cx: box.x,
+                    cy: box.y,
+                    r: Math.max(14, dotR + 6),
+                    fill: 'transparent',
+                  }),
+                  // Soft radial halo for top-layer, hub, hover, selected, or faded-in-metabolism-lens
+                  showGlow
+                    ? h('circle', {
+                        cx: box.x,
+                        cy: box.y,
+                        r: dotR + (isSelected ? 7 : isHovered ? 5.5 : 4.5),
+                        className: `nm-graph-glow ${isSelected ? 'nm-graph-glow-sel' : ''}`,
+                        fill: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
                       })
                     : null,
-                  h('rect', {
-                    x: box.x - box.w / 2,
-                    y: box.y - box.h / 2,
-                    width: box.w,
-                    height: box.h,
-                    rx: ATLAS_PILL.radius,
-                    className: `nm-node-pill ${isSelected ? 'nm-node-sel-pill' : ''}`,
-                    style: { '--nm-node-tone': tone },
-                  }),
+                  // Clean classic solid circular dot
                   h('circle', {
-                    cx: box.x - box.w / 2 + ATLAS_PILL.dotCenterOffset,
+                    cx: box.x,
                     cy: box.y,
-                    r: ATLAS_PILL.dotRadius,
-                    className: 'nm-node-dot',
+                    r: dotR,
+                    className: `nm-graph-dot ${isSelected || n.pinned ? 'nm-graph-dot-ring' : ''}`,
                     fill: tone,
                   }),
-                  h(
-                    'text',
-                    {
-                      x: box.x - box.w / 2 + ATLAS_PILL.textOffset,
-                      y: box.y,
-                      dy: '0.36em',
-                      className: 'nm-node-label',
-                    },
-                    box.displayLabel,
-                  ),
-                  n.pinned
-                    ? h('circle', {
-                        cx: box.x + box.w / 2 - 10,
-                        cy: box.y,
-                        r: 2.1,
-                        className: 'nm-pin-dot',
-                        fill: 'var(--nm-gold)',
-                      })
+                  showLabel
+                    ? h(
+                        'text',
+                        {
+                          x: box.x,
+                          y: box.y + dotR + 14,
+                          textAnchor: 'middle',
+                          className: `nm-graph-label ${isSelected || isHovered ? 'nm-graph-label-lit' : ''}`,
+                        },
+                        labelText,
+                      )
                     : null,
                 )
               }),
@@ -755,8 +824,8 @@ export function GardenAtlasPane(props: {
             'div',
             { className: 'nm-atlas-hint' },
             metabolismLens
-              ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远星或织合'
-              : '虚线为纯离线内容推断的柔性关联（悬停或点选看理由）· 卡片可拖拽微调 · 滚轮缩放 · 点选查看详情',
+              ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远叶或织合'
+              : '按层级分色分级（草金=规律/置顶 · 苔绿=决定/手记 · 紫藤=原话）· 悬停看完整标题 · 拖拽微调 · 滚轮缩放',
           ),
         ),
 
@@ -803,7 +872,7 @@ export function GardenAtlasPane(props: {
             { className: 'nm-link-drawer' },
             h('div', { className: 'nm-sec-sub', style: { marginBottom: '6px' } }, `✦ 本条关联（${String(incidentEdges.length)} 条，点击跳转）`),
             incidentEdges.length === 0
-              ? h('div', { className: 'nm-muted', style: { marginBottom: '8px' } }, '这条记忆目前是孤岛星点，可以在下方亲手为它牵一条关联线。')
+              ? h('div', { className: 'nm-muted', style: { marginBottom: '8px' } }, '这条记忆目前尚未连线，可以在下方亲手为它牵一条关联线。')
               : h(
                   'div',
                   { className: 'nm-rel-list' },
@@ -847,7 +916,7 @@ export function GardenAtlasPane(props: {
                   ),
                 ),
 
-            // Manual Thread Selector
+            // Manual Link Selector
             linkCandidates.length > 0
               ? h(
                   'div',

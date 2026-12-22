@@ -1008,9 +1008,21 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(seal.headers['content-type']).toBe('image/png')
     expect(seal.buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBe(true)
 
-    const cover = await invokeRoute(handler, 'GET', '/assets/cover-celestial.jpg')
+    const cover = await invokeRoute(handler, 'GET', '/assets/cover-rosemary.jpg')
     expect(cover.status).toBe(200)
     expect(cover.headers['content-type']).toBe('image/jpeg')
+
+    const classicCover = await invokeRoute(handler, 'GET', '/assets/cover-celestial.jpg')
+    expect(classicCover.status).toBe(200)
+    expect(classicCover.headers['content-type']).toBe('image/jpeg')
+
+    const stamp = await invokeRoute(handler, 'GET', '/assets/stamp-motif.jpg')
+    expect(stamp.status).toBe(200)
+    expect(stamp.headers['content-type']).toBe('image/jpeg')
+
+    const classicStamp = await invokeRoute(handler, 'GET', '/assets/stamp-decision-classic.jpg')
+    expect(classicStamp.status).toBe(200)
+    expect(classicStamp.headers['content-type']).toBe('image/jpeg')
 
     const traversal = await invokeRoute(handler, 'GET', '/assets/%2e%2e%2fpackage.json')
     expect(traversal.status).toBe(400)
@@ -1649,13 +1661,10 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
   it('serializes dual host-id variants (session-<uuid> vs <uuid>), manual HTTP digest, and tool consolidate on one canonical queue', async () => {
     const listeners = new Map<string, ((...args: unknown[]) => void)[]>()
     let httpHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | null = null
-    const registeredTools = new Map<string, { execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<unknown> }>()
-    const callOrder: string[] = []
-    let releaseFirst!: () => void
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve
-    })
-    let llmCallIdx = 0
+    const registeredTools = new Map<
+      string,
+      { execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<{ ok: boolean; skipped?: boolean }> }
+    >()
 
     const ctx: CordisLike = {
       get: (name: string) => {
@@ -1668,36 +1677,11 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
         }
         if (name === 'tools') {
           return {
-            register: (spec: { name: string; execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<unknown> }) => {
+            register: (spec: {
+              name: string
+              execute: (args: Record<string, unknown>, ctx?: unknown) => Promise<{ ok: boolean; skipped?: boolean }>
+            }) => {
               registeredTools.set(spec.name, spec)
-            },
-          }
-        }
-        if (name === 'agentDefaultModel') {
-          return { currentSelection: () => ({ provider: 'mock', model: 'm1' }) }
-        }
-        if (name === 'llm') {
-          return {
-            prepareCall: async () => {
-              llmCallIdx += 1
-              const idx = llmCallIdx
-              callOrder.push(`start-${String(idx)}`)
-              if (idx === 1) await firstGate
-              callOrder.push(`end-${String(idx)}`)
-              return {
-                config: {},
-                stream: async function* () {
-                  yield {
-                    type: 'text-delta',
-                    text: JSON.stringify({
-                      memories: [],
-                      horizon: { decision: 'no_change', reason: 'test' },
-                      portrait: { changed: false, reason: 'test' },
-                      revisit: null,
-                    }),
-                  }
-                },
-              }
             },
           }
         }
@@ -1735,12 +1719,53 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const nsId = sessions[0]!.id
     expect((await rt.engine.folioStore.listTurns(nsId)).length).toBe(1)
 
-    // Verify tool-triggered narrative_consolidate & manual HTTP /session-digest serialize strictly on one queue
-    const fakeLlmMod = registeredTools.get('narrative_consolidate')
-    expect(fakeLlmMod).toBeDefined()
+    // Stub rt.llm so real HTTP `/session-digest` and tool `narrative_consolidate` execute end-to-end
+    const callOrder: string[] = []
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let llmCallIdx = 0
+    Object.defineProperty(rt.llm, 'available', { get: () => true, configurable: true })
+    rt.llm.init = async () => undefined
+    rt.llm.completeText = async () => {
+      llmCallIdx += 1
+      const idx = llmCallIdx
+      callOrder.push(`start-${String(idx)}`)
+      if (idx === 1) await firstGate
+      callOrder.push(`end-${String(idx)}`)
+      return {
+        provider: 'mock',
+        model: 'm1',
+        text: JSON.stringify({
+          memories: [],
+          horizon: { decision: 'no_change', reason: 'test' },
+          portrait: { changed: false, reason: 'test' },
+          revisit: null,
+        }),
+      }
+    }
 
-    // Start manual digest via bare hostId alias; force=true hits our gated mock LLM if available,
-    // or verify canonical queue ordering directly via host-bridge when dsh-llm is absent in unit tests.
+    const consolidateTool = registeredTools.get('narrative_consolidate')!
+    expect(consolidateTool).toBeDefined()
+
+    // Launch 3 concurrent digests across `session-<uuid>`, bare `<uuid>`, and the model tool
+    const pHttp1 = invokeRoute(httpHandler!, 'POST', '/session-digest', { hostId: 'session-dual-1', force: true })
+    const pHttp2 = invokeRoute(httpHandler!, 'POST', '/session-digest', { hostId: 'dual-1', force: true })
+    const pTool3 = consolidateTool.execute({ force: true }, { session: { id: 'dual-1' } })
+
+    await new Promise((r) => setTimeout(r, 40))
+    // While call #1 holds the gate, calls #2 and #3 must stay queued behind it
+    expect(callOrder).toEqual(['start-1'])
+
+    releaseFirst()
+    const [r1, r2, r3] = await Promise.all([pHttp1, pHttp2, pTool3])
+    expect(r1.status).toBe(200)
+    expect(r2.status).toBe(200)
+    expect(r3.ok).toBe(true)
+    expect(callOrder).toEqual(['start-1', 'end-1', 'start-2', 'end-2', 'start-3', 'end-3'])
+
+    // Direct bridge check: canonicalization & idle queue map cleanup after all tasks settle
     const { createHostSessionBridge, canonicalHostId } = await import('../src/adapters/dsh/host-bridge.js')
     expect(canonicalHostId('session-abc-123')).toBe('abc-123')
     expect(canonicalHostId('abc-123')).toBe('abc-123')
@@ -1748,24 +1773,26 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const bridge = createHostSessionBridge({ ctx, engine: rt.engine, trackRules: {} })
     await bridge.loadHostMap()
     const seqOrder: string[] = []
-    const p1 = bridge.enqueueResult('session-dual-1', async () => {
+    const q1 = bridge.enqueueResult('session-dual-1', async () => {
       seqOrder.push('a-start')
-      await new Promise((r) => setTimeout(r, 40))
+      await new Promise((r) => setTimeout(r, 30))
       seqOrder.push('a-end')
       return 1
     })
-    const p2 = bridge.enqueueResult('dual-1', async () => {
+    const q2 = bridge.enqueueResult('dual-1', async () => {
       seqOrder.push('b-start')
       seqOrder.push('b-end')
       return 2
     })
-    const p3 = bridge.enqueueResult(nsId, async () => {
+    const q3 = bridge.enqueueResult(nsId, async () => {
       seqOrder.push('c-start')
       seqOrder.push('c-end')
       return 3
     })
-    releaseFirst()
-    expect(await Promise.all([p1, p2, p3])).toEqual([1, 2, 3])
+    expect(bridge.activeQueueCount()).toBe(1)
+    expect(await Promise.all([q1, q2, q3])).toEqual([1, 2, 3])
+    await new Promise((r) => setTimeout(r, 10))
     expect(seqOrder).toEqual(['a-start', 'a-end', 'b-start', 'b-end', 'c-start', 'c-end'])
+    expect(bridge.activeQueueCount()).toBe(0)
   })
 })

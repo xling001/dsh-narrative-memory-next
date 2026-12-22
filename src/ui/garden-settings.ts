@@ -7,7 +7,6 @@
 import './react-env.js'
 import { apiRequest, type RuntimeSettingsPayload } from './api.js'
 import type { VNode } from './react-env.js'
-import { FrameCorners } from './components.js'
 
 export function GardenSettingsPane(): VNode {
   const [settingsState, setSettingsState] = useState<RuntimeSettingsPayload | null>(null)
@@ -112,7 +111,7 @@ export function GardenSettingsPane(): VNode {
         const hasExactOption = strVal.length === 0 || modelOptions.some((opt) => opt.id === strVal)
         control = h(
           'div',
-          { style: { display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' } },
+          { className: modelOptions.length > 0 ? 'nm-setting-model-pair' : 'nm-setting-model-single' },
           modelOptions.length > 0
             ? h(
                 'select',
@@ -161,7 +160,7 @@ export function GardenSettingsPane(): VNode {
       }
       return h(
         'div',
-        { key: def.key, className: 'nm-setting-row' },
+        { key: def.key, className: def.kind === 'string' ? 'nm-setting-row nm-setting-row-wide' : 'nm-setting-row' },
         h(
           'div',
           { className: 'nm-setting-head' },
@@ -240,7 +239,6 @@ export function GardenSettingsPane(): VNode {
   return h(
     'section',
     { className: 'nm-frame' },
-    h(FrameCorners, null),
     h(
       'div',
       { className: 'nm-sec-head' },

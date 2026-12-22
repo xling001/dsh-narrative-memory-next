@@ -228,12 +228,19 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(styleText).not.toContain('%2523')
     expect(styleText).toContain('prefers-color-scheme: light')
 
-    // Contrast ratio guard (WCAG AA >= 4.5 for body/accent on both dark & light themes)
-    expect(contrastRatio('#ECE7F2', '#1B1820')).toBeGreaterThanOrEqual(7)
-    expect(contrastRatio('#B5A8D5', '#1B1820')).toBeGreaterThanOrEqual(6)
-    expect(contrastRatio('#241F29', '#F7F3EB')).toBeGreaterThanOrEqual(7)
-    expect(contrastRatio('#574F63', '#F7F3EB')).toBeGreaterThanOrEqual(6)
-    expect(contrastRatio('#6A5594', '#FDFBF6')).toBeGreaterThanOrEqual(5)
+    // Contrast ratio guard (WCAG AA >= 4.5 for body/accent on both Night Wisteria & Day Botanical Garden themes)
+    expect(contrastRatio('#F3EDE0', '#1B1624')).toBeGreaterThanOrEqual(12)
+    expect(contrastRatio('#B2A8BE', '#1B1624')).toBeGreaterThanOrEqual(7)
+    expect(contrastRatio('#89B093', '#1B1624')).toBeGreaterThanOrEqual(7)
+    expect(contrastRatio('#C8A8D8', '#1B1624')).toBeGreaterThanOrEqual(7)
+    expect(contrastRatio('#22332A', '#F5F0E3')).toBeGreaterThanOrEqual(11)
+    expect(contrastRatio('#56665A', '#F5F0E3')).toBeGreaterThanOrEqual(5)
+    expect(contrastRatio('#4E6C53', '#FDFBF4')).toBeGreaterThanOrEqual(5.5)
+    expect(contrastRatio('#7E5E24', '#F5F0E3')).toBeGreaterThanOrEqual(4.5)
+    expect(styleText).toContain('.nm-bookmark-rail')
+    expect(styleText).toContain('.nm-bm-tab')
+    expect(styleText).toContain('position: sticky')
+    expect(styleText).not.toContain('position: fixed')
   })
 
   it('renders right Session Folio with interweaving marginalia, Collector Ticket, and Seal drawer', async () => {
@@ -1070,20 +1077,28 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(sidebarImgs).toContain('/dsh-narrative-memory/api/assets/prop-wax-seal.png')
     expect(sidebarImgs.some((s) => s.includes('/assets/stamp-'))).toBe(false)
 
-    // Left Vault wall displays gilded collector's postage stamps & brass key
+    // Left Vault wall displays track-split collector's stamps (Work → classical velvet emblem, Companion → botanical herbarium) & brass key
+    const companionMotif = {
+      ...sampleSession.data.decisions[0]!,
+      id: 'motif-20261215-bb22-陪伴草木邮票测试',
+      kind: 'motif',
+      title: '陪伴轨草木邮票测试',
+      track: 'companion',
+    }
     const vSeed: unknown[] = [
       ...gardenSeed({ pane: 'vault' }),
-      ...vaultSeed({ vaultMemories: sampleSession.data.decisions }),
+      ...vaultSeed({ vaultMemories: [sampleSession.data.decisions[0]!, companionMotif] }),
     ]
     const { registrations: vRegs, resetHooks: vReset } = await loadBuiltClient(vSeed)
     const main = vRegs.find((r) => r.slot === 'main')!
     vReset()
     const vaultImgs = imgSrcsOf({ type: main.component, props: {}, children: [] })
     expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/prop-brass-key.png')
-    expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/stamp-decision.jpg')
+    expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/stamp-decision-classic.jpg')
+    expect(vaultImgs).toContain('/dsh-narrative-memory/api/assets/stamp-motif.jpg')
   })
 
-  it('renders 03 Atlas memory constellation workbench with inferred edges, path finder, and metabolism lens', async () => {
+  it('renders 03 Atlas classic relational graph workbench with 3-tier layer colors, connected-only toggle, and metabolism lens', async () => {
     const atlasSeed = gardenSeed({ pane: 'atlas' })
     const { registrations, styleText, resetHooks } = await loadBuiltClient(atlasSeed)
     const main = registrations.find((r) => r.slot === 'main')!
@@ -1091,17 +1106,19 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     const text = textOf({ type: main.component, props: {}, children: [] })
     expect(text).toContain('03')
     expect(text).toContain('图谱')
-    expect(text).toContain('正在计算记忆之间的关联与星图坐标')
+    expect(text).toContain('正在读取记忆关系图谱')
     expect(styleText).toContain('.nm-atlas-svg')
     expect(styleText).toContain('.nm-edge-inferred')
     expect(styleText).toContain('.nm-metab-card')
-    // Card-pill constellation board: navy dot grid, aligned zone captions, route highlights.
-    expect(styleText).toContain('.nm-node-pill')
-    expect(styleText).toContain('.nm-atlas-zone-label')
-    expect(styleText).toContain('.nm-atlas-divider')
-    expect(styleText).toContain('--nm-atlas-canvas')
-    expect(styleText).toContain('--nm-edge-inf')
-    expect(styleText).toContain('--nm-atlas-pill-text')
+    // Classic 3-tier solid-dot graph + wide model setting card
+    expect(styleText).toContain('.nm-graph-dot')
+    expect(styleText).toContain('.nm-graph-glow')
+    expect(styleText).toContain('.nm-graph-label')
+    expect(styleText).toContain('--nm-layer-top')
+    expect(styleText).toContain('--nm-layer-mid')
+    expect(styleText).toContain('--nm-layer-base')
+    expect(styleText).toContain('.nm-setting-row-wide')
+    expect(styleText).toContain('.nm-setting-model-pair')
   })
 
   it('keeps unformed drafts and archived books out of the main shelf with collapsed drawers', async () => {

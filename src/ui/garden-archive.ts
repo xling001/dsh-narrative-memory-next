@@ -28,7 +28,6 @@ import {
 import type { VNode } from './react-env.js'
 import {
   BotanicalFlourish,
-  FrameCorners,
   OpenBookFolio,
   PROP_ASSETS,
   SessionBookCard,
@@ -380,7 +379,6 @@ export function GardenArchivePage(): VNode {
             h(
               'section',
               { className: 'nm-frame' },
-              h(FrameCorners, null),
               h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')),
               workspaces.length === 0
                 ? h('div', { className: 'nm-muted' }, '尚无已记录的工作区。开启一场对话后将自动浮现。')
@@ -416,7 +414,6 @@ export function GardenArchivePage(): VNode {
                   h(
                     'section',
                     { className: 'nm-frame' },
-                    h(FrameCorners, null),
                     h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, `人写唯一入口 · 建议 ≤250 字 · 当前 ${String(visibleCharCount(climateDraft.pitfalls + climateDraft.rhythm + climateDraft.tone))} 字`)),
                     h('div', { className: 'nm-muted' }, '这里的坑'),
                     h('textarea', {
@@ -450,7 +447,6 @@ export function GardenArchivePage(): VNode {
                   h(
                     'section',
                     { className: 'nm-frame' },
-                    h(FrameCorners, null),
                     h(
                       'div',
                       { className: 'nm-sec-head' },
@@ -530,7 +526,6 @@ export function GardenArchivePage(): VNode {
                     ? h(
                         'section',
                         { className: 'nm-frame nm-drawer' },
-                        h(FrameCorners, null),
                         h(
                           'button',
                           {
@@ -581,7 +576,6 @@ export function GardenArchivePage(): VNode {
                     ? h(
                         'section',
                         { className: 'nm-frame nm-drawer' },
-                        h(FrameCorners, null),
                         h(
                           'button',
                           {
@@ -634,7 +628,6 @@ export function GardenArchivePage(): VNode {
         ? h(
             'section',
             { className: 'nm-frame' },
-            h(FrameCorners, null),
             h(
               'div',
               { className: 'nm-sec-head' },
@@ -705,7 +698,6 @@ export function GardenArchivePage(): VNode {
         ? h(
             'section',
             { className: 'nm-frame' },
-            h(FrameCorners, null),
             h(
               'div',
               { className: 'nm-sec-head', style: { alignItems: 'center' } },
@@ -746,7 +738,6 @@ export function GardenArchivePage(): VNode {
         ? h(
             'section',
             { className: 'nm-frame' },
-            h(FrameCorners, null),
             h(
               'div',
               { className: 'nm-sec-head' },

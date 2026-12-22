@@ -1,13 +1,15 @@
 /**
- * Pure geometry for «03 图谱» card-pill constellation (`src/ui/atlas-geometry.ts`).
+ * Pure geometry for «03 图谱» Classic Force-Cloud Relational Graph (`src/ui/atlas-geometry.ts`):
  *
- *  - Zero DOM / zero host dependencies: deterministic, unit-testable.
- *  - Global mode: each connected component renders as a tidy hub-and-satellites
- *    card (hub pill on the left, satellites stacked in columns on the right),
- *    clusters are shelf-packed and centered; nodes with no visible edge fall into
- *    an aligned "散星" grid beneath them, so isolated memories never pile up into
- *    an unreadable arc.
- *  - Local mode: focus pill centered, 1-hop and 2-hop neighbors on clean rings.
+ *  - Zero DOM / zero host dependencies: deterministic, fast, unit-testable.
+ *  - Three-tier memory hierarchy (`top` / `mid` / `base`) driving dot scale & color:
+ *      • `top`:  habit / motif / pinned (emergent patterns & core principles)
+ *      • `mid`:  decision / note (stable backbone)
+ *      • `base`: verbatim (first-hand quotes & raw soil)
+ *  - Global mode: deterministic force-directed spring + repulsion + gentle elliptical
+ *    gravity cloud so connected clusters float comfortably near center and unlinked
+ *    memories drift naturally around them — no artificial oval fence or pill wall.
+ *  - Local mode: focus node centered with 1-hop and 2-hop neighbors on clean orbit rings.
  */
 
 export interface AtlasGlyphNode {
@@ -28,6 +30,7 @@ export interface AtlasGlyphEdge {
 }
 
 export type AtlasGlyphZone = 'cluster' | 'isolated' | 'local'
+export type AtlasMemoryLayer = 'top' | 'mid' | 'base'
 
 export interface AtlasGlyphBox {
   readonly id: string
@@ -35,6 +38,8 @@ export interface AtlasGlyphBox {
   readonly y: number
   readonly w: number
   readonly h: number
+  readonly r: number
+  readonly layer: AtlasMemoryLayer
   readonly displayLabel: string
   readonly zone: AtlasGlyphZone
   readonly hub: boolean
@@ -54,8 +59,6 @@ export interface AtlasLayoutResult {
   readonly viewBox: AtlasRect
   readonly orbitRadii: readonly number[]
   readonly focusCenter: { readonly x: number; readonly y: number } | null
-  readonly dividerY: number | null
-  readonly isolatedHeadingY: number | null
   readonly clusterCount: number
   readonly isolatedCount: number
 }
@@ -69,28 +72,28 @@ export interface AtlasLayoutInput<N extends AtlasGlyphNode = AtlasGlyphNode> {
   readonly offsets?: Readonly<Record<string, { readonly x: number; readonly y: number }>>
 }
 
-const FONT_SIZE = 12.5
-const PILL_H = 32
-const PILL_RADIUS = 10
-const PILL_PAD_X = 12
-const DOT_D = 6
-const DOT_TEXT_GAP = 7
-const MAX_LABEL_PX = 140
-const CLUSTER_COL_GAP = 54
-const CLUSTER_ROW_GAP = 12
-const CLUSTER_COLS_MAX_ROWS = 4
-const PAIR_GAP_Y = 30
-const SHELF_GAP_X = 22
-const SHELF_GAP_Y = 24
-const GRID_GAP_X = 10
-const GRID_GAP_Y = 10
-const CONTENT_W = 1220
-const MARGIN_X = 34
-const MARGIN_TOP = 34
-const MARGIN_BOTTOM = 30
-const LOCAL_MARGIN = 46
+const FONT_SIZE = 11.5
+const MAX_LABEL_PX = 148
+const STAGE_MARGIN_X = 76
+const STAGE_MARGIN_Y = 48
+const LOCAL_MARGIN = 64
 
-/** Approximate rendered width of a label in the pill's UI sans font. */
+/** Classifies a memory into one of three visual hierarchy tiers. */
+export function memoryVisualLayer(node: Pick<AtlasGlyphNode, 'kind' | 'pinned'>): AtlasMemoryLayer {
+  if (node.pinned === true || node.kind === 'habit' || node.kind === 'motif') return 'top'
+  if (node.kind === 'verbatim') return 'base'
+  return 'mid'
+}
+
+/** Visual dot radius driven by hierarchy tier, hub status, and connectivity. */
+export function dotRadiusForNode(layer: AtlasMemoryLayer, hub: boolean, isolated: boolean): number {
+  const base = layer === 'top' ? 9.5 : layer === 'mid' ? 7.2 : 5.4
+  if (hub) return Number((base + 1.8).toFixed(1))
+  if (isolated) return Number(Math.max(4.4, base * 0.8).toFixed(1))
+  return base
+}
+
+/** Approximate rendered width of a label in the graph's UI sans font. */
 export function estimatePillTextWidth(text: string): number {
   let width = 0
   for (const ch of text) {
@@ -120,127 +123,43 @@ export function truncatePillLabel(label: string, maxPx = MAX_LABEL_PX): string {
   return `${out.trimEnd()}…`
 }
 
-function pillWidthForDisplay(display: string): number {
-  return Math.round(PILL_PAD_X + DOT_D + DOT_TEXT_GAP + estimatePillTextWidth(display) + PILL_PAD_X)
-}
-
-interface LocalBox {
-  readonly id: string
-  readonly cx: number
-  readonly cy: number
-  readonly w: number
-  readonly h: number
-  readonly displayLabel: string
-  readonly hub: boolean
-  readonly hop?: number
-}
-
-interface ClusterPlan {
-  readonly hubId: string
-  readonly width: number
-  readonly height: number
-  readonly members: readonly LocalBox[]
-}
-
-const KIND_ORDER: Record<string, number> = { decision: 0, habit: 1, motif: 2, note: 3, verbatim: 4 }
-const TRACK_ORDER: Record<string, number> = { work: 0, companion: 1 }
-
-function sortIsolatedNodes<N extends AtlasGlyphNode>(nodes: readonly N[]): N[] {
-  return [...nodes].sort((a, b) => {
-    const track = (TRACK_ORDER[a.track] ?? 9) - (TRACK_ORDER[b.track] ?? 9)
-    if (track !== 0) return track
-    const kind = (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9)
-    if (kind !== 0) return kind
-    const date = (b.dateStamp ?? '').localeCompare(a.dateStamp ?? '')
-    if (date !== 0) return date
-    return a.id.localeCompare(b.id)
-  })
-}
-
-function buildClusterPlan<N extends AtlasGlyphNode>(
-  memberIds: readonly string[],
-  nodeById: ReadonlyMap<string, N>,
-  adjacency: ReadonlyMap<string, readonly string[]>,
-  metrics: ReadonlyMap<string, { readonly w: number; readonly display: string }>,
-): ClusterPlan {
-  const orderedIds = [...memberIds].sort((a, b) => {
-    const na = nodeById.get(a)!
-    const nb = nodeById.get(b)!
-    return (
-      adjacency.get(b)!.length - adjacency.get(a)!.length ||
-      Number(nb.pinned === true) - Number(na.pinned === true) ||
-      nb.degree - na.degree ||
-      a.localeCompare(b)
-    )
-  })
-  const hubId = orderedIds[0]!
-  const hub = nodeById.get(hubId)!
-  const hubM = metrics.get(hubId)!
-  const sats = orderedIds.slice(1).map((id) => nodeById.get(id)!)
-  const local: LocalBox[] = []
-  const push = (n: N, cx: number, cy: number, hubFlag: boolean): void => {
-    const m = metrics.get(n.id)!
-    local.push({ id: n.id, cx, cy, w: m.w, h: PILL_H, displayLabel: m.display, hub: hubFlag })
+function hashString(text: string): number {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
   }
-
-  if (sats.length === 0) {
-    push(hub, 0, 0, true)
-  } else if (sats.length === 1) {
-    // Single pair: stacked vertically, hub above its one linked memory.
-    const sat = sats[0]!
-    const offsetY = PILL_H / 2 + PAIR_GAP_Y + PILL_H / 2
-    push(hub, 0, 0, true)
-    push(sat, 0, offsetY, false)
-  } else {
-    // Hub on the left; satellites in one or more tidy columns on the right.
-    push(hub, 0, 0, true)
-    const columnCount = Math.ceil(sats.length / CLUSTER_COLS_MAX_ROWS)
-    let cursorX = hubM.w / 2 + CLUSTER_COL_GAP
-    for (let col = 0; col < columnCount; col += 1) {
-      const chunk = sats.slice(col * CLUSTER_COLS_MAX_ROWS, (col + 1) * CLUSTER_COLS_MAX_ROWS)
-      const colW = Math.max(...chunk.map((n) => metrics.get(n.id)!.w))
-      const colH = chunk.length * PILL_H + (chunk.length - 1) * CLUSTER_ROW_GAP
-      const startY = -colH / 2
-      chunk.forEach((n, idx) => {
-        push(n, cursorX + colW / 2, startY + PILL_H / 2 + idx * (PILL_H + CLUSTER_ROW_GAP), false)
-      })
-      cursorX += colW + CLUSTER_COL_GAP
-    }
-  }
-
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const b of local) {
-    minX = Math.min(minX, b.cx - b.w / 2)
-    maxX = Math.max(maxX, b.cx + b.w / 2)
-    minY = Math.min(minY, b.cy - b.h / 2)
-    maxY = Math.max(maxY, b.cy + b.h / 2)
-  }
-  const normalized = local.map((b) => ({
-    ...b,
-    cx: b.cx - minX,
-    cy: b.cy - minY,
-  }))
-  return { hubId, width: maxX - minX, height: maxY - minY, members: normalized }
+  return h >>> 0
 }
 
 function computeGlobalLayout<N extends AtlasGlyphNode>(
   input: AtlasLayoutInput<N>,
   nodeById: ReadonlyMap<string, N>,
-  metrics: ReadonlyMap<string, { readonly w: number; readonly display: string }>,
 ): AtlasLayoutResult {
+  if (input.nodes.length === 0) {
+    return {
+      boxes: new Map(),
+      orderedIds: [],
+      viewBox: { x: 0, y: 0, width: 920, height: 420 },
+      orbitRadii: [],
+      focusCenter: null,
+      clusterCount: 0,
+      isolatedCount: 0,
+    }
+  }
+
   const presentIds = new Set(input.nodes.map((n) => n.id))
   const adjacency = new Map<string, string[]>()
   for (const n of input.nodes) adjacency.set(n.id, [])
+  const validEdges: AtlasGlyphEdge[] = []
   for (const e of input.edges) {
     if (!presentIds.has(e.source) || !presentIds.has(e.target) || e.source === e.target) continue
     adjacency.get(e.source)!.push(e.target)
     adjacency.get(e.target)!.push(e.source)
+    validEdges.push(e)
   }
 
-  // Connected components (deterministic traversal).
+  // Deterministic connected components
   const seen = new Set<string>()
   const components: string[][] = []
   for (const n of input.nodes) {
@@ -261,137 +180,287 @@ function computeGlobalLayout<N extends AtlasGlyphNode>(
     components.push(comp)
   }
 
-  const clusterComponents = components.filter((c) => c.length > 1)
-  const isolatedNodes = input.nodes.filter((n) => adjacency.get(n.id)!.length === 0)
+  const clusterComponents = components
+    .filter((c) => c.length > 1)
+    .sort((a, b) => b.length - a.length || a[0]!.localeCompare(b[0]!))
+
+  const compIndexById = new Map<string, number>()
+  const hubIds = new Set<string>()
+  clusterComponents.forEach((comp, cIdx) => {
+    const ordered = [...comp].sort((a, b) => {
+      const na = nodeById.get(a)!
+      const nb = nodeById.get(b)!
+      return (
+        adjacency.get(b)!.length - adjacency.get(a)!.length ||
+        Number(nb.pinned === true) - Number(na.pinned === true) ||
+        nb.degree - na.degree ||
+        a.localeCompare(b)
+      )
+    })
+    hubIds.add(ordered[0]!)
+    for (const id of ordered) compIndexById.set(id, cIdx)
+  })
+
+  const isolatedNodes = input.nodes
+    .filter((n) => adjacency.get(n.id)!.length === 0)
+    .sort((a, b) => {
+      const la = memoryVisualLayer(a)
+      const lb = memoryVisualLayer(b)
+      const rank = { top: 0, mid: 1, base: 2 }
+      return rank[la] - rank[lb] || (b.dateStamp ?? '').localeCompare(a.dateStamp ?? '') || a.id.localeCompare(b.id)
+    })
+
+  interface SimNode {
+    readonly id: string
+    readonly layer: AtlasMemoryLayer
+    readonly isolated: boolean
+    readonly hub: boolean
+    readonly compIdx: number
+    readonly r: number
+    readonly foot: number
+    x: number
+    y: number
+    dx: number
+    dy: number
+  }
+
+  const simNodes: SimNode[] = []
+  const simById = new Map<string, SimNode>()
+  const goldenAngle = 2.399963229728653
+
+  // 1. Seed connected clusters in an organic inner constellation
+  clusterComponents.forEach((comp, cIdx) => {
+    const ringR = cIdx === 0 ? 0 : 72 + 46 * Math.sqrt(cIdx)
+    const theta = cIdx * goldenAngle + 0.35
+    const cx = Math.cos(theta) * ringR * 1.38
+    const cy = Math.sin(theta) * ringR * 0.84
+    comp.forEach((id, mIdx) => {
+      const n = nodeById.get(id)!
+      const layer = memoryVisualLayer(n)
+      const hub = hubIds.has(id)
+      const r = dotRadiusForNode(layer, hub, false)
+      const a = (mIdx / comp.length) * Math.PI * 2 + ((hashString(id) % 17) * 0.1)
+      const spread = hub ? 0 : 42 + (mIdx % 3) * 14
+      const sn: SimNode = {
+        id,
+        layer,
+        isolated: false,
+        hub,
+        compIdx: cIdx,
+        r,
+        foot: Math.max(26, Math.ceil(r * 2 + 12)),
+        x: cx + Math.cos(a) * spread * 1.18,
+        y: cy + Math.sin(a) * spread * 0.9,
+        dx: 0,
+        dy: 0,
+      }
+      simNodes.push(sn)
+      simById.set(id, sn)
+    })
+  })
+
+  // 2. Seed isolated nodes organically across a cohesive surrounding cloud (no hard oval border)
+  const hasClusters = clusterComponents.length > 0
+  const baseOuter = hasClusters ? 105 + Math.sqrt(clusterComponents.length) * 38 : 26
+  isolatedNodes.forEach((n, idx) => {
+    const layer = memoryVisualLayer(n)
+    const r = dotRadiusForNode(layer, false, true)
+    const h = hashString(n.id)
+    const jitterAngle = (((h % 23) - 11) / 100) * 1.4
+    const jitterRad = ((h >>> 5) % 29) - 14
+    const angle = idx * goldenAngle + jitterAngle
+    const radius = baseOuter + 26 * Math.sqrt(idx + 1.5) + jitterRad
+    const sn: SimNode = {
+      id: n.id,
+      layer,
+      isolated: true,
+      hub: false,
+      compIdx: -1,
+      r,
+      foot: Math.max(22, Math.ceil(r * 2 + 10)),
+      x: Math.cos(angle) * radius * 1.44,
+      y: Math.sin(angle) * radius * 0.86,
+      dx: 0,
+      dy: 0,
+    }
+    simNodes.push(sn)
+    simById.set(n.id, sn)
+  })
+
+  // 3. Deterministic force-directed relaxation (spring + pairwise repulsion + soft elliptical gravity)
+  const iterations = 72
+  const count = simNodes.length
+  for (let iter = 0; iter < iterations; iter += 1) {
+    for (let i = 0; i < count; i += 1) {
+      simNodes[i]!.dx = 0
+      simNodes[i]!.dy = 0
+    }
+
+    // Repulsion (with extra breathing room between connected clusters so labels stay clean)
+    for (let i = 0; i < count; i += 1) {
+      const a = simNodes[i]!
+      for (let j = i + 1; j < count; j += 1) {
+        const b = simNodes[j]!
+        let vx = a.x - b.x
+        let vy = a.y - b.y
+        let dist = Math.hypot(vx, vy)
+        if (dist < 0.01) {
+          const seed = hashString(`${a.id}:${b.id}`)
+          const ang = (seed % 360) * (Math.PI / 180)
+          vx = Math.cos(ang)
+          vy = Math.sin(ang)
+          dist = 1
+        }
+        const bothConnected = !a.isolated && !b.isolated
+        const diffCluster = bothConnected && a.compIdx !== b.compIdx
+        const desired = diffCluster ? 108 : bothConnected ? 74 : !a.isolated || !b.isolated ? 58 : 42
+        if (dist < desired * 1.7) {
+          const push = ((desired * desired) / Math.max(dist, 12)) * 0.19
+          const fx = (vx / dist) * push
+          const fy = (vy / dist) * push
+          a.dx += fx
+          a.dy += fy
+          b.dx -= fx
+          b.dy -= fy
+        }
+      }
+    }
+
+    // Spring attraction along real edges
+    for (const e of validEdges) {
+      const a = simById.get(e.source)
+      const b = simById.get(e.target)
+      if (!a || !b) continue
+      const vx = b.x - a.x
+      const vy = b.y - a.y
+      const dist = Math.hypot(vx, vy) || 1
+      const ideal = e.kind === 'inferred' ? 92 : 78
+      const force = (dist - ideal) * 0.095
+      const fx = (vx / dist) * force
+      const fy = (vy / dist) * force
+      a.dx += fx
+      a.dy += fy
+      b.dx -= fx
+      b.dy -= fy
+    }
+
+    // Soft widescreen central gravity
+    for (let i = 0; i < count; i += 1) {
+      const n = simNodes[i]!
+      const g = n.isolated ? 0.016 : 0.028
+      n.dx -= (n.x / 1.48) * g
+      n.dy -= (n.y / 0.84) * g
+    }
+
+    // Apply clamped displacements with smooth cooling
+    const maxStep = Math.max(1.8, 22 * (1 - iter / iterations))
+    for (let i = 0; i < count; i += 1) {
+      const n = simNodes[i]!
+      const mag = Math.hypot(n.dx, n.dy)
+      if (mag > 0) {
+        const clamped = Math.min(mag, maxStep)
+        n.x += (n.dx / mag) * clamped
+        n.y += (n.dy / mag) * clamped
+      }
+    }
+  }
+
+  // 4. Final deterministic overlap-resolution pass on bounding footprints
+  for (let pass = 0; pass < 18; pass += 1) {
+    let moved = false
+    for (let i = 0; i < count; i += 1) {
+      const a = simNodes[i]!
+      for (let j = i + 1; j < count; j += 1) {
+        const b = simNodes[j]!
+        const minGap = (a.foot + b.foot) / 2 + 4
+        const vx = a.x - b.x
+        const vy = a.y - b.y
+        const dist = Math.hypot(vx, vy)
+        if (dist < minGap) {
+          const safeDist = dist < 0.01 ? 1 : dist
+          const ux = dist < 0.01 ? 1 : vx / safeDist
+          const uy = dist < 0.01 ? 0 : vy / safeDist
+          const nudge = (minGap - dist) / 2 + 0.5
+          a.x += ux * nudge
+          a.y += uy * nudge
+          b.x -= ux * nudge
+          b.y -= uy * nudge
+          moved = true
+        }
+      }
+    }
+    if (!moved) break
+  }
+
+  // 5. Normalize into sleek widescreen viewBox and apply drag offsets
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const n of simNodes) {
+    const half = n.foot / 2
+    minX = Math.min(minX, n.x - half)
+    maxX = Math.max(maxX, n.x + half)
+    minY = Math.min(minY, n.y - half)
+    maxY = Math.max(maxY, n.y + half)
+  }
+
+  const rawW = Math.max(1, maxX - minX)
+  const rawH = Math.max(1, maxY - minY)
+  const contentW = Math.max(760, Math.ceil(rawW))
+  const contentH = Math.max(360, Math.ceil(rawH))
+  const width = contentW + STAGE_MARGIN_X * 2
+  const height = contentH + STAGE_MARGIN_Y * 2
+  const shiftX = STAGE_MARGIN_X - minX + (contentW - rawW) / 2
+  const shiftY = STAGE_MARGIN_Y - minY + (contentH - rawH) / 2
 
   const boxes = new Map<string, AtlasGlyphBox>()
-  const putBox = (box: AtlasGlyphBox): void => {
-    const off = input.offsets?.[box.id]
-    boxes.set(
-      box.id,
-      off === undefined ? box : { ...box, x: box.x + off.x, y: box.y + off.y },
-    )
-  }
-
-  // ── Connected clusters: plan, shelf-pack, center each row ────────────────
-  const plans = clusterComponents
-    .map((comp) => buildClusterPlan(comp, nodeById, adjacency, metrics))
-    .sort((a, b) => b.height - a.height || b.width - a.width || a.hubId.localeCompare(b.hubId))
-
-  const rows: { items: ClusterPlan[]; width: number; height: number }[] = []
-  let rowItems: ClusterPlan[] = []
-  let rowW = 0
-  let rowH = 0
-  for (const plan of plans) {
-    const extraW = rowItems.length > 0 ? SHELF_GAP_X + plan.width : plan.width
-    if (rowItems.length > 0 && rowW + extraW > CONTENT_W) {
-      rows.push({ items: rowItems, width: rowW, height: rowH })
-      rowItems = []
-      rowW = 0
-      rowH = 0
+  for (const sn of simNodes) {
+    const raw = nodeById.get(sn.id)!
+    const base: AtlasGlyphBox = {
+      id: sn.id,
+      x: sn.x + shiftX,
+      y: sn.y + shiftY,
+      w: sn.foot,
+      h: sn.foot,
+      r: sn.r,
+      layer: sn.layer,
+      displayLabel: truncatePillLabel(raw.label),
+      zone: sn.isolated ? 'isolated' : 'cluster',
+      hub: sn.hub,
     }
-    rowW += rowItems.length > 0 ? SHELF_GAP_X + plan.width : plan.width
-    rowH = Math.max(rowH, plan.height)
-    rowItems.push(plan)
-  }
-  if (rowItems.length > 0) rows.push({ items: rowItems, width: rowW, height: rowH })
-
-  let cursorY = MARGIN_TOP
-  for (const row of rows) {
-    let cursorX = MARGIN_X + (CONTENT_W - row.width) / 2
-    for (const plan of row.items) {
-      const yOffset = cursorY + (row.height - plan.height) / 2
-      for (const m of plan.members) {
-        putBox({
-          id: m.id,
-          x: cursorX + m.cx,
-          y: yOffset + m.cy,
-          w: m.w,
-          h: m.h,
-          displayLabel: m.displayLabel,
-          zone: 'cluster',
-          hub: m.hub,
-        })
-      }
-      cursorX += plan.width + SHELF_GAP_X
-    }
-    cursorY += row.height + SHELF_GAP_Y
-  }
-  const clustersBottom = rows.length > 0 ? cursorY - SHELF_GAP_Y : MARGIN_TOP
-
-  // ── Isolated memories: uniform aligned grid in a quiet tray ──────────────
-  let gridBottom = clustersBottom
-  let dividerY: number | null = null
-  let isolatedHeadingY: number | null = null
-  if (isolatedNodes.length > 0) {
-    const sorted = sortIsolatedNodes(isolatedNodes)
-    const rawCellW = Math.max(...sorted.map((n) => metrics.get(n.id)!.w))
-    const cellW = Math.min(rawCellW, pilMaxWidth())
-    const textBudget = cellW - (PILL_PAD_X * 2 + DOT_D + DOT_TEXT_GAP)
-    const cols = Math.max(1, Math.min(sorted.length, Math.floor((CONTENT_W + GRID_GAP_X) / (cellW + GRID_GAP_X))))
-    const rowsCount = Math.ceil(sorted.length / cols)
-    const gridW = cols * cellW + (cols - 1) * GRID_GAP_X
-    const gridH = rowsCount * PILL_H + (rowsCount - 1) * GRID_GAP_Y
-    const startX = MARGIN_X + (CONTENT_W - gridW) / 2
-    if (rows.length > 0) {
-      dividerY = clustersBottom + 26
-      isolatedHeadingY = dividerY + 21
-      gridBottom = isolatedHeadingY + 24 + gridH
-    } else {
-      isolatedHeadingY = MARGIN_TOP + 10
-      gridBottom = isolatedHeadingY + 24 + gridH
-    }
-    const gridTop = gridBottom - gridH
-    sorted.forEach((n, idx) => {
-      const col = idx % cols
-      const row = Math.floor(idx / cols)
-      // Center a partial final row so the tray stays visually balanced.
-      const itemsInRow = row === rowsCount - 1 ? sorted.length - row * cols : cols
-      const rowOffset = ((cols - itemsInRow) * (cellW + GRID_GAP_X)) / 2
-      putBox({
-        id: n.id,
-        x: startX + rowOffset + col * (cellW + GRID_GAP_X) + cellW / 2,
-        y: gridTop + PILL_H / 2 + row * (PILL_H + GRID_GAP_Y),
-        w: cellW,
-        h: PILL_H,
-        displayLabel: truncatePillLabel(n.label, Math.max(24, textBudget)),
-        zone: 'isolated',
-        hub: false,
-      })
-    })
+    const off = input.offsets?.[sn.id]
+    boxes.set(sn.id, off === undefined ? base : { ...base, x: base.x + off.x, y: base.y + off.y })
   }
 
-  const height = Math.round(gridBottom + MARGIN_BOTTOM)
-  const width = CONTENT_W + MARGIN_X * 2
+  // Paint isolated dots first, then mid/base connected nodes, then top/hub nodes on top
   const orderedIds = input.nodes
     .map((n) => n.id)
     .sort((a, b) => {
-      const ba = boxes.get(a)
-      const bb = boxes.get(b)
-      if (ba === undefined || bb === undefined) return a.localeCompare(b)
+      const ba = boxes.get(a)!
+      const bb = boxes.get(b)!
+      const zDiff = Number(ba.zone !== 'isolated') - Number(bb.zone !== 'isolated')
+      if (zDiff !== 0) return zDiff
+      const lRank = { base: 0, mid: 1, top: 2 }
+      const lDiff = lRank[ba.layer] - lRank[bb.layer]
+      if (lDiff !== 0) return lDiff
       return ba.y - bb.y || ba.x - bb.x || a.localeCompare(b)
     })
+
   return {
     boxes,
     orderedIds,
     viewBox: { x: 0, y: 0, width, height },
     orbitRadii: [],
     focusCenter: null,
-    dividerY,
-    isolatedHeadingY,
-    clusterCount: plans.length,
+    clusterCount: clusterComponents.length,
     isolatedCount: isolatedNodes.length,
   }
-}
-
-function pilMaxWidth(): number {
-  return PILL_PAD_X * 2 + DOT_D + DOT_TEXT_GAP + MAX_LABEL_PX + 1
 }
 
 function computeLocalLayout<N extends AtlasGlyphNode>(
   input: AtlasLayoutInput<N>,
   nodeById: ReadonlyMap<string, N>,
-  metrics: ReadonlyMap<string, { readonly w: number; readonly display: string }>,
 ): AtlasLayoutResult {
   const focusId = input.focusId ?? null
   const hops = input.localHops ?? new Map<string, number>()
@@ -417,75 +486,91 @@ function computeLocalLayout<N extends AtlasGlyphNode>(
         )
       })
 
+  interface LocalDraft {
+    readonly id: string
+    readonly cx: number
+    readonly cy: number
+    readonly w: number
+    readonly h: number
+    readonly r: number
+    readonly layer: AtlasMemoryLayer
+    readonly displayLabel: string
+    readonly hub: boolean
+    readonly hop: number
+  }
+
   const focusNode = focusId !== null ? nodeById.get(focusId) : undefined
-  const local = new Map<string, LocalBox>()
+  const local = new Map<string, LocalDraft>()
   const orbitRadii: number[] = []
   let previousRadius = 0
   for (const hop of [1, 2] as const) {
     const ring = sortedByHop(hop)
     if (ring.length === 0) continue
-    const widths = ring.map((n) => metrics.get(n.id)!.w)
-    const maxW = Math.max(...widths)
     const n = ring.length
     const chord = n > 1 ? 2 * Math.sin(Math.PI / n) : 1
-    const needed = n > 1 ? (maxW + 24) / chord : 0
-    const base = hop === 1 ? 185 : previousRadius + 138
+    const needed = n > 1 ? 96 / chord : 0
+    const base = hop === 1 ? 142 : previousRadius + 122
     const radius = Math.max(base, needed)
     orbitRadii.push(radius)
     previousRadius = radius
     ring.forEach((node, idx) => {
-      const m = metrics.get(node.id)!
+      const layer = memoryVisualLayer(node)
+      const r = dotRadiusForNode(layer, false, false)
+      const foot = Math.max(28, Math.ceil(r * 2 + 12))
       const angle = -Math.PI / 2 + (idx / n) * Math.PI * 2
       local.set(node.id, {
         id: node.id,
         cx: Math.cos(angle) * radius,
         cy: Math.sin(angle) * radius,
-        w: m.w,
-        h: PILL_H,
-        displayLabel: m.display,
+        w: foot,
+        h: foot,
+        r,
+        layer,
+        displayLabel: truncatePillLabel(node.label),
         hub: false,
         hop,
       })
     })
   }
   if (focusNode !== undefined) {
-    const fm = metrics.get(focusNode.id)!
+    const layer = memoryVisualLayer(focusNode)
+    const r = dotRadiusForNode(layer, true, false) + 1
+    const foot = Math.max(34, Math.ceil(r * 2 + 14))
     local.set(focusNode.id, {
       id: focusNode.id,
       cx: 0,
       cy: 0,
-      w: fm.w,
-      h: PILL_H,
-      displayLabel: fm.display,
+      w: foot,
+      h: foot,
+      r,
+      layer,
+      displayLabel: truncatePillLabel(focusNode.label),
       hub: true,
       hop: 0,
     })
   }
 
-  // Keep the focus pill exactly at the canvas centre: grow symmetrically around (0,0).
   let maxAbsX = 0
   let maxAbsY = 0
   let hasBoxes = false
   for (const b of local.values()) {
     hasBoxes = true
-    maxAbsX = Math.max(maxAbsX, Math.abs(b.cx) + b.w / 2)
-    maxAbsY = Math.max(maxAbsY, Math.abs(b.cy) + b.h / 2)
+    maxAbsX = Math.max(maxAbsX, Math.abs(b.cx) + b.w / 2 + 56)
+    maxAbsY = Math.max(maxAbsY, Math.abs(b.cy) + b.h / 2 + 24)
   }
   if (!hasBoxes) {
     return {
       boxes: new Map(),
       orderedIds: [],
-      viewBox: { x: 0, y: 0, width: 900, height: 460 },
+      viewBox: { x: 0, y: 0, width: 900, height: 440 },
       orbitRadii: [],
       focusCenter: null,
-      dividerY: null,
-      isolatedHeadingY: null,
       clusterCount: 0,
       isolatedCount: 0,
     }
   }
   const width = Math.max(760, Math.ceil(maxAbsX * 2 + LOCAL_MARGIN * 2))
-  const height = Math.max(460, Math.ceil(maxAbsY * 2 + LOCAL_MARGIN * 2))
+  const height = Math.max(440, Math.ceil(maxAbsY * 2 + LOCAL_MARGIN * 2))
   const shiftX = width / 2
   const shiftY = height / 2
 
@@ -496,11 +581,13 @@ function computeLocalLayout<N extends AtlasGlyphNode>(
       x: b.cx + shiftX,
       y: b.cy + shiftY,
       w: b.w,
-      h: PILL_H,
+      h: b.h,
+      r: b.r,
+      layer: b.layer,
       displayLabel: b.displayLabel,
       zone: 'local',
       hub: b.hub,
-      ...(b.hop === undefined ? {} : { hop: b.hop }),
+      hop: b.hop,
     }
     const off = input.offsets?.[b.id]
     boxes.set(b.id, off === undefined ? base : { ...base, x: base.x + off.x, y: base.y + off.y })
@@ -508,7 +595,7 @@ function computeLocalLayout<N extends AtlasGlyphNode>(
   const orderedIds = [...boxes.keys()].sort((a, b) => {
     const ba = boxes.get(a)!
     const bb = boxes.get(b)!
-    return ba.y - bb.y || ba.x - bb.x || a.localeCompare(b)
+    return (bb.hop ?? 0) - (ba.hop ?? 0) || ba.y - bb.y || a.localeCompare(b)
   })
   return {
     boxes,
@@ -516,25 +603,18 @@ function computeLocalLayout<N extends AtlasGlyphNode>(
     viewBox: { x: 0, y: 0, width, height },
     orbitRadii,
     focusCenter: { x: width / 2, y: height / 2 },
-    dividerY: null,
-    isolatedHeadingY: null,
     clusterCount: 0,
     isolatedCount: 0,
   }
 }
 
-/** Deterministic tidy constellation layout used by `GardenAtlasPane`. */
+/** Deterministic classic force-cloud layout used by `GardenAtlasPane`. */
 export function layoutAtlas<N extends AtlasGlyphNode>(input: AtlasLayoutInput<N>): AtlasLayoutResult {
   const nodeById = new Map(input.nodes.map((n) => [n.id, n]))
-  const metrics = new Map<string, { w: number; display: string }>()
-  for (const n of input.nodes) {
-    const display = truncatePillLabel(n.label)
-    metrics.set(n.id, { w: pillWidthForDisplay(display), display })
-  }
   if (input.mode === 'local' && input.focusId !== null && input.focusId !== undefined && nodeById.has(input.focusId)) {
-    return computeLocalLayout(input, nodeById, metrics)
+    return computeLocalLayout(input, nodeById)
   }
-  return computeGlobalLayout(input, nodeById, metrics)
+  return computeGlobalLayout(input, nodeById)
 }
 
 export interface AtlasEdgeCurve {
@@ -547,19 +627,10 @@ export interface AtlasEdgeCurve {
   readonly d: string
 }
 
-function hashString(text: string): number {
-  let h = 2166136261
-  for (let i = 0; i < text.length; i += 1) {
-    h ^= text.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return h >>> 0
-}
-
-/** Quadratic curve between two card-pill boundaries, gently bowed for elegance. */
+/** Gentle curve anchored cleanly on circular dot rims. */
 export function atlasEdgeCurve(
-  from: Pick<AtlasGlyphBox, 'x' | 'y' | 'w' | 'h'>,
-  to: Pick<AtlasGlyphBox, 'x' | 'y' | 'w' | 'h'>,
+  from: Pick<AtlasGlyphBox, 'x' | 'y' | 'w' | 'h'> & { readonly r?: number },
+  to: Pick<AtlasGlyphBox, 'x' | 'y' | 'w' | 'h'> & { readonly r?: number },
   edgeId: string,
   kind: string,
 ): AtlasEdgeCurve {
@@ -568,22 +639,16 @@ export function atlasEdgeCurve(
   const len = Math.hypot(dx, dy) || 1
   const ux = dx / len
   const uy = dy / len
-  const fromT = Math.min(
-    Math.abs(ux) < 1e-6 ? Infinity : from.w / 2 / Math.abs(ux),
-    Math.abs(uy) < 1e-6 ? Infinity : from.h / 2 / Math.abs(uy),
-  )
-  const toT = Math.min(
-    Math.abs(ux) < 1e-6 ? Infinity : to.w / 2 / Math.abs(ux),
-    Math.abs(uy) < 1e-6 ? Infinity : to.h / 2 / Math.abs(uy),
-  )
-  const sx = from.x + ux * (fromT + 2)
-  const sy = from.y + uy * (fromT + 2)
-  const ex = to.x - ux * (toT + 3)
-  const ey = to.y - uy * (toT + 3)
+  const fromR = from.r ?? Math.min(from.w, from.h) / 2
+  const toR = to.r ?? Math.min(to.w, to.h) / 2
+  const sx = from.x + ux * (fromR + 2)
+  const sy = from.y + uy * (fromR + 2)
+  const ex = to.x - ux * (toR + 3)
+  const ey = to.y - uy * (toR + 3)
   const h = hashString(edgeId)
   const sign = (h & 1) === 0 ? 1 : -1
-  const base = kind === 'supersedes' ? 18 : kind === 'digested' ? 14 : kind === 'inferred' ? 10 : 12
-  const magnitude = base * (0.72 + ((h >>> 3) % 5) * 0.07)
+  const base = kind === 'supersedes' ? 16 : kind === 'digested' ? 12 : kind === 'inferred' ? 9 : 11
+  const magnitude = Math.min(len * 0.18, base * (0.76 + ((h >>> 3) % 5) * 0.08))
   const mx = (sx + ex) / 2
   const my = (sy + ey) / 2
   const qx = mx - uy * sign * magnitude
@@ -599,13 +664,8 @@ export function atlasEdgeCurve(
   }
 }
 
-/** Geometry constants re-exported by the renderer (card radius, dot position). */
+/** Geometry constants re-exported by the renderer and tests. */
 export const ATLAS_PILL = {
-  height: PILL_H,
-  radius: PILL_RADIUS,
-  padX: PILL_PAD_X,
-  dotRadius: DOT_D / 2,
-  dotCenterOffset: PILL_PAD_X + DOT_D / 2,
-  textOffset: PILL_PAD_X + DOT_D + DOT_TEXT_GAP,
   fontSize: FONT_SIZE,
+  maxLabelPx: MAX_LABEL_PX,
 } as const

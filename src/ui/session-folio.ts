@@ -18,7 +18,7 @@ import {
   type SessionPagePayload,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { BotanicalFlourish, CollectorTicket, FrameCorners, PROP_ASSETS } from './components.js'
+import { BotanicalFlourish, CollectorTicket, PROP_ASSETS } from './components.js'
 
 function extractSessionIdFromProps(props: Record<string, unknown>): string {
   const scope = props['scope'] as Record<string, unknown> | undefined
@@ -71,6 +71,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const [titleEditing, setTitleEditing] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [digesting, setDigesting] = useState(false)
+  const [activeSec, setActiveSec] = useState<string>('nm-sec-now')
 
   const refresh = async (): Promise<void> => {
     if (!hostId) return
@@ -148,6 +149,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     setSealInput('')
     setTitleEditing(false)
     setDigesting(false)
+    setActiveSec('nm-sec-now')
     setNotice(null)
     void refresh()
   }, [hostId])
@@ -319,10 +321,67 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
   const openCount = d.notes.filter((n) => n.replies.length === 0).length
   const dreamEcho = d.dreamEcho ?? []
   const scrollToSec = (id: string): void => {
+    setActiveSec(id)
     if (typeof document !== 'undefined') {
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   }
+  const secClass = (id: string): string => (activeSec === id ? 'nm-frame nm-sec-lit' : 'nm-frame')
+  const bookmarks: Array<{ id: string; cls: string; label: string; empty: boolean; hint: string }> = [
+    {
+      id: 'nm-sec-notes',
+      cls: 'nm-bm-notes',
+      label: openCount > 0 ? `交织·${String(openCount)}` : '交织',
+      empty: d.notes.length === 0,
+      hint: openCount > 0 ? `页边交织（${String(openCount)} 条未回）` : `页边交织（${String(d.notes.length)} 条）`,
+    },
+    {
+      id: 'nm-sec-now',
+      cls: 'nm-bm-now',
+      label: '在场',
+      empty: !d.page.now,
+      hint: '此刻在场',
+    },
+    {
+      id: 'nm-sec-decisions',
+      cls: 'nm-bm-decisions',
+      label: '决定',
+      empty: d.decisions.length === 0,
+      hint: `本场决定账本（${String(d.decisions.length)} 条）`,
+    },
+    {
+      id: 'nm-sec-scenes',
+      cls: 'nm-bm-scenes',
+      label: '现场',
+      empty: d.scenes.length === 0,
+      hint: `第一现场（${String(d.scenes.length)} 处）`,
+    },
+    {
+      id: 'nm-sec-memories',
+      cls: 'nm-bm-memories',
+      label: '手记',
+      empty: d.memories.length === 0,
+      hint: `本场手记（${String(d.memories.length)} 条）`,
+    },
+    ...(dreamEcho.length > 0
+      ? [
+          {
+            id: 'nm-sec-dream-echo',
+            cls: 'nm-bm-echo',
+            label: '余响',
+            empty: false,
+            hint: `梦的余响（${String(dreamEcho.length)} 条只读）`,
+          },
+        ]
+      : []),
+    {
+      id: 'nm-sec-seal',
+      cls: 'nm-bm-seal',
+      label: '封存',
+      empty: d.status !== 'sealed',
+      hint: d.status === 'sealed' ? '本场已物理封存' : '物理火漆封存抽屉',
+    },
+  ]
 
   const renderMemoryTicket = (m: PanelMemory): VNode =>
     h(
@@ -470,12 +529,34 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
         : null,
     )
 
+  const onFolioScroll = (e: Event): void => {
+    if (typeof document === 'undefined') return
+    const container = e.currentTarget as HTMLElement | null
+    if (!container) return
+    const anchorY = container.getBoundingClientRect().top + 96
+    let current = bookmarks[0]?.id ?? 'nm-sec-now'
+    for (const bm of bookmarks) {
+      const el = document.getElementById(bm.id)
+      if (!el) continue
+      if (el.getBoundingClientRect().top <= anchorY) {
+        current = bm.id
+      }
+    }
+    if (current !== activeSec) setActiveSec(current)
+  }
+
   return h(
     'div',
-    { className: 'nm-tab' },
+    { className: 'nm-tab', onScroll: onFolioScroll },
     h(
-      'header',
-      { className: 'nm-masthead' },
+      'div',
+      { className: 'nm-folio-shell' },
+      h(
+        'div',
+        { className: 'nm-folio-paper' },
+        h(
+          'header',
+          { className: 'nm-masthead' },
       h(
         'div',
         { className: 'nm-mast-meta' },
@@ -549,26 +630,12 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
           )
         : null,
     ),
-    h(
-      'nav',
-      { className: 'nm-toc', 'aria-label': '本场目录' },
-      h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`),
-      h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'),
-      h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'),
-      h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'),
-      h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'),
-      dreamEcho.length > 0
-        ? h('button', { type: 'button', className: 'nm-tocbtn', onClick: () => scrollToSec('nm-sec-dream-echo') }, `余响(${String(dreamEcho.length)})`)
-        : null,
-      h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存'),
-    ),
     notice && (notice.area === 'notes' || notice.area === 'digest') ? h('div', { className: 'nm-notice' }, notice.text) : null,
 
     // 1. Interweaving Marginalia (工作记录)
     h(
       'section',
-      { id: 'nm-sec-notes', className: 'nm-frame' },
-      h(FrameCorners, null),
+      { id: 'nm-sec-notes', className: secClass('nm-sec-notes') },
       h(
         'div',
         { className: 'nm-sec-head' },
@@ -663,8 +730,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     // 2. Session Page (此刻在场 / 更正 / 未完)
     h(
       'section',
-      { id: 'nm-sec-now', className: 'nm-frame' },
-      h(FrameCorners, null),
+      { id: 'nm-sec-now', className: secClass('nm-sec-now') },
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻在场'), h('span', { className: 'nm-sec-sub' }, 'LIVE PRESENT')),
       h('p', { className: 'nm-ticket-body' }, d.page.now || '（本场此刻页尚未起笔）'),
       d.page.open
@@ -678,8 +744,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     // 3. Decisions born in this session
     h(
       'section',
-      { id: 'nm-sec-decisions', className: 'nm-frame' },
-      h(FrameCorners, null),
+      { id: 'nm-sec-decisions', className: secClass('nm-sec-decisions') },
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场决定账本'), h('span', { className: 'nm-sec-sub' }, `${String(d.decisions.length)} 条`)),
       d.decisions.length === 0
         ? h('div', { className: 'nm-muted' }, '本场尚未沉淀拍板决定。')
@@ -689,8 +754,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     // 4. First-hand Scenes
     h(
       'section',
-      { id: 'nm-sec-scenes', className: 'nm-frame' },
-      h(FrameCorners, null),
+      { id: 'nm-sec-scenes', className: secClass('nm-sec-scenes') },
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '第一现场'), h('span', { className: 'nm-sec-sub' }, `${String(d.scenes.length)} 处`)),
       d.scenes.length === 0
         ? h('div', { className: 'nm-muted' }, '本场尚未抓取第一现场。')
@@ -712,8 +776,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     // 5. Session Memories
     h(
       'section',
-      { id: 'nm-sec-memories', className: 'nm-frame' },
-      h(FrameCorners, null),
+      { id: 'nm-sec-memories', className: secClass('nm-sec-memories') },
       h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)),
       d.memories.length === 0
         ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
@@ -724,8 +787,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
     dreamEcho.length > 0
       ? h(
           'section',
-          { id: 'nm-sec-dream-echo', className: 'nm-frame' },
-          h(FrameCorners, null),
+          { id: 'nm-sec-dream-echo', className: secClass('nm-sec-dream-echo') },
           h(
             'div',
             { className: 'nm-sec-head' },
@@ -830,5 +892,26 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
             ),
     ),
     h('div', { className: 'nm-footer-mark' }, '— ❖ —'),
+      ),
+      h(
+        'nav',
+        { className: 'nm-bookmark-rail', 'aria-label': '本场手账书签' },
+        ...bookmarks.map((bm) =>
+          h(
+            'button',
+            {
+              key: bm.id,
+              type: 'button',
+              title: bm.hint,
+              'aria-label': bm.hint,
+              className: `nm-bm-tab ${bm.cls} ${activeSec === bm.id ? 'nm-on' : ''} ${bm.empty ? 'nm-bm-empty' : ''}`,
+              onClick: () => scrollToSec(bm.id),
+            },
+            h('span', { className: 'nm-bm-dot', 'aria-hidden': 'true' }),
+            bm.label,
+          ),
+        ),
+      ),
+    ),
   )
 }

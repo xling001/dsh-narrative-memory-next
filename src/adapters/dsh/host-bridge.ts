@@ -339,9 +339,15 @@ export function createHostSessionBridge(deps: {
   const enqueue = (hostOrNsId: string, task: () => Promise<void>): void => {
     const key = sessionKey(hostOrNsId)
     const prev = queues.get(key) ?? Promise.resolve()
-    const next = prev.then(task, task).catch((err) => {
-      ctx.logger?.warn('dsh-narrative-memory: %s', err instanceof Error ? err.message : String(err))
-    })
+    let next!: Promise<void>
+    next = prev
+      .then(task, task)
+      .catch((err) => {
+        ctx.logger?.warn('dsh-narrative-memory: %s', err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (queues.get(key) === next) queues.delete(key)
+      })
     queues.set(key, next)
   }
 
@@ -349,13 +355,16 @@ export function createHostSessionBridge(deps: {
     const key = sessionKey(hostOrNsId)
     const prev = queues.get(key) ?? Promise.resolve()
     const resultPromise = prev.then(task, task)
-    queues.set(
-      key,
-      resultPromise.then(
+    let tail!: Promise<void>
+    tail = resultPromise
+      .then(
         () => undefined,
         () => undefined,
-      ),
-    )
+      )
+      .finally(() => {
+        if (queues.get(key) === tail) queues.delete(key)
+      })
+    queues.set(key, tail)
     return resultPromise
   }
 
@@ -546,6 +555,7 @@ export function createHostSessionBridge(deps: {
     hostSessionRefByNs.delete(nsId)
   }
   const mappedNsIds = (): Set<string> => new Set(hostToNs.values())
+  const activeQueueCount = (): number => queues.size
 
   return {
     loadHostMap,
@@ -554,6 +564,7 @@ export function createHostSessionBridge(deps: {
     sessionKey,
     enqueue,
     enqueueResult,
+    activeQueueCount,
     warmSnapshot,
     hasSnapshot,
     dropSnapshot,

@@ -141,43 +141,61 @@ window.__ModuleLoader__.load({
     }
     // ── artwork.js ───────────────────────────────────────────
     /**
-     * Classical Library Assets & Restrained Ornaments (`src/ui/artwork.ts`).
+     * Botanical Herbarium & Classical Collector Assets (`src/ui/artwork.ts`).
      *
      * Offline asset registry (zero external network URLs):
-     *  - 6 bespoke 19th-century gilded hardcover book covers (`assets/cover-*.jpg`)
-     *  - 5 matching dark-ground gilded collector's postage stamps (`assets/stamp-*.jpg`)
+     *  - 12 hardcover book covers (`assets/cover-*.jpg`):
+     *      6 sunlit botanical herbarium editions + 6 classical twilight collector editions
+     *  - 10 collector's postage stamps (`assets/stamp-*.jpg`) split by track:
+     *      • Companion track (`companion`): 5 botanical herbarium & butterfly plates
+     *      • Work track (`work`): 5 classical velvet gilded emblem plates
      *  - 2 studio stationery props (`assets/prop-wax-seal.png`, `assets/prop-brass-key.png`)
-     *  - Subtle Baroque corner filigree SVG for framed editorial panels
      */
 
     const BOOK_EDITIONS = [
-        { key: 'celestial', numeral: 'I', motifName: '星轨仪', coverFile: 'cover-celestial.jpg' },
-        { key: 'iris', numeral: 'II', motifName: '鸢尾夜曲', coverFile: 'cover-iris.jpg' },
-        { key: 'fern', numeral: 'III', motifName: '山蕨蓝晒', coverFile: 'cover-fern.jpg' },
-        { key: 'rose', numeral: 'IV', motifName: '玫瑰花窗', coverFile: 'cover-rose.jpg' },
-        { key: 'lyre', numeral: 'V', motifName: '月桂竖琴', coverFile: 'cover-lyre.jpg' },
-        { key: 'nocturne', numeral: 'VI', motifName: '夜车窗灯', coverFile: 'cover-nocturne.jpg' },
+        // Botanical Sunprint & Herbarium series (6)
+        { key: 'rosemary', numeral: 'I', motifName: '迷迭香日光', coverFile: 'cover-rosemary.jpg' },
+        { key: 'wisteria', numeral: 'II', motifName: '夏夜紫藤蝶', coverFile: 'cover-wisteria.jpg' },
+        { key: 'fern', numeral: 'III', motifName: '山蕨压花', coverFile: 'cover-fern.jpg' },
+        { key: 'poppy', numeral: 'IV', motifName: '晴午虞美人', coverFile: 'cover-poppy.jpg' },
+        { key: 'ginkgo', numeral: 'V', motifName: '月下银杏', coverFile: 'cover-ginkgo.jpg' },
+        { key: 'herbs', numeral: 'VI', motifName: '香草流萤', coverFile: 'cover-herbs.jpg' },
+        // Classical Nocturne Collector series (6)
+        { key: 'celestial', numeral: 'VII', motifName: '星盘珍藏', coverFile: 'cover-celestial.jpg' },
+        { key: 'iris', numeral: 'VIII', motifName: '鸢尾拱门', coverFile: 'cover-iris.jpg' },
+        { key: 'cyanfern', numeral: 'IX', motifName: '蓝晒蕨月', coverFile: 'cover-cyanfern.jpg' },
+        { key: 'rose', numeral: 'X', motifName: '玫瑰花窗', coverFile: 'cover-rose.jpg' },
+        { key: 'lyre', numeral: 'XI', motifName: '月桂竖琴', coverFile: 'cover-lyre.jpg' },
+        { key: 'nocturne', numeral: 'XII', motifName: '夜窗书灯', coverFile: 'cover-nocturne.jpg' },
     ];
-    /** Cohesive 19th-century dark-ground gilded postage stamp per memory kind (shown in Vault wall). */
+    /** Botanical herbarium & butterfly stamps — assigned to Companion track (`陪伴轨`). */
     const STAMP_BY_KIND = {
-        decision: { file: 'stamp-decision.jpg', label: '金钥星徽' },
-        verbatim: { file: 'stamp-verbatim.jpg', label: '丝绒玫瑰' },
-        note: { file: 'stamp-note.jpg', label: '夜蓝鹅毛' },
-        habit: { file: 'stamp-habit.jpg', label: '月相怀表' },
-        motif: { file: 'stamp-motif.jpg', label: '紫藤竖琴' },
+        decision: { file: 'stamp-decision.jpg', label: '金穗铜钥' },
+        verbatim: { file: 'stamp-verbatim.jpg', label: '珊瑚虞美人' },
+        note: { file: 'stamp-note.jpg', label: '迷迭香羽笔' },
+        habit: { file: 'stamp-habit.jpg', label: '常春藤月环' },
+        motif: { file: 'stamp-motif.jpg', label: '青紫凤蝶' },
+    };
+    /** Classical velvet gilded emblem stamps — assigned to Work track (`工作轨`). */
+    const WORK_STAMP_BY_KIND = {
+        decision: { file: 'stamp-decision-classic.jpg', label: '鎏金铜钥徽' },
+        verbatim: { file: 'stamp-verbatim-classic.jpg', label: '绛红玫瑰徽' },
+        note: { file: 'stamp-note-classic.jpg', label: '墨蓝羽笔徽' },
+        habit: { file: 'stamp-habit-classic.jpg', label: '松绿怀表徽' },
+        motif: { file: 'stamp-motif-classic.jpg', label: '紫绒竖琴徽' },
     };
     const PROP_ASSETS = {
         waxSeal: 'prop-wax-seal.png',
         brassKey: 'prop-brass-key.png',
     };
-    /** Deterministically maps a session ID to one of the 6 collector's hardcover editions with full bit avalanche. */
+    /** Deterministically maps a session ID to one of the 12 collector's hardcover editions with full bit avalanche. */
     function pickBookEdition(seed) {
         let h = 2166136261 >>> 0;
         for (let i = 0; i < seed.length; i += 1) {
             h ^= seed.charCodeAt(i);
             h = Math.imul(h, 16777619) >>> 0;
         }
-        // Murmur3 32-bit finalizer so similar sequential IDs distribute evenly across all 6 editions
+        // Murmur3 32-bit finalizer so similar sequential IDs distribute evenly across all 12 editions
         h ^= h >>> 16;
         h = Math.imul(h, 0x85ebca6b) >>> 0;
         h ^= h >>> 13;
@@ -185,32 +203,23 @@ window.__ModuleLoader__.load({
         h ^= h >>> 16;
         return BOOK_EDITIONS[(h >>> 0) % BOOK_EDITIONS.length];
     }
-    /** Picks the matching gilded collector's stamp for a memory kind. */
-    function pickStampPlate(kind) {
-        return STAMP_BY_KIND[kind] ?? STAMP_BY_KIND['note'];
-    }
-    /** Delicate Baroque corner filigree accent for classical editorial frames. */
-    function FrameCorners() {
-        const corner = (cls) => h('svg', {
-            className: `nm-corner ${cls}`,
-            width: 24,
-            height: 24,
-            viewBox: '0 0 24 24',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 0.9,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-            'aria-hidden': 'true',
-        }, h('path', { d: 'M2 18 L2 2 L18 2' }), h('path', { d: 'M5.5 13 C5.5 7.5, 7.5 5.5, 13 5.5', opacity: 0.7 }), h('path', { d: 'M2 9 C4.5 9, 6.2 7.2, 6.5 5', opacity: 0.55 }), h('path', { d: 'M9 2 C9 4.5, 7.2 6.2, 5 6.5', opacity: 0.55 }), h('circle', { cx: 4.6, cy: 4.6, r: 1.15, fill: 'currentColor', stroke: 'none' }));
-        return h('div', { className: 'nm-corners', 'aria-hidden': 'true' }, corner('nm-c-tl'), corner('nm-c-tr'), corner('nm-c-bl'), corner('nm-c-br'));
+    /** Picks the matching collector's stamp by memory kind and track (Work → classical velvet emblem, Companion → botanical herbarium). */
+    function pickStampPlate(kind, track) {
+        const table = track === 'work' ? WORK_STAMP_BY_KIND : STAMP_BY_KIND;
+        return table[kind] ?? table['note'];
     }
     // ── theme.js ───────────────────────────────────────────
     /**
-     * Classical Editorial & «Library of Babel» Stylesheet (`src/ui/theme.ts`):
-     *  - Dual theme tokens: Midnight Gilded (`午夜鎏金`) + Warm Cotton (`暖棉纸`)
-     *  - Double-hairline editorial masthead, hardcover book shelf, collector's tickets,
-     *    constellation atlas, dream timeline, and quiet editorial motion.
+     * Botanical Herbarium & Dual-Time Garden Stylesheet (`src/ui/theme.ts`):
+     *  - Dual-Time Tokens:
+     *      • Night (default): Summer Twilight Wisteria (`夏夜紫藤`) — warm dusk plum,
+     *        moonlight rice paper ink, dew-moss green, firefly harvest gold, soft lilac.
+     *      • Day (`prefers-color-scheme: light` / `.light`): Sunny Rice-Paper Garden
+     *        (`晴日草园`) — warm xuan paper, deep forest ink, deep moss, harvest gold.
+     *  - Restrained editorial reading panes (no heavy corner filigree on prose cards),
+     *    refined SUNPRINTS collector tickets with perforated stubs, vertical right-edge
+     *    stitched botanical bookmark rail (sticky, zero `position: fixed`), and
+     *    organic Rhizome & Grass-Seed graph styling.
      *  - Shared React components live in `src/ui/components.ts`.
      */
     /** Single-encoded `#` (%23g) fractal paper grain — NEVER double-encode (%2523). */
@@ -218,169 +227,232 @@ window.__ModuleLoader__.load({
         "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'>" +
         "<filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/>" +
         "<feColorMatrix type='saturate' values='0'/></filter>" +
-        "<rect width='100%25' height='100%25' filter='url(%23g)' opacity='0.045'/></svg>";
+        "<rect width='100%25' height='100%25' filter='url(%23g)' opacity='0.04'/></svg>";
     const CLIENT_CSS = `
     .nm-page, .nm-tab {
       color-scheme: dark;
       --nm-serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
       --nm-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
       --nm-mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-      --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #1B1820) 94%, #241D2E);
-      --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #211D29) 92%, #2B2337);
-      --nm-ticket: color-mix(in srgb, var(--dsw-alias-surface-secondary, #25202E) 94%, #312740);
-      --nm-ink: var(--dsw-alias-label-primary, #ECE7F2);
-      --nm-ink2: color-mix(in srgb, var(--dsw-alias-label-secondary, #B5ADC2) 94%, var(--nm-ink));
-      --nm-accent: #B5A8D5;
-      --nm-gold: #D8BE8B;
-      --nm-gold-soft: color-mix(in srgb, var(--nm-gold) 15%, transparent);
-      --nm-gold-rule: color-mix(in srgb, var(--nm-gold) 36%, transparent);
-      --nm-accent-soft: color-mix(in srgb, var(--nm-accent) 16%, transparent);
-      --nm-accent-mid: color-mix(in srgb, var(--nm-accent) 28%, transparent);
-      --nm-rule: color-mix(in srgb, var(--nm-ink) 15%, transparent);
-      --nm-rule-strong: color-mix(in srgb, var(--nm-gold) 36%, var(--nm-accent));
-      --nm-flora: color-mix(in srgb, var(--nm-gold) 44%, var(--nm-accent));
-      --nm-shadow: 0 10px 28px rgba(8, 5, 14, 0.34);
-      --nm-glow: 0 0 0 1px color-mix(in srgb, var(--nm-gold) 34%, transparent), 0 10px 24px rgba(10, 6, 18, 0.38);
-      --nm-warn: #DFA46E;
-      --nm-danger: #DF8282;
-      --nm-thread: #C86D7A;
-      --nm-edge-sup: #E8877E;
-      --nm-edge-dig: #E6BB6A;
-      --nm-edge-man: #6FC7B5;
-      --nm-edge-inf: #88ABDB;
-      --nm-atlas-canvas: #0C1320;
-      --nm-atlas-canvas-glow: #16233A;
-      --nm-atlas-dot: rgba(132, 162, 205, 0.16);
-      --nm-atlas-pill-bg: #172235;
-      --nm-atlas-pill-bg-hub: #1C2C44;
-      --nm-atlas-pill-stroke: #354964;
-      --nm-atlas-pill-text: #EDF3FC;
-      --nm-atlas-zone-text: #9FB2CC;
-      --nm-atlas-zone-line: rgba(142, 170, 212, 0.24);
-      --nm-atlas-inset: rgba(3, 8, 16, 0.5);
-      --nm-jewel-decision: #D8BE8B;
-      --nm-jewel-verbatim: #8FB4DC;
-      --nm-jewel-note: #8EC0A9;
-      --nm-jewel-habit: #B5A8D5;
-      --nm-jewel-motif: #D894A7;
+
+      /* ☾ Summer Twilight Wisteria (Warm dusk plum + moonlight paper + dew moss + firefly gold) */
+      --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #1B1624) 94%, #241E30);
+      --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #241E30) 92%, #2B2438);
+      --nm-ticket: color-mix(in srgb, var(--dsw-alias-surface-secondary, #2B2438) 94%, #322A41);
+      --nm-ink: var(--dsw-alias-label-primary, #F3EDE0);
+      --nm-ink2: color-mix(in srgb, var(--dsw-alias-label-secondary, #B2A8BE) 94%, var(--nm-ink));
+      --nm-accent: #89B093;
+      --nm-wisteria: #C8A8D8;
+      --nm-gold: #DCBC7A;
+      --nm-gold-bar: #DCBC7A;
+      --nm-gold-soft: color-mix(in srgb, var(--nm-gold) 14%, transparent);
+      --nm-gold-rule: color-mix(in srgb, var(--nm-gold) 32%, transparent);
+      --nm-accent-soft: color-mix(in srgb, var(--nm-accent) 14%, transparent);
+      --nm-accent-mid: color-mix(in srgb, var(--nm-accent) 26%, transparent);
+      --nm-rule: rgba(235, 224, 206, 0.13);
+      --nm-rule-strong: color-mix(in srgb, var(--nm-gold) 28%, rgba(235, 224, 206, 0.16));
+      --nm-flora: color-mix(in srgb, var(--nm-gold) 52%, var(--nm-accent));
+      --nm-shadow: 0 12px 30px -18px rgba(10, 6, 18, 0.58);
+      --nm-glow: 0 0 0 1px color-mix(in srgb, var(--nm-gold) 36%, transparent), 0 10px 26px -14px rgba(10, 6, 18, 0.56);
+      --nm-warn: #E0A96D;
+      --nm-danger: #D68574;
+      --nm-thread: #C8A8D8;
+
+      /* Classic relational graph tokens (Summer twilight dusk + 3-tier layer colors) */
+      --nm-edge-sup: #D68574;
+      --nm-edge-dig: #89B093;
+      --nm-edge-man: #C8A8D8;
+      --nm-edge-inf: rgba(198, 188, 214, 0.36);
+      --nm-layer-top: #DCBC7A;
+      --nm-layer-mid: #89B093;
+      --nm-layer-base: #C8A8D8;
+      --nm-atlas-canvas: #1D1827;
+      --nm-atlas-canvas-glow: rgba(200, 168, 216, 0.09);
+      --nm-atlas-dot: rgba(137, 176, 147, 0.08);
+      --nm-atlas-pill-text: #F3EDE0;
+      --nm-atlas-zone-text: #B2A8BE;
+      --nm-atlas-inset: rgba(10, 6, 18, 0.42);
+
+      /* Memory kind botanical tones */
+      --nm-jewel-decision: #DCBC7A;
+      --nm-jewel-verbatim: #D68574;
+      --nm-jewel-note: #89B093;
+      --nm-jewel-habit: #7EA89F;
+      --nm-jewel-motif: #C8A8D8;
+
+      /* Plant-dyed right-edge bookmark tabs (Night glaze) */
+      --nm-bm-notes: #B6924E;
+      --nm-bm-notes-fg: #1F180D;
+      --nm-bm-now: #51735A;
+      --nm-bm-now-fg: #F2EFE6;
+      --nm-bm-decision: #9E5345;
+      --nm-bm-decision-fg: #FAF2EE;
+      --nm-bm-scenes: #436468;
+      --nm-bm-scenes-fg: #ECF4F3;
+      --nm-bm-memories: #646E4B;
+      --nm-bm-memories-fg: #F4F2E8;
+      --nm-bm-echo: #77608C;
+      --nm-bm-echo-fg: #F6F0FA;
+      --nm-bm-seal: #6C3A44;
+      --nm-bm-seal-fg: #F9EBEE;
+      --nm-bm-empty: #352E42;
+      --nm-bm-empty-fg: #9A90A8;
+
       position: relative;
       color: var(--nm-ink);
       background-color: var(--nm-surface);
       background-image:
-        radial-gradient(620px 360px at 88% -6%, color-mix(in srgb, var(--nm-gold) 10%, transparent), transparent 72%),
-        radial-gradient(560px 420px at 6% 96%, color-mix(in srgb, var(--nm-accent) 12%, transparent), transparent 70%),
+        radial-gradient(620px 360px at 86% -6%, color-mix(in srgb, var(--nm-wisteria) 11%, transparent), transparent 72%),
+        radial-gradient(540px 400px at 8% 96%, color-mix(in srgb, var(--nm-accent) 10%, transparent), transparent 70%),
         url("${PAPER_GRAIN_SVG}");
       font-family: var(--nm-body);
       font-size: 13px;
-      line-height: 1.8;
+      line-height: 1.82;
       box-sizing: border-box;
     }
 
     @media (prefers-color-scheme: light) {
       .nm-page, .nm-tab {
         color-scheme: light;
-        --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #F7F3EB) 94%, #EFE8D9);
-        --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #FCF9F2) 96%, #F3ECE0);
-        --nm-ticket: #FDFBF6;
-        --nm-ink: #241F29;
-        --nm-ink2: #574F63;
-        --nm-accent: #6A5594;
-        --nm-gold: #8A6429;
-        --nm-gold-soft: rgba(138, 100, 41, 0.11);
-        --nm-gold-rule: rgba(138, 100, 41, 0.36);
-        --nm-rule: rgba(58, 46, 74, 0.16);
-        --nm-rule-strong: rgba(138, 104, 58, 0.36);
-        --nm-flora: rgba(124, 92, 54, 0.44);
-        --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
-        --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
-        --nm-warn: #9E622B;
-        --nm-danger: #A63A3A;
-        --nm-thread: #A44454;
-        --nm-edge-sup: #B4473F;
-        --nm-edge-dig: #9A6B22;
-        --nm-edge-man: #2F7E6B;
-        --nm-edge-inf: #3F5F88;
-        --nm-atlas-canvas: #FAF7F0;
-        --nm-atlas-canvas-glow: #FFFDF8;
-        --nm-atlas-dot: rgba(112, 94, 68, 0.19);
-        --nm-atlas-pill-bg: #FFFEFB;
-        --nm-atlas-pill-bg-hub: #FFFFFF;
-        --nm-atlas-pill-stroke: #C4B7A2;
-        --nm-atlas-pill-text: #1B2534;
-        --nm-atlas-zone-text: #786957;
-        --nm-atlas-zone-line: rgba(122, 102, 74, 0.3);
-        --nm-atlas-inset: rgba(80, 56, 28, 0.07);
-        --nm-jewel-decision: #9A7437;
-        --nm-jewel-verbatim: #3A648F;
-        --nm-jewel-note: #3A765F;
-        --nm-jewel-habit: #6A5594;
-        --nm-jewel-motif: #9A4862;
+        --nm-surface: color-mix(in srgb, var(--dsw-alias-surface-primary, #F5F0E3) 94%, #EFE9DA);
+        --nm-card: color-mix(in srgb, var(--dsw-alias-surface-secondary, #FAF6EC) 96%, #F5F0E3);
+        --nm-ticket: #FDFBF4;
+        --nm-ink: #22332A;
+        --nm-ink2: #56665A;
+        --nm-accent: #4E6C53;
+        --nm-wisteria: #7A638E;
+        --nm-gold: #7E5E24;
+        --nm-gold-bar: #C9A25F;
+        --nm-gold-soft: rgba(201, 162, 95, 0.14);
+        --nm-gold-rule: rgba(168, 128, 56, 0.34);
+        --nm-accent-soft: rgba(78, 108, 83, 0.12);
+        --nm-accent-mid: rgba(78, 108, 83, 0.22);
+        --nm-rule: rgba(34, 51, 42, 0.13);
+        --nm-rule-strong: rgba(78, 108, 83, 0.28);
+        --nm-flora: rgba(138, 106, 48, 0.56);
+        --nm-shadow: 0 10px 26px -18px rgba(34, 51, 42, 0.22);
+        --nm-glow: 0 0 0 1px rgba(180, 140, 68, 0.38), 0 10px 24px -16px rgba(34, 51, 42, 0.22);
+        --nm-warn: #9D6229;
+        --nm-danger: #B85D4C;
+        --nm-thread: #7A638E;
+        --nm-edge-sup: #B85D4C;
+        --nm-edge-dig: #4E6C53;
+        --nm-edge-man: #7A638E;
+        --nm-edge-inf: rgba(86, 102, 90, 0.38);
+        --nm-layer-top: #B0822E;
+        --nm-layer-mid: #4E6C53;
+        --nm-layer-base: #8B749E;
+        --nm-atlas-canvas: #F3EDE0;
+        --nm-atlas-canvas-glow: rgba(201, 162, 95, 0.11);
+        --nm-atlas-dot: rgba(78, 108, 83, 0.09);
+        --nm-atlas-pill-text: #22332A;
+        --nm-atlas-zone-text: #56665A;
+        --nm-atlas-inset: rgba(34, 51, 42, 0.04);
+        --nm-jewel-decision: #9A722E;
+        --nm-jewel-verbatim: #B85D4C;
+        --nm-jewel-note: #4E6C53;
+        --nm-jewel-habit: #4D7472;
+        --nm-jewel-motif: #7A638E;
+        --nm-bm-notes: #D9B66D;
+        --nm-bm-notes-fg: #3A2A0E;
+        --nm-bm-now: #6F8F75;
+        --nm-bm-now-fg: #F7F4EA;
+        --nm-bm-decision: #B86552;
+        --nm-bm-decision-fg: #FAF5EE;
+        --nm-bm-scenes: #55787A;
+        --nm-bm-scenes-fg: #F4F7F5;
+        --nm-bm-memories: #7B855B;
+        --nm-bm-memories-fg: #F8F6ED;
+        --nm-bm-echo: #8E7A9E;
+        --nm-bm-echo-fg: #FAF6FC;
+        --nm-bm-seal: #7A474E;
+        --nm-bm-seal-fg: #FBF2F3;
+        --nm-bm-empty: #DFD8C6;
+        --nm-bm-empty-fg: #6E7770;
       }
     }
 
     :root[data-theme="light"] .nm-page, :root[data-theme="light"] .nm-tab,
     .light .nm-page, .light .nm-tab {
       color-scheme: light;
-      --nm-surface: #F7F3EB;
-      --nm-card: #FCF9F2;
-      --nm-ticket: #FDFBF6;
-      --nm-ink: #241F29;
-      --nm-ink2: #574F63;
-      --nm-accent: #6A5594;
-      --nm-gold: #8A6429;
-      --nm-gold-soft: rgba(138, 100, 41, 0.11);
-      --nm-gold-rule: rgba(138, 100, 41, 0.36);
-      --nm-rule: rgba(58, 46, 74, 0.16);
-      --nm-rule-strong: rgba(138, 104, 58, 0.36);
-      --nm-flora: rgba(124, 92, 54, 0.44);
-      --nm-shadow: 0 8px 24px rgba(56, 42, 24, 0.08);
-      --nm-glow: 0 0 0 1px rgba(154, 116, 55, 0.36), 0 10px 24px rgba(56, 42, 24, 0.12);
-      --nm-warn: #9E622B;
-      --nm-danger: #A63A3A;
-      --nm-thread: #A44454;
-      --nm-edge-sup: #B4473F;
-      --nm-edge-dig: #9A6B22;
-      --nm-edge-man: #2F7E6B;
-      --nm-edge-inf: #3F5F88;
-      --nm-atlas-canvas: #FAF7F0;
-      --nm-atlas-canvas-glow: #FFFDF8;
-      --nm-atlas-dot: rgba(112, 94, 68, 0.19);
-      --nm-atlas-pill-bg: #FFFEFB;
-      --nm-atlas-pill-bg-hub: #FFFFFF;
-      --nm-atlas-pill-stroke: #C4B7A2;
-      --nm-atlas-pill-text: #1B2534;
-      --nm-atlas-zone-text: #786957;
-      --nm-atlas-zone-line: rgba(122, 102, 74, 0.3);
-      --nm-atlas-inset: rgba(80, 56, 28, 0.07);
-      --nm-jewel-decision: #9A7437;
-      --nm-jewel-verbatim: #3A648F;
-      --nm-jewel-note: #3A765F;
-      --nm-jewel-habit: #6A5594;
-      --nm-jewel-motif: #9A4862;
+      --nm-surface: #F5F0E3;
+      --nm-card: #FAF6EC;
+      --nm-ticket: #FDFBF4;
+      --nm-ink: #22332A;
+      --nm-ink2: #56665A;
+      --nm-accent: #4E6C53;
+      --nm-wisteria: #7A638E;
+      --nm-gold: #7E5E24;
+      --nm-gold-bar: #C9A25F;
+      --nm-gold-soft: rgba(201, 162, 95, 0.14);
+      --nm-gold-rule: rgba(168, 128, 56, 0.34);
+      --nm-accent-soft: rgba(78, 108, 83, 0.12);
+      --nm-accent-mid: rgba(78, 108, 83, 0.22);
+      --nm-rule: rgba(34, 51, 42, 0.13);
+      --nm-rule-strong: rgba(78, 108, 83, 0.28);
+      --nm-flora: rgba(138, 106, 48, 0.56);
+      --nm-shadow: 0 10px 26px -18px rgba(34, 51, 42, 0.22);
+      --nm-glow: 0 0 0 1px rgba(180, 140, 68, 0.38), 0 10px 24px -16px rgba(34, 51, 42, 0.22);
+      --nm-warn: #9D6229;
+      --nm-danger: #B85D4C;
+      --nm-thread: #7A638E;
+      --nm-edge-sup: #B85D4C;
+      --nm-edge-dig: #4E6C53;
+      --nm-edge-man: #7A638E;
+      --nm-edge-inf: rgba(86, 102, 90, 0.38);
+      --nm-layer-top: #B0822E;
+      --nm-layer-mid: #4E6C53;
+      --nm-layer-base: #8B749E;
+      --nm-atlas-canvas: #F3EDE0;
+      --nm-atlas-canvas-glow: rgba(201, 162, 95, 0.11);
+      --nm-atlas-dot: rgba(78, 108, 83, 0.09);
+      --nm-atlas-pill-text: #22332A;
+      --nm-atlas-zone-text: #56665A;
+      --nm-atlas-inset: rgba(34, 51, 42, 0.04);
+      --nm-jewel-decision: #9A722E;
+      --nm-jewel-verbatim: #B85D4C;
+      --nm-jewel-note: #4E6C53;
+      --nm-jewel-habit: #4D7472;
+      --nm-jewel-motif: #7A638E;
+      --nm-bm-notes: #D9B66D;
+      --nm-bm-notes-fg: #3A2A0E;
+      --nm-bm-now: #6F8F75;
+      --nm-bm-now-fg: #F7F4EA;
+      --nm-bm-decision: #B86552;
+      --nm-bm-decision-fg: #FAF5EE;
+      --nm-bm-scenes: #55787A;
+      --nm-bm-scenes-fg: #F4F7F5;
+      --nm-bm-memories: #7B855B;
+      --nm-bm-memories-fg: #F8F6ED;
+      --nm-bm-echo: #8E7A9E;
+      --nm-bm-echo-fg: #FAF6FC;
+      --nm-bm-seal: #7A474E;
+      --nm-bm-seal-fg: #FBF2F3;
+      --nm-bm-empty: #DFD8C6;
+      --nm-bm-empty-fg: #6E7770;
     }
 
-    .nm-page { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 56px; }
-    .nm-shell { position: relative; z-index: 1; max-width: 860px; margin: 0 auto; }
-    .nm-tab { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 44px; }
+    .nm-page { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 24px 28px 56px; }
+    .nm-shell { position: relative; z-index: 1; max-width: 880px; margin: 0 auto; }
+    .nm-tab { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 12px 6px 44px 12px; }
 
-    /* Editorial Masthead & Gilded Botanical Flourish */
+    /* Restrained Editorial Masthead & Botanical Flourish */
     .nm-masthead {
       position: relative;
-      border-top: 2px solid var(--nm-gold);
-      border-bottom: 1px solid var(--nm-rule-strong);
-      padding: 8px 0 14px;
+      border-top: 2px solid var(--nm-gold-bar);
+      border-bottom: 1px solid var(--nm-rule);
+      padding: 8px 0 13px;
       margin-bottom: 16px;
       text-align: center;
-      box-shadow: inset 0 4px 0 -2px var(--nm-rule);
     }
     .nm-mast-meta {
       display: flex;
       justify-content: space-between;
       align-items: center;
       font: 400 10.5px/1.4 var(--nm-mono);
-      letter-spacing: .16em;
+      letter-spacing: .14em;
       color: var(--nm-ink2);
-      padding-bottom: 8px;
+      padding-bottom: 7px;
       border-bottom: 1px solid var(--nm-rule);
       font-variant-numeric: tabular-nums;
     }
@@ -400,23 +472,22 @@ window.__ModuleLoader__.load({
       cursor: pointer;
       padding: 1px 5px;
       font-size: 12px;
-      opacity: .55;
+      opacity: .6;
       transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease;
     }
     .nm-title-edit-btn:hover { opacity: 1; color: var(--nm-gold); border-color: var(--nm-gold-rule); }
     .nm-mast-title {
-      margin: 12px 0 4px;
-      font: 600 26px/1.25 var(--nm-serif);
-      letter-spacing: .22em;
+      margin: 11px 0 4px;
+      font: 600 24px/1.28 var(--nm-serif);
+      letter-spacing: .2em;
       color: var(--nm-ink);
-      text-shadow: 0 1px 12px color-mix(in srgb, var(--nm-gold) 18%, transparent);
     }
-    .nm-mast-sub { font: 400 11.5px/1.5 var(--nm-serif); letter-spacing: .14em; color: var(--nm-ink2); }
+    .nm-mast-sub { font: 400 11.5px/1.5 var(--nm-serif); letter-spacing: .12em; color: var(--nm-ink2); }
 
-    .nm-flourish { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 6px 0 2px; color: var(--nm-flora); }
-    .nm-flourish-svg { flex: 0 0 auto; }
-    .nm-flourish-label { font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .16em; color: var(--nm-ink2); }
-    .nm-flourish-dot { font-size: 11px; color: var(--nm-gold); opacity: .88; }
+    .nm-flourish { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 5px 0 2px; color: var(--nm-flora); }
+    .nm-flourish-svg { flex: 0 0 auto; opacity: .78; }
+    .nm-flourish-label { font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-ink2); }
+    .nm-flourish-dot { font-size: 10.5px; color: var(--nm-gold-bar); opacity: .88; }
 
     /* Navigation */
     .nm-nav {
@@ -425,8 +496,7 @@ window.__ModuleLoader__.load({
       gap: 5px;
       flex-wrap: wrap;
       padding: 8px 0;
-      border-top: 1px solid var(--nm-rule);
-      border-bottom: 1px solid var(--nm-rule-strong);
+      border-bottom: 1px solid var(--nm-rule);
       margin-bottom: 20px;
     }
     .nm-navbtn {
@@ -440,36 +510,33 @@ window.__ModuleLoader__.load({
       cursor: pointer;
       color: var(--nm-ink2);
       font: 500 12.5px/1.55 var(--nm-serif);
-      letter-spacing: .08em;
+      letter-spacing: .07em;
       white-space: nowrap;
-      transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
     }
-    .nm-navbtn:hover { color: var(--nm-ink); border-color: var(--nm-gold-rule); background: var(--nm-gold-soft); }
+    .nm-navbtn:hover { color: var(--nm-ink); border-color: var(--nm-rule-strong); background: var(--nm-accent-soft); }
     .nm-navbtn.nm-on {
       color: var(--nm-ink);
-      border-color: var(--nm-gold);
-      background: linear-gradient(135deg, var(--nm-gold-soft), var(--nm-accent-soft));
-      box-shadow: 0 2px 10px color-mix(in srgb, var(--nm-gold) 14%, transparent);
+      border-color: var(--nm-gold-bar);
+      background: linear-gradient(135deg, var(--nm-accent-soft), var(--nm-gold-soft));
     }
     .nm-navnum { font: 400 9.5px/1 var(--nm-mono); color: var(--nm-gold); opacity: .92; }
 
-    /* Framed Panels with Baroque Corner Filigree */
+    /* Restrained Herbarium Reading Panels (no Baroque corner filigree) */
     .nm-frame {
       position: relative;
-      border: 1px solid var(--nm-rule-strong);
+      border: 1px solid var(--nm-rule);
       border-radius: 10px;
-      background: color-mix(in srgb, var(--nm-card) 84%, transparent);
-      backdrop-filter: blur(2px);
-      padding: 18px 20px;
-      margin-bottom: 18px;
-      box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--nm-surface) 72%, transparent), inset 0 0 0 4px var(--nm-rule), var(--nm-shadow);
+      background: color-mix(in srgb, var(--nm-card) 92%, transparent);
+      padding: 17px 19px;
+      margin-bottom: 16px;
+      box-shadow: var(--nm-shadow);
+      transition: border-color 220ms ease, background-color 220ms ease;
     }
-    .nm-corners { position: absolute; inset: 5px; pointer-events: none; color: var(--nm-gold); opacity: .55; }
-    .nm-corner { position: absolute; width: 22px; height: 22px; }
-    .nm-c-tl { top: 0; left: 0; }
-    .nm-c-tr { top: 0; right: 0; transform: scaleX(-1); }
-    .nm-c-bl { bottom: 0; left: 0; transform: scaleY(-1); }
-    .nm-c-br { bottom: 0; right: 0; transform: scale(-1); }
+    .nm-sec-lit {
+      border-color: var(--nm-gold-bar);
+      background: color-mix(in srgb, var(--nm-gold) 7%, var(--nm-card));
+    }
 
     .nm-sec-head {
       display: flex;
@@ -478,10 +545,91 @@ window.__ModuleLoader__.load({
       gap: 8px;
       margin: 0 0 12px;
       padding-bottom: 7px;
-      border-bottom: 1px dashed var(--nm-gold-rule);
+      border-bottom: 1px solid var(--nm-rule);
     }
-    .nm-sec-title { font: 600 14.5px/1.4 var(--nm-serif); letter-spacing: .12em; color: var(--nm-ink); }
+    .nm-sec-title { font: 600 14.5px/1.4 var(--nm-serif); letter-spacing: .1em; color: var(--nm-ink); }
     .nm-sec-sub { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); font-variant-numeric: tabular-nums; }
+
+    /* Right Sidebar Folio Shell + Vertical Right-Edge Stitched Botanical Bookmarks (sticky, zero fixed) */
+    .nm-folio-shell {
+      display: flex;
+      align-items: flex-start;
+      position: relative;
+      width: 100%;
+    }
+    .nm-folio-paper {
+      flex: 1;
+      min-width: 0;
+      position: relative;
+      z-index: 2;
+      padding-right: 4px;
+    }
+    .nm-bookmark-rail {
+      flex: 0 0 32px;
+      width: 32px;
+      position: sticky;
+      top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-top: 24px;
+      z-index: 3;
+    }
+    .nm-bm-tab {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      width: 28px;
+      padding: 8px 3px;
+      border: 0;
+      border-radius: 0 7px 7px 0;
+      cursor: pointer;
+      font: 500 11px/1.12 var(--nm-body);
+      letter-spacing: .12em;
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      color: var(--bm-fg, var(--nm-ink));
+      background: var(--bm-bg, var(--nm-bm-now));
+      box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.2), inset 3px 0 5px -3px rgba(0, 0, 0, 0.25);
+      transform: translateX(-2px);
+      transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1), width 190ms ease, filter 160ms ease, box-shadow 190ms ease;
+    }
+    .nm-bm-tab::after {
+      content: '';
+      position: absolute;
+      inset: 3px 3px 3px 1px;
+      border: 1px dashed rgba(255, 255, 255, 0.32);
+      border-left: 0;
+      border-radius: 0 5px 5px 0;
+      pointer-events: none;
+    }
+    .nm-bm-tab:hover { transform: translateX(1px); filter: brightness(1.06); }
+    .nm-bm-tab.nm-on {
+      z-index: 4;
+      width: 32px;
+      transform: translateX(1px);
+      box-shadow: 3px 4px 12px rgba(0, 0, 0, 0.28);
+    }
+    .nm-bm-tab.nm-bm-empty { opacity: .66; }
+    .nm-bm-dot {
+      width: 4.5px;
+      height: 4.5px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: .76;
+      flex: none;
+    }
+    .nm-bm-notes { --bm-bg: var(--nm-bm-notes); --bm-fg: var(--nm-bm-notes-fg); }
+    .nm-bm-now { --bm-bg: var(--nm-bm-now); --bm-fg: var(--nm-bm-now-fg); }
+    .nm-bm-decisions { --bm-bg: var(--nm-bm-decision); --bm-fg: var(--nm-bm-decision-fg); }
+    .nm-bm-scenes { --bm-bg: var(--nm-bm-scenes); --bm-fg: var(--nm-bm-scenes-fg); }
+    .nm-bm-memories { --bm-bg: var(--nm-bm-memories); --bm-fg: var(--nm-bm-memories-fg); }
+    .nm-bm-echo { --bm-bg: var(--nm-bm-echo); --bm-fg: var(--nm-bm-echo-fg); }
+    .nm-bm-seal { --bm-bg: var(--nm-bm-seal); --bm-fg: var(--nm-bm-seal-fg); }
+    .nm-bm-tab.nm-bm-empty { --bm-bg: var(--nm-bm-empty); --bm-fg: var(--nm-bm-empty-fg); }
 
     /* Catalog Leader Rows */
     .nm-catalog-row {
@@ -499,11 +647,11 @@ window.__ModuleLoader__.load({
       font: inherit;
       transition: background-color 160ms ease, border-color 160ms ease;
     }
-    .nm-catalog-row:hover { background: var(--nm-gold-soft); border-color: var(--nm-gold-rule); }
+    .nm-catalog-row:hover { background: var(--nm-accent-soft); border-color: var(--nm-rule-strong); }
     .nm-catalog-row.nm-on {
-      background: linear-gradient(90deg, var(--nm-gold-soft), var(--nm-accent-soft));
+      background: linear-gradient(90deg, var(--nm-accent-soft), var(--nm-gold-soft));
       border-color: var(--nm-gold-rule);
-      box-shadow: inset 3px 0 0 var(--nm-gold);
+      box-shadow: inset 3px 0 0 var(--nm-gold-bar);
     }
     .nm-leader { flex: 1; border-bottom: 1px dotted var(--nm-rule); transform: translateY(-3px); min-width: 16px; }
     .nm-row-num { font: 400 10.5px/1 var(--nm-mono); color: var(--nm-gold); }
@@ -529,11 +677,11 @@ window.__ModuleLoader__.load({
       gap: 4px;
       margin-top: 10px;
       padding-top: 8px;
-      border-top: 1px dashed var(--nm-gold-rule);
+      border-top: 1px dashed var(--nm-rule-strong);
     }
     .nm-draft-row { cursor: default; align-items: center; }
 
-    /* «One Session, One Book» Full-Bleed Gilded Hardcover Bookshelf & Opened Reading Book */
+    /* «One Session, One Book» Botanical Herbarium Hardcover Bookshelf & Opened Reading Book */
     .nm-book-shelf {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
@@ -541,51 +689,53 @@ window.__ModuleLoader__.load({
       margin-top: 8px;
     }
     .nm-book-card {
-      --ed-tone: var(--nm-gold);
-      --ed-bg: #1D1827;
+      --ed-tone: var(--nm-gold-bar);
+      --ed-bg: #231D2E;
       position: relative;
       display: block;
       width: 100%;
       aspect-ratio: 3 / 4;
       padding: 0;
-      border: 1px solid color-mix(in srgb, var(--ed-tone) 54%, var(--nm-rule));
+      border: 1px solid color-mix(in srgb, var(--ed-tone) 46%, var(--nm-rule));
       border-radius: 3px 9px 9px 3px;
       background: var(--ed-bg);
       color: #F6EFE2;
       cursor: pointer;
       text-align: left;
       overflow: hidden;
-      box-shadow:
-        3px 8px 20px rgba(8, 5, 14, 0.42),
-        inset 0 0 0 1px rgba(216, 190, 139, 0.24);
-      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+      box-shadow: 3px 8px 20px rgba(10, 6, 18, 0.38), inset 0 0 0 1px rgba(220, 188, 122, 0.2);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
     }
     .nm-book-card:hover {
       transform: translateY(-5px);
-      border-color: var(--nm-gold);
-      box-shadow:
-        4px 14px 28px rgba(8, 5, 14, 0.52),
-        0 0 0 1px color-mix(in srgb, var(--nm-gold) 64%, transparent);
+      border-color: var(--nm-gold-bar);
+      box-shadow: 4px 14px 28px rgba(10, 6, 18, 0.48), 0 0 0 1px color-mix(in srgb, var(--nm-gold-bar) 60%, transparent);
     }
     .nm-book-card.nm-book-open {
-      border-color: var(--nm-gold);
+      border-color: var(--nm-gold-bar);
       box-shadow: var(--nm-glow);
       transform: translateY(-3px);
     }
     .nm-book-sealed { opacity: .64; filter: saturate(0.55); }
-    .nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: #152236; }
-    .nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: #261B36; }
-    .nm-ed-fern { --ed-tone: #8EC0A9; --ed-bg: #162B26; }
-    .nm-ed-rose { --ed-tone: #D894A7; --ed-bg: #311924; }
-    .nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: #162B20; }
+    .nm-ed-rosemary { --ed-tone: #89B093; --ed-bg: #223026; }
+    .nm-ed-wisteria { --ed-tone: #C8A8D8; --ed-bg: #281F36; }
+    .nm-ed-fern { --ed-tone: #7AA083; --ed-bg: #1F2D24; }
+    .nm-ed-poppy { --ed-tone: #D68574; --ed-bg: #322120; }
+    .nm-ed-ginkgo { --ed-tone: #DCBC7A; --ed-bg: #2B241A; }
+    .nm-ed-herbs { --ed-tone: #A8B884; --ed-bg: #242921; }
+    .nm-ed-celestial { --ed-tone: #8FB4DC; --ed-bg: #172336; }
+    .nm-ed-iris { --ed-tone: #B5A8D5; --ed-bg: #261C36; }
+    .nm-ed-cyanfern { --ed-tone: #89B8A6; --ed-bg: #182C28; }
+    .nm-ed-rose { --ed-tone: #D894A7; --ed-bg: #311A25; }
+    .nm-ed-lyre { --ed-tone: #A8C496; --ed-bg: #182B21; }
     .nm-ed-nocturne { --ed-tone: #D8BE8B; --ed-bg: #271E17; }
 
     @media (prefers-color-scheme: light) {
-      .nm-book-card { box-shadow: 3px 8px 20px rgba(48, 34, 18, 0.22), inset 0 0 0 1px rgba(216, 190, 139, 0.32); }
-      .nm-book-card:hover { box-shadow: 4px 14px 28px rgba(48, 34, 18, 0.32), 0 0 0 1.5px var(--nm-gold); }
+      .nm-book-card { box-shadow: 3px 8px 20px rgba(34, 51, 42, 0.18), inset 0 0 0 1px rgba(201, 162, 95, 0.28); }
+      .nm-book-card:hover { box-shadow: 4px 14px 28px rgba(34, 51, 42, 0.26), 0 0 0 1.5px var(--nm-gold-bar); }
     }
     :root[data-theme="light"] .nm-book-card, .light .nm-book-card {
-      box-shadow: 3px 8px 20px rgba(48, 34, 18, 0.22), inset 0 0 0 1px rgba(216, 190, 139, 0.32);
+      box-shadow: 3px 8px 20px rgba(34, 51, 42, 0.18), inset 0 0 0 1px rgba(201, 162, 95, 0.28);
     }
 
     .nm-book-img {
@@ -603,15 +753,15 @@ window.__ModuleLoader__.load({
       top: 0;
       bottom: 0;
       left: 0;
-      width: 14px;
+      width: 13px;
       z-index: 2;
       pointer-events: none;
       background: linear-gradient(
         90deg,
-        rgba(6, 4, 10, 0.56) 0%,
-        rgba(255, 236, 200, 0.16) 45%,
-        rgba(6, 4, 10, 0.42) 78%,
-        rgba(255, 236, 200, 0.12) 92%,
+        rgba(6, 4, 10, 0.48) 0%,
+        rgba(255, 240, 210, 0.14) 45%,
+        rgba(6, 4, 10, 0.32) 78%,
+        rgba(255, 240, 210, 0.1) 92%,
         transparent 100%
       );
     }
@@ -628,32 +778,32 @@ window.__ModuleLoader__.load({
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 9px 9px 0 17px;
+      padding: 9px 9px 0 16px;
     }
     .nm-book-pill {
       padding: 1.5px 6px;
       border-radius: 999px;
-      border: 1px solid rgba(216, 190, 139, 0.45);
-      background: rgba(14, 10, 20, 0.74);
+      border: 1px solid rgba(220, 188, 122, 0.42);
+      background: rgba(18, 14, 24, 0.72);
       backdrop-filter: blur(4px);
       font: 400 8.5px/1.35 var(--nm-mono);
       letter-spacing: .09em;
       color: #EAD6AC;
     }
     .nm-book-caption {
-      padding: 26px 11px 9px 18px;
+      padding: 26px 11px 9px 17px;
       background: linear-gradient(
         to top,
-        rgba(13, 9, 19, 0.94) 0%,
-        rgba(13, 9, 19, 0.80) 58%,
-        rgba(13, 9, 19, 0.24) 84%,
+        rgba(16, 13, 22, 0.92) 0%,
+        rgba(16, 13, 22, 0.76) 58%,
+        rgba(16, 13, 22, 0.2) 84%,
         transparent 100%
       );
     }
     .nm-book-title {
       font: 600 13px/1.4 var(--nm-serif);
       color: #F7F1E4;
-      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -665,7 +815,7 @@ window.__ModuleLoader__.load({
       justify-content: space-between;
       margin-top: 5px;
       padding-top: 4px;
-      border-top: 1px dashed rgba(216, 190, 139, 0.42);
+      border-top: 1px dashed rgba(220, 188, 122, 0.38);
       font: 400 9.5px/1.3 var(--nm-mono);
       color: #DCC394;
       font-variant-numeric: tabular-nums;
@@ -675,10 +825,10 @@ window.__ModuleLoader__.load({
       position: relative;
       margin-top: 16px;
       padding: 18px 20px;
-      border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold)) 48%, var(--nm-rule));
+      border: 1px solid color-mix(in srgb, var(--ed-tone, var(--nm-gold-bar)) 42%, var(--nm-rule));
       border-radius: 10px;
       background: var(--nm-ticket);
-      box-shadow: inset 0 0 0 3px var(--nm-surface), var(--nm-shadow);
+      box-shadow: var(--nm-shadow);
     }
     .nm-open-book-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
     .nm-open-book-cover {
@@ -688,7 +838,7 @@ window.__ModuleLoader__.load({
       border-radius: 2px 6px 6px 2px;
       overflow: hidden;
       border: 1px solid var(--nm-gold-rule);
-      box-shadow: 2px 5px 12px rgba(8, 5, 14, 0.36);
+      box-shadow: 2px 5px 12px rgba(10, 6, 18, 0.32);
       position: relative;
     }
     .nm-open-book-cover::after {
@@ -698,11 +848,11 @@ window.__ModuleLoader__.load({
       bottom: 0;
       left: 0;
       width: 7px;
-      background: linear-gradient(90deg, rgba(0, 0, 0, 0.44), rgba(255, 236, 200, 0.16) 55%, transparent);
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.4), rgba(255, 240, 210, 0.14) 55%, transparent);
       pointer-events: none;
     }
     .nm-open-book-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .nm-open-book-title { margin: 2px 0 0; font: 600 16px/1.35 var(--nm-serif); letter-spacing: .08em; color: var(--nm-ink); }
+    .nm-open-book-title { margin: 2px 0 0; font: 600 16px/1.35 var(--nm-serif); letter-spacing: .06em; color: var(--nm-ink); }
     .nm-book-toc {
       display: flex;
       gap: 6px;
@@ -710,7 +860,7 @@ window.__ModuleLoader__.load({
       padding: 7px 0;
       margin-bottom: 12px;
       border-top: 1px solid var(--nm-rule);
-      border-bottom: 1px dashed var(--nm-gold-rule);
+      border-bottom: 1px dashed var(--nm-rule-strong);
     }
     .nm-book-chbtn {
       display: inline-flex;
@@ -725,49 +875,27 @@ window.__ModuleLoader__.load({
       font: 500 12px/1.5 var(--nm-serif);
       transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
     }
-    .nm-book-chbtn:hover { color: var(--nm-ink); border-color: var(--nm-gold-rule); }
-    .nm-book-chbtn.nm-on { color: var(--nm-ink); border-color: var(--nm-gold); background: var(--nm-gold-soft); }
+    .nm-book-chbtn:hover { color: var(--nm-ink); border-color: var(--nm-rule-strong); }
+    .nm-book-chbtn.nm-on { color: var(--nm-ink); border-color: var(--nm-gold-bar); background: var(--nm-gold-soft); }
     .nm-book-chbtn.nm-ch-empty { opacity: .62; }
     .nm-ch-count { font: 400 10px/1 var(--nm-mono); color: var(--nm-gold); }
     .nm-open-book-body { min-height: 60px; }
 
-    /* Babel Collector's Ornate Scalloped Ticket Card */
+    /* Sunprints Herbarium Collector's Ticket Card (refined perforated stub notches) */
     .nm-ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; align-items: start; }
     .nm-collector-ticket {
       --tk-jewel: var(--nm-accent);
       position: relative;
-      padding: 6px;
-      border: 1px solid color-mix(in srgb, var(--tk-jewel) 48%, var(--nm-rule));
-      background:
-        radial-gradient(circle 8px at 0 0, var(--nm-surface) 96%, transparent 100%),
-        radial-gradient(circle 8px at 100% 0, var(--nm-surface) 96%, transparent 100%),
-        radial-gradient(circle 8px at 0 100%, var(--nm-surface) 96%, transparent 100%),
-        radial-gradient(circle 8px at 100% 100%, var(--nm-surface) 96%, transparent 100%),
-        linear-gradient(165deg, color-mix(in srgb, var(--tk-jewel) 9%, var(--nm-ticket)), var(--nm-ticket) 52%);
-      -webkit-mask-image:
-        radial-gradient(circle 7px at 0 0, transparent 98%, #000 100%),
-        radial-gradient(circle 7px at 100% 0, transparent 98%, #000 100%),
-        radial-gradient(circle 7px at 0 100%, transparent 98%, #000 100%),
-        radial-gradient(circle 7px at 100% 100%, transparent 98%, #000 100%),
-        radial-gradient(circle 5px at 0 74%, transparent 96%, #000 100%),
-        radial-gradient(circle 5px at 100% 74%, transparent 96%, #000 100%);
-      -webkit-mask-composite: source-in;
-      mask-image:
-        radial-gradient(circle 7px at 0 0, transparent 98%, #000 100%),
-        radial-gradient(circle 7px at 100% 0, transparent 98%, #000 100%),
-        radial-gradient(circle 7px at 0 100%, transparent 98%, #000 100%),
-        radial-gradient(circle 7px at 100% 100%, transparent 98%, #000 100%),
-        radial-gradient(circle 5px at 0 74%, transparent 96%, #000 100%),
-        radial-gradient(circle 5px at 100% 74%, transparent 96%, #000 100%);
-      mask-composite: intersect;
-      border-radius: 3px;
+      border: 1px solid color-mix(in srgb, var(--tk-jewel) 34%, var(--nm-rule));
+      border-radius: 10px;
+      background: linear-gradient(170deg, color-mix(in srgb, var(--tk-jewel) 5%, var(--nm-ticket)), var(--nm-ticket) 52%);
       margin: 8px 0;
       box-shadow: var(--nm-shadow);
       transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 200ms ease;
     }
     .nm-collector-ticket:hover {
       transform: translateY(-2px);
-      border-color: color-mix(in srgb, var(--tk-jewel) 74%, var(--nm-gold));
+      border-color: color-mix(in srgb, var(--tk-jewel) 66%, var(--nm-gold-bar));
       box-shadow: var(--nm-glow);
     }
     .nm-kind-decision { --tk-jewel: var(--nm-jewel-decision); }
@@ -775,22 +903,21 @@ window.__ModuleLoader__.load({
     .nm-kind-note { --tk-jewel: var(--nm-jewel-note); }
     .nm-kind-habit { --tk-jewel: var(--nm-jewel-habit); }
     .nm-kind-motif { --tk-jewel: var(--nm-jewel-motif); }
-    .nm-ticket-pinned { border-color: var(--nm-gold); }
-    .nm-ticket-void { opacity: .74; }
+    .nm-ticket-pinned { border-color: var(--nm-gold-bar); }
+    .nm-ticket-void { opacity: .72; }
     .nm-ticket-inner {
-      border: 1px solid color-mix(in srgb, var(--tk-jewel) 28%, var(--nm-rule));
-      padding: 11px 13px 10px;
+      padding: 13px 15px 11px;
     }
-    .nm-ticket-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .nm-ticket-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
     .nm-crest-badge {
       flex: 0 0 auto;
-      width: 26px;
-      height: 26px;
+      width: 25px;
+      height: 25px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       border-radius: 50%;
-      border: 1px solid color-mix(in srgb, var(--tk-jewel) 42%, transparent);
+      border: 1px solid color-mix(in srgb, var(--tk-jewel) 40%, transparent);
       background: color-mix(in srgb, var(--tk-jewel) 12%, transparent);
       color: var(--tk-jewel);
     }
@@ -804,10 +931,10 @@ window.__ModuleLoader__.load({
       width: 68px;
       height: 68px;
       padding: 2px;
-      border-radius: 4px;
-      border: 1px solid color-mix(in srgb, var(--nm-gold) 62%, var(--nm-rule));
+      border-radius: 5px;
+      border: 1px solid color-mix(in srgb, var(--nm-gold-bar) 56%, var(--nm-rule));
       background: var(--nm-surface);
-      box-shadow: 0 5px 14px rgba(8, 5, 14, 0.36), inset 0 0 0 1px rgba(216, 190, 139, 0.2);
+      box-shadow: 0 6px 14px -8px rgba(10, 6, 18, 0.45);
       transform: rotate(1.4deg);
       overflow: hidden;
       user-select: none;
@@ -816,27 +943,41 @@ window.__ModuleLoader__.load({
     }
     .nm-collector-ticket:hover .nm-ticket-stamp-frame {
       transform: rotate(0deg) scale(1.04);
-      box-shadow: 0 7px 18px rgba(8, 5, 14, 0.44), 0 0 0 1px var(--nm-gold);
+      box-shadow: 0 8px 18px -8px rgba(10, 6, 18, 0.5), 0 0 0 1px var(--nm-gold-bar);
     }
     .nm-ticket-stamp-img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
-      border-radius: 2px;
+      border-radius: 3px;
     }
     .nm-ticket-body { margin: 0 0 8px; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
     .nm-ticket-stub {
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
-      margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px dashed color-mix(in srgb, var(--tk-jewel) 44%, var(--nm-rule));
+      margin-top: 11px;
+      padding-top: 9px;
+      border-top: 1px dashed color-mix(in srgb, var(--tk-jewel) 38%, var(--nm-rule));
     }
-    .nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .07em; color: var(--nm-ink2); font-variant-numeric: tabular-nums; }
+    .nm-ticket-stub::before, .nm-ticket-stub::after {
+      content: '';
+      position: absolute;
+      top: -6px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--nm-surface);
+      border: 1px solid color-mix(in srgb, var(--tk-jewel) 34%, var(--nm-rule));
+      pointer-events: none;
+    }
+    .nm-ticket-stub::before { left: -21px; }
+    .nm-ticket-stub::after { right: -21px; }
+    .nm-stub-code { font: 400 9.5px/1.4 var(--nm-mono); letter-spacing: .06em; color: var(--nm-ink2); font-variant-numeric: tabular-nums; }
     .nm-stub-actions { display: flex; align-items: center; gap: 6px; }
 
     /* Collapsible Catalogue List Rows */
@@ -849,7 +990,7 @@ window.__ModuleLoader__.load({
       cursor: pointer; text-align: left; font: inherit;
       transition: background-color 150ms ease;
     }
-    .nm-cat-row:hover { background: var(--nm-gold-soft); border-radius: 5px; }
+    .nm-cat-row:hover { background: var(--nm-accent-soft); border-radius: 5px; }
     .nm-cat-title { flex: 1; min-width: 0; font: 500 13px/1.45 var(--nm-serif); color: var(--nm-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .nm-cat-void .nm-cat-title { text-decoration: line-through; color: var(--nm-ink2); }
     .nm-cat-meta { font: 400 10.5px/1.4 var(--nm-mono); color: var(--nm-ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -859,21 +1000,21 @@ window.__ModuleLoader__.load({
     /* Stamps & Quotes */
     .nm-stamp {
       padding: 1px 7px;
-      border-radius: 3px;
-      border: 1px solid color-mix(in srgb, var(--tk-jewel, var(--nm-gold)) 48%, transparent);
-      background: color-mix(in srgb, var(--tk-jewel, var(--nm-gold)) 10%, transparent);
-      font: 400 10px/1.45 var(--nm-serif);
-      letter-spacing: .06em;
-      color: var(--tk-jewel, var(--nm-gold));
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--tk-jewel, var(--nm-accent)) 44%, transparent);
+      background: color-mix(in srgb, var(--tk-jewel, var(--nm-accent)) 11%, transparent);
+      font: 400 10px/1.45 var(--nm-body);
+      letter-spacing: .04em;
+      color: var(--tk-jewel, var(--nm-accent));
       white-space: nowrap;
     }
     .nm-stamp-void { border-style: dotted; color: var(--nm-ink2); background: transparent; border-color: var(--nm-rule); }
     .nm-quote {
       margin: 7px 0 9px;
       padding: 8px 12px;
-      border-left: 2px solid var(--nm-gold);
-      background: linear-gradient(90deg, var(--nm-gold-soft), color-mix(in srgb, var(--nm-accent) 8%, transparent));
-      border-radius: 4px;
+      border-left: 2px solid var(--nm-gold-bar);
+      background: linear-gradient(90deg, var(--nm-gold-soft), color-mix(in srgb, var(--nm-accent) 7%, transparent));
+      border-radius: 0 5px 5px 0;
       font: 400 12.5px/1.85 var(--nm-serif);
       color: var(--nm-ink2);
     }
@@ -881,16 +1022,16 @@ window.__ModuleLoader__.load({
     .nm-voidnote { font: 400 11.5px/1.6 var(--nm-body); color: var(--nm-warn); margin-bottom: 6px; }
     .nm-revisit-box { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--nm-gold-rule); font: 400 12.5px/1.8 var(--nm-body); color: var(--nm-ink2); white-space: pre-wrap; }
 
-    /* Forking Path 1-Hop Crimson-Gold Thread */
-    .nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted color-mix(in srgb, var(--nm-thread) 50%, var(--nm-gold-rule)); }
-    .nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .14em; color: var(--nm-thread); margin-bottom: 6px; }
+    /* Forking Path 1-Hop Wisteria-Gold Vine */
+    .nm-forkpath { margin-top: 9px; padding: 9px 11px; border-radius: 6px; background: color-mix(in srgb, var(--nm-surface) 88%, transparent); border: 1px dotted color-mix(in srgb, var(--nm-thread) 48%, var(--nm-gold-rule)); }
+    .nm-forkhead { font: 500 10.5px/1.4 var(--nm-serif); letter-spacing: .12em; color: var(--nm-thread); margin-bottom: 6px; }
     .nm-forkrow { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 5px; }
     .nm-forkvine { flex: 0 0 auto; color: var(--nm-thread); margin-top: -2px; }
     .nm-forkcard {
       flex: 1;
       text-align: left;
       padding: 6px 9px;
-      border-radius: 5px;
+      border-radius: 6px;
       border: 1px solid var(--nm-rule);
       background: var(--nm-card);
       color: var(--nm-ink);
@@ -898,7 +1039,7 @@ window.__ModuleLoader__.load({
       font: inherit;
       transition: border-color 160ms ease, background-color 160ms ease;
     }
-    .nm-forkcard:hover { border-color: var(--nm-gold); background: var(--nm-gold-soft); }
+    .nm-forkcard:hover { border-color: var(--nm-gold-bar); background: var(--nm-gold-soft); }
     .nm-forkwarn { border-color: var(--nm-warn); }
     .nm-forkmeta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; }
     .nm-forkrel { font-size: 10.5px; color: var(--nm-thread); font-family: var(--nm-mono); font-weight: 500; }
@@ -908,37 +1049,19 @@ window.__ModuleLoader__.load({
     /* Interweaving Marginalia Letterbox */
     .nm-note-card {
       border: 1px solid var(--nm-rule);
-      border-left: 2.5px solid var(--nm-gold);
-      border-radius: 6px;
-      background: linear-gradient(180deg, color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket)), var(--nm-ticket));
+      border-left: 2.5px solid var(--nm-gold-bar);
+      border-radius: 0 6px 6px 0;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--nm-gold) 4%, var(--nm-ticket)), var(--nm-ticket));
       padding: 10px 12px;
       margin-bottom: 9px;
     }
-    .nm-note-target { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 3px; background: var(--nm-gold-soft); color: var(--nm-gold); font: 400 10px/1.4 var(--nm-mono); }
+    .nm-note-target { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 4px; background: var(--nm-gold-soft); color: var(--nm-gold); font: 400 10px/1.4 var(--nm-mono); }
     .nm-note-text { margin: 0; font: 400 13px/1.85 var(--nm-body); color: var(--nm-ink); white-space: pre-wrap; }
     .nm-reply-box { margin-top: 7px; padding: 7px 10px; border-radius: 5px; background: var(--nm-surface); border-left: 1.5px dotted var(--nm-gold-rule); font: 400 12px/1.75 var(--nm-body); color: var(--nm-ink2); }
     .nm-reply-line { margin: 2px 0; }
     .nm-reply-arrow { color: var(--nm-gold); margin-right: 5px; }
 
     /* Controls, Inputs, Pills, Alerts */
-    .nm-toc {
-      position: sticky;
-      top: -14px;
-      z-index: 4;
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      padding: 8px 4px;
-      margin: 0 -4px 12px;
-      backdrop-filter: blur(10px);
-      background: color-mix(in srgb, var(--nm-surface) 86%, transparent);
-      border-bottom: 1px dashed var(--nm-gold-rule);
-    }
-    .nm-tocbtn { background: none; border: none; padding: 1px 5px; cursor: pointer; font: 500 11.5px/1.4 var(--nm-serif); color: var(--nm-ink); letter-spacing: .08em; transition: color 150ms ease; }
-    .nm-tocbtn:hover { color: var(--nm-gold); }
-    .nm-tocbtn.nm-tocempty { color: var(--nm-ink2); opacity: .72; }
-    .nm-tocbtn.nm-on { color: var(--nm-gold); text-decoration: underline; text-underline-offset: 4px; }
-
     .nm-textarea, .nm-input {
       width: 100%;
       box-sizing: border-box;
@@ -952,22 +1075,22 @@ window.__ModuleLoader__.load({
     }
     /* Grow with typed/wrapped prose instead of clipping lines inside fixed rows (Chromium 123+). */
     .nm-textarea { field-sizing: content; min-height: 2.6em; }
-    .nm-textarea:focus, .nm-input:focus { outline: none; border-color: var(--nm-gold); box-shadow: 0 0 0 2px var(--nm-gold-soft); }
+    .nm-textarea:focus, .nm-input:focus { outline: none; border-color: var(--nm-accent); box-shadow: 0 0 0 2px var(--nm-accent-soft); }
     .nm-btn {
       padding: 4px 13px;
       border-radius: 999px;
-      border: 1px solid var(--nm-gold);
-      background: linear-gradient(135deg, var(--nm-gold-soft), var(--nm-accent-soft));
+      border: 1px solid color-mix(in srgb, var(--nm-accent) 52%, var(--nm-gold-bar));
+      background: linear-gradient(135deg, var(--nm-accent-soft), var(--nm-gold-soft));
       color: var(--nm-ink);
       cursor: pointer;
       font: 400 11.5px/1.5 var(--nm-body);
-      letter-spacing: .06em;
+      letter-spacing: .04em;
       transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
     }
-    .nm-btn:hover { border-color: var(--nm-gold); background: var(--nm-accent-mid); transform: translateY(-1px); }
+    .nm-btn:hover { border-color: var(--nm-gold-bar); background: var(--nm-accent-mid); transform: translateY(-1px); }
     .nm-btn:disabled { opacity: .45; cursor: default; transform: none; }
     .nm-btn-ghost { border-color: var(--nm-rule); background: transparent; color: var(--nm-ink2); }
-    .nm-btn-ghost:hover { border-color: var(--nm-gold); color: var(--nm-ink); background: var(--nm-gold-soft); }
+    .nm-btn-ghost:hover { border-color: var(--nm-rule-strong); color: var(--nm-ink); background: var(--nm-accent-soft); }
     .nm-btn-danger { border-color: var(--nm-danger); color: var(--nm-danger); background: transparent; }
     .nm-btn-sm { padding: 2px 9px; font-size: 10.5px; }
     .nm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -978,14 +1101,14 @@ window.__ModuleLoader__.load({
     .nm-alert-warn { margin: 10px 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--nm-warn); background: color-mix(in srgb, var(--nm-warn) 12%, transparent); color: var(--nm-ink); font-size: 12.5px; }
     .nm-spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
     .nm-spec-card {
-      border: 1px solid var(--nm-rule-strong);
+      border: 1px solid var(--nm-rule);
       border-radius: 8px;
       padding: 11px 13px;
-      background: linear-gradient(180deg, color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket)), var(--nm-ticket));
+      background: var(--nm-ticket);
     }
     .nm-diff-del { color: var(--nm-danger); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-danger); margin: 3px 0; }
-    .nm-diff-add { color: var(--nm-gold); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-gold); margin: 3px 0; }
-    .nm-footer-mark { text-align: center; margin-top: 24px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .2em; color: var(--nm-gold); opacity: .75; }
+    .nm-diff-add { color: var(--nm-accent); font-size: 12px; padding: 2px 7px; border-left: 2px solid var(--nm-accent); margin: 3px 0; }
+    .nm-footer-mark { text-align: center; margin-top: 24px; font: 400 10.5px/1.4 var(--nm-serif); letter-spacing: .18em; color: var(--nm-gold); opacity: .72; }
 
     /* Antique Stationery Props (Crimson Wax Seal & Brass Ribbon Key) */
     .nm-seal-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -994,7 +1117,7 @@ window.__ModuleLoader__.load({
       height: 60px;
       object-fit: contain;
       flex: 0 0 auto;
-      filter: drop-shadow(0 6px 14px rgba(10, 4, 14, 0.42));
+      filter: drop-shadow(0 6px 14px rgba(10, 4, 14, 0.4));
     }
     .nm-wax-seal-mini {
       width: 30px;
@@ -1002,7 +1125,7 @@ window.__ModuleLoader__.load({
       object-fit: contain;
       vertical-align: middle;
       margin-right: 6px;
-      filter: drop-shadow(0 3px 8px rgba(10, 4, 14, 0.34));
+      filter: drop-shadow(0 3px 8px rgba(10, 4, 14, 0.3));
     }
     .nm-brass-key-accent {
       height: 40px;
@@ -1010,13 +1133,12 @@ window.__ModuleLoader__.load({
       object-fit: contain;
       flex: 0 0 auto;
       transform: rotate(-10deg);
-      filter: drop-shadow(0 4px 10px rgba(10, 5, 14, 0.32));
+      filter: drop-shadow(0 4px 10px rgba(10, 5, 14, 0.28));
       pointer-events: none;
       user-select: none;
     }
 
-    /* «03 图谱» Four-Tier Genealogy Tree & Celestial Astrolabe */
-    /* «03 图谱» Tidy Relational Atlas: midnight dot-grid board + gilt card pills */
+    /* «03 图谱» Classic Relational Memory Graph (3-tier layer colors + soft solid dots) */
     .nm-atlas-bar {
       display: flex;
       flex-direction: column;
@@ -1024,10 +1146,21 @@ window.__ModuleLoader__.load({
       margin-bottom: 12px;
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid color-mix(in srgb, var(--nm-gold) 16%, var(--nm-rule));
-      background: color-mix(in srgb, var(--nm-card) 72%, transparent);
+      border: 1px solid var(--nm-rule);
+      background: color-mix(in srgb, var(--nm-surface) 78%, transparent);
     }
     .nm-atlas-sep { width: 1px; height: 14px; background: var(--nm-rule-strong); margin: 0 3px; }
+    .nm-graph-layers {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font: 400 10.5px/1.4 var(--nm-body);
+      color: var(--nm-ink2);
+    }
+    .nm-graph-layer-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .nm-dot-layer-top { background: var(--nm-layer-top); box-shadow: 0 0 6px color-mix(in srgb, var(--nm-layer-top) 55%, transparent); }
+    .nm-dot-layer-mid { background: var(--nm-layer-mid); }
+    .nm-dot-layer-base { background: var(--nm-layer-base); }
     .nm-atlas-legend-btn {
       display: inline-flex;
       align-items: center;
@@ -1045,86 +1178,96 @@ window.__ModuleLoader__.load({
     .nm-atlas-legend-btn.nm-on {
       opacity: 1;
       color: var(--nm-ink);
-      border-color: var(--nm-gold-rule);
-      background: var(--nm-gold-soft);
+      border-color: var(--nm-rule-strong);
+      background: var(--nm-accent-soft);
     }
     .nm-atlas-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-sizing: border-box; }
     .nm-dot-sup { background: var(--nm-edge-sup); }
-    .nm-dot-dig { background: var(--nm-edge-dig); box-shadow: 0 0 6px color-mix(in srgb, var(--nm-edge-dig) 60%, transparent); }
+    .nm-dot-dig { background: var(--nm-edge-dig); }
     .nm-dot-man { background: var(--nm-edge-man); }
     .nm-dot-inf { background: transparent; border: 1.5px dashed var(--nm-edge-inf); }
 
     .nm-atlas-stage {
       position: relative;
-      border: 1px solid color-mix(in srgb, var(--nm-gold) 30%, transparent);
+      border: 1px solid var(--nm-rule);
       border-radius: 12px;
       background-color: var(--nm-atlas-canvas);
       background-image:
-        radial-gradient(circle at 1px 1px, var(--nm-atlas-dot) 1.1px, transparent 1.5px),
-        radial-gradient(ellipse 72% 66% at 50% 38%, var(--nm-atlas-canvas-glow), transparent 78%);
-      background-size: 22px 22px, 100% 100%;
+        radial-gradient(circle at 1px 1px, var(--nm-atlas-dot) 1px, transparent 1.4px),
+        radial-gradient(ellipse 68% 60% at 50% 48%, var(--nm-atlas-canvas-glow), transparent 76%);
+      background-size: 26px 26px, 100% 100%;
       overflow: hidden;
       cursor: grab;
       user-select: none;
-      box-shadow: inset 0 0 70px var(--nm-atlas-inset);
+      box-shadow: inset 0 0 54px var(--nm-atlas-inset);
     }
     .nm-atlas-stage.nm-dragging { cursor: grabbing; }
     .nm-atlas-svg { width: 100%; height: auto; display: block; }
+    .nm-atlas-orbit { fill: none; stroke: color-mix(in srgb, var(--nm-gold-bar) 28%, transparent); stroke-width: 1; stroke-dasharray: 3 7; opacity: .72; }
 
-    .nm-atlas-divider { stroke: var(--nm-atlas-zone-line); stroke-width: 1; stroke-dasharray: 2 7; stroke-linecap: round; }
-    .nm-atlas-zone-label {
-      fill: var(--nm-atlas-zone-text);
-      font: 500 11.5px/1 var(--nm-body);
-      letter-spacing: .1em;
-    }
-    .nm-atlas-orbit { fill: none; stroke: color-mix(in srgb, var(--nm-gold) 30%, transparent); stroke-width: 1; stroke-dasharray: 3 7; opacity: .75; }
-
+    /* Graph edges */
     .nm-atlas-edge {
       fill: none;
       stroke-linecap: round;
       transition: opacity 180ms ease, stroke-width 180ms ease;
     }
-    .nm-edge-supersedes { stroke: var(--nm-edge-sup); stroke-width: 1.8; stroke-dasharray: 5 4; opacity: .92; }
-    .nm-edge-digested { stroke: var(--nm-edge-dig); stroke-width: 1.9; opacity: .94; }
-    .nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-edge-man); stroke-width: 1.9; opacity: .94; }
-    .nm-edge-inferred { stroke: var(--nm-edge-inf); stroke-width: 1.5; stroke-dasharray: 3.5 4; opacity: .84; }
-    .nm-edge-lit { stroke-width: 2.6; opacity: 1 !important; filter: drop-shadow(0 0 4px rgba(147, 188, 242, 0.42)); }
-    .nm-atlas-dim { opacity: .15 !important; }
+    .nm-edge-supersedes { stroke: var(--nm-edge-sup); stroke-width: 1.75; stroke-dasharray: 5 4; opacity: .88; }
+    .nm-edge-digested { stroke: var(--nm-edge-dig); stroke-width: 2; opacity: .9; }
+    .nm-edge-manual, .nm-edge-wikilink { stroke: var(--nm-edge-man); stroke-width: 1.75; opacity: .9; }
+    .nm-edge-inferred { stroke: var(--nm-edge-inf); stroke-width: 1.25; stroke-dasharray: 3 4; opacity: .8; }
+    .nm-edge-lit { stroke-width: 2.6; opacity: 1 !important; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--nm-gold-bar) 40%, transparent)); }
+    .nm-atlas-dim { opacity: .14 !important; }
 
-    .nm-atlas-node { cursor: pointer; transition: opacity 160ms ease; }
-    .nm-node-pill {
-      fill: var(--nm-atlas-pill-bg);
-      stroke: color-mix(in srgb, var(--nm-node-tone, var(--nm-gold)) 58%, var(--nm-atlas-pill-stroke));
-      stroke-width: 1.15;
-      transition: fill 160ms ease, stroke-width 160ms ease, stroke 160ms ease;
+    /* Classic solid glowing nodes */
+    .nm-atlas-node { cursor: pointer; outline: none; transition: opacity 160ms ease; }
+    .nm-atlas-node:focus-visible .nm-graph-dot { stroke: var(--nm-gold-bar); stroke-width: 2.2; }
+    .nm-graph-glow { opacity: .2; pointer-events: none; transition: opacity 160ms ease; }
+    .nm-graph-glow-sel { opacity: .34; }
+    .nm-graph-dot {
+      transition: r 150ms ease, filter 160ms ease;
     }
-    .nm-node-hub .nm-node-pill { fill: var(--nm-atlas-pill-bg-hub); stroke-width: 1.4; }
-    .nm-atlas-node:hover .nm-node-pill { stroke: var(--nm-node-tone, var(--nm-gold)); stroke-width: 1.9; }
-    .nm-node-sel-pill {
-      fill: color-mix(in srgb, var(--nm-node-tone, var(--nm-gold)) 24%, var(--nm-atlas-pill-bg-hub)) !important;
-      stroke: var(--nm-node-tone, var(--nm-gold)) !important;
-      stroke-width: 2 !important;
+    .nm-graph-dot-ring {
+      stroke: var(--nm-ink);
+      stroke-width: 1.6;
     }
-    .nm-node-faded .nm-node-pill { stroke-dasharray: 4 3; }
-    .nm-node-halo { fill: none; stroke-width: 1.1; opacity: .5; pointer-events: none; }
-    .nm-node-halo-pin { opacity: .78; stroke-dasharray: 2 3; }
-    .nm-node-halo-sel {
-      stroke-width: 1.8;
-      opacity: 1;
-      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nm-gold) 55%, transparent));
-    }
-    .nm-node-dot, .nm-pin-dot { pointer-events: none; }
-    .nm-node-label {
+    .nm-atlas-node:hover .nm-graph-glow { opacity: .32; }
+    .nm-node-faded .nm-graph-dot { opacity: .72; }
+    .nm-graph-label {
       fill: var(--nm-atlas-pill-text);
-      font: 500 12.5px/1 var(--nm-body);
-      letter-spacing: .012em;
+      font: 400 11px/1 var(--nm-body);
+      letter-spacing: .01em;
+      opacity: .84;
       pointer-events: none;
+      paint-order: stroke;
+      stroke: var(--nm-atlas-canvas);
+      stroke-width: 3.4px;
+      stroke-linejoin: round;
     }
+    .nm-graph-label-lit { font-weight: 600; opacity: 1; }
+    .nm-graph-tooltip {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      z-index: 6;
+      max-width: calc(100% - 24px);
+      padding: 5px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--nm-gold-rule);
+      background: color-mix(in srgb, var(--nm-card) 94%, transparent);
+      color: var(--nm-ink);
+      font: 500 11.5px/1.4 var(--nm-body);
+      box-shadow: var(--nm-shadow);
+      pointer-events: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .nm-atlas-hint {
-      padding: 2px 16px 11px;
+      padding: 4px 14px 10px;
       font: 400 10.5px/1.5 var(--nm-body);
       color: var(--nm-atlas-zone-text);
-      opacity: .86;
+      opacity: .88;
       pointer-events: none;
     }
 
@@ -1137,7 +1280,7 @@ window.__ModuleLoader__.load({
       margin-top: 10px;
       padding: 10px 12px;
       border-radius: 7px;
-      border: 1px dotted color-mix(in srgb, var(--nm-thread) 56%, var(--nm-gold-rule));
+      border: 1px dotted color-mix(in srgb, var(--nm-thread) 50%, var(--nm-gold-rule));
       background: color-mix(in srgb, var(--nm-surface) 88%, transparent);
     }
     .nm-link-jump {
@@ -1153,7 +1296,7 @@ window.__ModuleLoader__.load({
       background: none;
       border: none;
       padding: 0 2px;
-      color: var(--nm-thread);
+      color: var(--nm-danger);
       cursor: pointer;
       font-size: 10px;
     }
@@ -1178,20 +1321,29 @@ window.__ModuleLoader__.load({
     }
     .nm-rel-kind { font: 500 10px/1 var(--nm-mono); color: var(--nm-gold); }
     .nm-rel-reason { font-size: 11px; color: var(--nm-ink2); }
-    .nm-settings {
-      margin-top: 4px;
-    }
+
+    /* 08 Settings */
+    .nm-settings { margin-top: 4px; }
     .nm-settings-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 10px;
       margin-top: 10px;
     }
+    @media (max-width: 820px) {
+      .nm-settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 540px) {
+      .nm-settings-grid { grid-template-columns: 1fr; }
+    }
     .nm-setting-row {
-      padding: 9px 11px;
-      border-radius: 6px;
+      padding: 10px 12px;
+      border-radius: 7px;
       border: 1px solid var(--nm-rule);
       background: var(--nm-card);
+    }
+    .nm-setting-row-wide {
+      grid-column: 1 / -1;
     }
     .nm-setting-head {
       display: flex;
@@ -1202,8 +1354,8 @@ window.__ModuleLoader__.load({
     .nm-setting-label { font-size: 12.5px; color: var(--nm-ink); }
     .nm-setting-source {
       font-size: 10.5px;
-      color: var(--nm-gold);
-      border: 1px solid var(--nm-gold-rule);
+      color: var(--nm-accent);
+      border: 1px solid var(--nm-rule-strong);
       border-radius: 999px;
       padding: 1px 7px;
       white-space: nowrap;
@@ -1215,7 +1367,17 @@ window.__ModuleLoader__.load({
       margin-top: 2px;
     }
     .nm-setting-control { margin-top: 6px; }
-    .nm-setting-control .nm-input { width: 120px; }
+    .nm-setting-control input[type="number"].nm-input { width: 120px; }
+    .nm-setting-model-pair {
+      display: grid;
+      grid-template-columns: minmax(210px, 1fr) minmax(240px, 1.35fr);
+      gap: 8px;
+      width: 100%;
+    }
+    .nm-setting-model-single { width: 100%; }
+    @media (max-width: 640px) {
+      .nm-setting-model-pair { grid-template-columns: 1fr; }
+    }
     .nm-setting-desc { font-size: 11.5px; color: var(--nm-ink2); margin-top: 6px; line-height: 1.5; }
     .nm-setting-hint { font-size: 11px; color: var(--nm-ink2); margin-top: 4px; opacity: .86; }
     .nm-setting-host {
@@ -1245,7 +1407,7 @@ window.__ModuleLoader__.load({
       padding: 10px 12px;
       border-radius: 6px;
       border: 1px solid var(--nm-rule);
-      border-left: 2.5px solid var(--nm-accent);
+      border-left: 2.5px solid var(--nm-wisteria);
       background: var(--nm-ticket);
     }
     .nm-dream-ended { opacity: .72; border-left-color: var(--nm-rule-strong); }
@@ -1283,7 +1445,7 @@ window.__ModuleLoader__.load({
       padding: 9px 11px;
       border-radius: 6px;
       border: 1px dotted var(--nm-gold-rule);
-      background: color-mix(in srgb, var(--nm-gold) 5%, var(--nm-ticket));
+      background: color-mix(in srgb, var(--nm-wisteria) 6%, var(--nm-ticket));
     }
 
     /* Quiet editorial motion: panes settle in, covers catch a sliver of light. */
@@ -1291,9 +1453,9 @@ window.__ModuleLoader__.load({
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: none; }
     }
-    .nm-frame { animation: nm-rise-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-    .nm-btn:focus-visible, .nm-navbtn:focus-visible, .nm-catalog-row:focus-visible, .nm-book-card:focus-visible, .nm-drawer-head:focus-visible, .nm-tocbtn:focus-visible, .nm-title-edit-btn:focus-visible, .nm-atlas-legend-btn:focus-visible {
-      outline: 1.5px solid var(--nm-gold);
+    .nm-frame { animation: nm-rise-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .nm-btn:focus-visible, .nm-navbtn:focus-visible, .nm-catalog-row:focus-visible, .nm-book-card:focus-visible, .nm-drawer-head:focus-visible, .nm-bm-tab:focus-visible, .nm-title-edit-btn:focus-visible, .nm-atlas-legend-btn:focus-visible {
+      outline: 1.5px solid var(--nm-gold-bar);
       outline-offset: 2px;
     }
     .nm-book-card::after {
@@ -1302,7 +1464,7 @@ window.__ModuleLoader__.load({
       inset: 0;
       z-index: 3;
       pointer-events: none;
-      background: linear-gradient(108deg, transparent 40%, rgba(255, 240, 210, 0.15) 50%, transparent 60%);
+      background: linear-gradient(108deg, transparent 40%, rgba(255, 240, 210, 0.14) 50%, transparent 60%);
       transform: translateX(-130%);
       transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -1311,7 +1473,7 @@ window.__ModuleLoader__.load({
     .nm-sec-head:hover .nm-brass-key-accent { transform: rotate(-3deg) scale(1.06); }
 
     @media (prefers-reduced-motion: reduce) {
-      .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-atlas-edge, .nm-atlas-node, .nm-brass-key-accent { transition: none !important; transform: none !important; }
+      .nm-book-card, .nm-book-img, .nm-ticket-stamp-frame, .nm-collector-ticket, .nm-btn, .nm-navbtn, .nm-bm-tab, .nm-atlas-edge, .nm-atlas-node, .nm-graph-dot, .nm-graph-glow, .nm-brass-key-accent { transition: none !important; transform: none !important; }
       .nm-book-card::after { display: none !important; }
       .nm-frame { animation: none !important; }
     }
@@ -1439,7 +1601,7 @@ window.__ModuleLoader__.load({
     /** Library of Babel Ornate Scalloped-Corner Collector's Ticket Card (optional gilded stamp for Vault wall). */
     function CollectorTicket(props) {
         const m = props.memory;
-        const stamp = props.showStamp ? pickStampPlate(m.kind) : null;
+        const stamp = props.showStamp ? pickStampPlate(m.kind, m.track) : null;
         const parts = m.body.split(/\n(?=##\s+后来再看)/);
         const mainBody = parts[0] ?? m.body;
         const revisits = parts.slice(1);
@@ -1534,7 +1696,7 @@ window.__ModuleLoader__.load({
                     ? h('div', { className: 'nm-muted' }, '这场尚无提炼的跨会话手记。')
                     : h('div', null, ...s.memories.map((m) => h(CollectorTicket, { key: m.id, memory: m })));
         }
-        return h('article', { className: `nm-open-book nm-ed-${ed.key}` }, h(FrameCorners, null), h('header', { className: 'nm-open-book-head' }, h('div', { className: 'nm-open-book-cover' }, h('img', {
+        return h('article', { className: `nm-open-book nm-ed-${ed.key}` }, h('header', { className: 'nm-open-book-head' }, h('div', { className: 'nm-open-book-cover' }, h('img', {
             className: 'nm-open-book-thumb',
             src: assetUrl(ed.coverFile),
             alt: '',
@@ -1554,37 +1716,41 @@ window.__ModuleLoader__.load({
     }
     // ── atlas-geometry.js ───────────────────────────────────────────
     /**
-     * Pure geometry for «03 图谱» card-pill constellation (`src/ui/atlas-geometry.ts`).
+     * Pure geometry for «03 图谱» Classic Force-Cloud Relational Graph (`src/ui/atlas-geometry.ts`):
      *
-     *  - Zero DOM / zero host dependencies: deterministic, unit-testable.
-     *  - Global mode: each connected component renders as a tidy hub-and-satellites
-     *    card (hub pill on the left, satellites stacked in columns on the right),
-     *    clusters are shelf-packed and centered; nodes with no visible edge fall into
-     *    an aligned "散星" grid beneath them, so isolated memories never pile up into
-     *    an unreadable arc.
-     *  - Local mode: focus pill centered, 1-hop and 2-hop neighbors on clean rings.
+     *  - Zero DOM / zero host dependencies: deterministic, fast, unit-testable.
+     *  - Three-tier memory hierarchy (`top` / `mid` / `base`) driving dot scale & color:
+     *      • `top`:  habit / motif / pinned (emergent patterns & core principles)
+     *      • `mid`:  decision / note (stable backbone)
+     *      • `base`: verbatim (first-hand quotes & raw soil)
+     *  - Global mode: deterministic force-directed spring + repulsion + gentle elliptical
+     *    gravity cloud so connected clusters float comfortably near center and unlinked
+     *    memories drift naturally around them — no artificial oval fence or pill wall.
+     *  - Local mode: focus node centered with 1-hop and 2-hop neighbors on clean orbit rings.
      */
-    const FONT_SIZE = 12.5;
-    const PILL_H = 32;
-    const PILL_RADIUS = 10;
-    const PILL_PAD_X = 12;
-    const DOT_D = 6;
-    const DOT_TEXT_GAP = 7;
-    const MAX_LABEL_PX = 140;
-    const CLUSTER_COL_GAP = 54;
-    const CLUSTER_ROW_GAP = 12;
-    const CLUSTER_COLS_MAX_ROWS = 4;
-    const PAIR_GAP_Y = 30;
-    const SHELF_GAP_X = 22;
-    const SHELF_GAP_Y = 24;
-    const GRID_GAP_X = 10;
-    const GRID_GAP_Y = 10;
-    const CONTENT_W = 1220;
-    const MARGIN_X = 34;
-    const MARGIN_TOP = 34;
-    const MARGIN_BOTTOM = 30;
-    const LOCAL_MARGIN = 46;
-    /** Approximate rendered width of a label in the pill's UI sans font. */
+    const FONT_SIZE = 11.5;
+    const MAX_LABEL_PX = 148;
+    const STAGE_MARGIN_X = 76;
+    const STAGE_MARGIN_Y = 48;
+    const LOCAL_MARGIN = 64;
+    /** Classifies a memory into one of three visual hierarchy tiers. */
+    function memoryVisualLayer(node) {
+        if (node.pinned === true || node.kind === 'habit' || node.kind === 'motif')
+            return 'top';
+        if (node.kind === 'verbatim')
+            return 'base';
+        return 'mid';
+    }
+    /** Visual dot radius driven by hierarchy tier, hub status, and connectivity. */
+    function dotRadiusForNode(layer, hub, isolated) {
+        const base = layer === 'top' ? 9.5 : layer === 'mid' ? 7.2 : 5.4;
+        if (hub)
+            return Number((base + 1.8).toFixed(1));
+        if (isolated)
+            return Number(Math.max(4.4, base * 0.8).toFixed(1));
+        return base;
+    }
+    /** Approximate rendered width of a label in the graph's UI sans font. */
     function estimatePillTextWidth(text) {
         let width = 0;
         for (const ch of text) {
@@ -1619,98 +1785,39 @@ window.__ModuleLoader__.load({
         }
         return `${out.trimEnd()}…`;
     }
-    function pillWidthForDisplay(display) {
-        return Math.round(PILL_PAD_X + DOT_D + DOT_TEXT_GAP + estimatePillTextWidth(display) + PILL_PAD_X);
+    function hashString(text) {
+        let h = 2166136261;
+        for (let i = 0; i < text.length; i += 1) {
+            h ^= text.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
     }
-    const KIND_ORDER = { decision: 0, habit: 1, motif: 2, note: 3, verbatim: 4 };
-    const TRACK_ORDER = { work: 0, companion: 1 };
-    function sortIsolatedNodes(nodes) {
-        return [...nodes].sort((a, b) => {
-            const track = (TRACK_ORDER[a.track] ?? 9) - (TRACK_ORDER[b.track] ?? 9);
-            if (track !== 0)
-                return track;
-            const kind = (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9);
-            if (kind !== 0)
-                return kind;
-            const date = (b.dateStamp ?? '').localeCompare(a.dateStamp ?? '');
-            if (date !== 0)
-                return date;
-            return a.id.localeCompare(b.id);
-        });
-    }
-    function buildClusterPlan(memberIds, nodeById, adjacency, metrics) {
-        const orderedIds = [...memberIds].sort((a, b) => {
-            const na = nodeById.get(a);
-            const nb = nodeById.get(b);
-            return (adjacency.get(b).length - adjacency.get(a).length ||
-                Number(nb.pinned === true) - Number(na.pinned === true) ||
-                nb.degree - na.degree ||
-                a.localeCompare(b));
-        });
-        const hubId = orderedIds[0];
-        const hub = nodeById.get(hubId);
-        const hubM = metrics.get(hubId);
-        const sats = orderedIds.slice(1).map((id) => nodeById.get(id));
-        const local = [];
-        const push = (n, cx, cy, hubFlag) => {
-            const m = metrics.get(n.id);
-            local.push({ id: n.id, cx, cy, w: m.w, h: PILL_H, displayLabel: m.display, hub: hubFlag });
-        };
-        if (sats.length === 0) {
-            push(hub, 0, 0, true);
+    function computeGlobalLayout(input, nodeById) {
+        if (input.nodes.length === 0) {
+            return {
+                boxes: new Map(),
+                orderedIds: [],
+                viewBox: { x: 0, y: 0, width: 920, height: 420 },
+                orbitRadii: [],
+                focusCenter: null,
+                clusterCount: 0,
+                isolatedCount: 0,
+            };
         }
-        else if (sats.length === 1) {
-            // Single pair: stacked vertically, hub above its one linked memory.
-            const sat = sats[0];
-            const offsetY = PILL_H / 2 + PAIR_GAP_Y + PILL_H / 2;
-            push(hub, 0, 0, true);
-            push(sat, 0, offsetY, false);
-        }
-        else {
-            // Hub on the left; satellites in one or more tidy columns on the right.
-            push(hub, 0, 0, true);
-            const columnCount = Math.ceil(sats.length / CLUSTER_COLS_MAX_ROWS);
-            let cursorX = hubM.w / 2 + CLUSTER_COL_GAP;
-            for (let col = 0; col < columnCount; col += 1) {
-                const chunk = sats.slice(col * CLUSTER_COLS_MAX_ROWS, (col + 1) * CLUSTER_COLS_MAX_ROWS);
-                const colW = Math.max(...chunk.map((n) => metrics.get(n.id).w));
-                const colH = chunk.length * PILL_H + (chunk.length - 1) * CLUSTER_ROW_GAP;
-                const startY = -colH / 2;
-                chunk.forEach((n, idx) => {
-                    push(n, cursorX + colW / 2, startY + PILL_H / 2 + idx * (PILL_H + CLUSTER_ROW_GAP), false);
-                });
-                cursorX += colW + CLUSTER_COL_GAP;
-            }
-        }
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        let maxY = -Infinity;
-        for (const b of local) {
-            minX = Math.min(minX, b.cx - b.w / 2);
-            maxX = Math.max(maxX, b.cx + b.w / 2);
-            minY = Math.min(minY, b.cy - b.h / 2);
-            maxY = Math.max(maxY, b.cy + b.h / 2);
-        }
-        const normalized = local.map((b) => ({
-            ...b,
-            cx: b.cx - minX,
-            cy: b.cy - minY,
-        }));
-        return { hubId, width: maxX - minX, height: maxY - minY, members: normalized };
-    }
-    function computeGlobalLayout(input, nodeById, metrics) {
         const presentIds = new Set(input.nodes.map((n) => n.id));
         const adjacency = new Map();
         for (const n of input.nodes)
             adjacency.set(n.id, []);
+        const validEdges = [];
         for (const e of input.edges) {
             if (!presentIds.has(e.source) || !presentIds.has(e.target) || e.source === e.target)
                 continue;
             adjacency.get(e.source).push(e.target);
             adjacency.get(e.target).push(e.source);
+            validEdges.push(e);
         }
-        // Connected components (deterministic traversal).
+        // Deterministic connected components
         const seen = new Set();
         const components = [];
         for (const n of input.nodes) {
@@ -1731,108 +1838,244 @@ window.__ModuleLoader__.load({
             }
             components.push(comp);
         }
-        const clusterComponents = components.filter((c) => c.length > 1);
-        const isolatedNodes = input.nodes.filter((n) => adjacency.get(n.id).length === 0);
-        const boxes = new Map();
-        const putBox = (box) => {
-            const off = input.offsets?.[box.id];
-            boxes.set(box.id, off === undefined ? box : { ...box, x: box.x + off.x, y: box.y + off.y });
-        };
-        // ── Connected clusters: plan, shelf-pack, center each row ────────────────
-        const plans = clusterComponents
-            .map((comp) => buildClusterPlan(comp, nodeById, adjacency, metrics))
-            .sort((a, b) => b.height - a.height || b.width - a.width || a.hubId.localeCompare(b.hubId));
-        const rows = [];
-        let rowItems = [];
-        let rowW = 0;
-        let rowH = 0;
-        for (const plan of plans) {
-            const extraW = rowItems.length > 0 ? SHELF_GAP_X + plan.width : plan.width;
-            if (rowItems.length > 0 && rowW + extraW > CONTENT_W) {
-                rows.push({ items: rowItems, width: rowW, height: rowH });
-                rowItems = [];
-                rowW = 0;
-                rowH = 0;
-            }
-            rowW += rowItems.length > 0 ? SHELF_GAP_X + plan.width : plan.width;
-            rowH = Math.max(rowH, plan.height);
-            rowItems.push(plan);
-        }
-        if (rowItems.length > 0)
-            rows.push({ items: rowItems, width: rowW, height: rowH });
-        let cursorY = MARGIN_TOP;
-        for (const row of rows) {
-            let cursorX = MARGIN_X + (CONTENT_W - row.width) / 2;
-            for (const plan of row.items) {
-                const yOffset = cursorY + (row.height - plan.height) / 2;
-                for (const m of plan.members) {
-                    putBox({
-                        id: m.id,
-                        x: cursorX + m.cx,
-                        y: yOffset + m.cy,
-                        w: m.w,
-                        h: m.h,
-                        displayLabel: m.displayLabel,
-                        zone: 'cluster',
-                        hub: m.hub,
-                    });
-                }
-                cursorX += plan.width + SHELF_GAP_X;
-            }
-            cursorY += row.height + SHELF_GAP_Y;
-        }
-        const clustersBottom = rows.length > 0 ? cursorY - SHELF_GAP_Y : MARGIN_TOP;
-        // ── Isolated memories: uniform aligned grid in a quiet tray ──────────────
-        let gridBottom = clustersBottom;
-        let dividerY = null;
-        let isolatedHeadingY = null;
-        if (isolatedNodes.length > 0) {
-            const sorted = sortIsolatedNodes(isolatedNodes);
-            const rawCellW = Math.max(...sorted.map((n) => metrics.get(n.id).w));
-            const cellW = Math.min(rawCellW, pilMaxWidth());
-            const textBudget = cellW - (PILL_PAD_X * 2 + DOT_D + DOT_TEXT_GAP);
-            const cols = Math.max(1, Math.min(sorted.length, Math.floor((CONTENT_W + GRID_GAP_X) / (cellW + GRID_GAP_X))));
-            const rowsCount = Math.ceil(sorted.length / cols);
-            const gridW = cols * cellW + (cols - 1) * GRID_GAP_X;
-            const gridH = rowsCount * PILL_H + (rowsCount - 1) * GRID_GAP_Y;
-            const startX = MARGIN_X + (CONTENT_W - gridW) / 2;
-            if (rows.length > 0) {
-                dividerY = clustersBottom + 26;
-                isolatedHeadingY = dividerY + 21;
-                gridBottom = isolatedHeadingY + 24 + gridH;
-            }
-            else {
-                isolatedHeadingY = MARGIN_TOP + 10;
-                gridBottom = isolatedHeadingY + 24 + gridH;
-            }
-            const gridTop = gridBottom - gridH;
-            sorted.forEach((n, idx) => {
-                const col = idx % cols;
-                const row = Math.floor(idx / cols);
-                // Center a partial final row so the tray stays visually balanced.
-                const itemsInRow = row === rowsCount - 1 ? sorted.length - row * cols : cols;
-                const rowOffset = ((cols - itemsInRow) * (cellW + GRID_GAP_X)) / 2;
-                putBox({
-                    id: n.id,
-                    x: startX + rowOffset + col * (cellW + GRID_GAP_X) + cellW / 2,
-                    y: gridTop + PILL_H / 2 + row * (PILL_H + GRID_GAP_Y),
-                    w: cellW,
-                    h: PILL_H,
-                    displayLabel: truncatePillLabel(n.label, Math.max(24, textBudget)),
-                    zone: 'isolated',
-                    hub: false,
-                });
+        const clusterComponents = components
+            .filter((c) => c.length > 1)
+            .sort((a, b) => b.length - a.length || a[0].localeCompare(b[0]));
+        const compIndexById = new Map();
+        const hubIds = new Set();
+        clusterComponents.forEach((comp, cIdx) => {
+            const ordered = [...comp].sort((a, b) => {
+                const na = nodeById.get(a);
+                const nb = nodeById.get(b);
+                return (adjacency.get(b).length - adjacency.get(a).length ||
+                    Number(nb.pinned === true) - Number(na.pinned === true) ||
+                    nb.degree - na.degree ||
+                    a.localeCompare(b));
             });
+            hubIds.add(ordered[0]);
+            for (const id of ordered)
+                compIndexById.set(id, cIdx);
+        });
+        const isolatedNodes = input.nodes
+            .filter((n) => adjacency.get(n.id).length === 0)
+            .sort((a, b) => {
+            const la = memoryVisualLayer(a);
+            const lb = memoryVisualLayer(b);
+            const rank = { top: 0, mid: 1, base: 2 };
+            return rank[la] - rank[lb] || (b.dateStamp ?? '').localeCompare(a.dateStamp ?? '') || a.id.localeCompare(b.id);
+        });
+        const simNodes = [];
+        const simById = new Map();
+        const goldenAngle = 2.399963229728653;
+        // 1. Seed connected clusters in an organic inner constellation
+        clusterComponents.forEach((comp, cIdx) => {
+            const ringR = cIdx === 0 ? 0 : 72 + 46 * Math.sqrt(cIdx);
+            const theta = cIdx * goldenAngle + 0.35;
+            const cx = Math.cos(theta) * ringR * 1.38;
+            const cy = Math.sin(theta) * ringR * 0.84;
+            comp.forEach((id, mIdx) => {
+                const n = nodeById.get(id);
+                const layer = memoryVisualLayer(n);
+                const hub = hubIds.has(id);
+                const r = dotRadiusForNode(layer, hub, false);
+                const a = (mIdx / comp.length) * Math.PI * 2 + ((hashString(id) % 17) * 0.1);
+                const spread = hub ? 0 : 42 + (mIdx % 3) * 14;
+                const sn = {
+                    id,
+                    layer,
+                    isolated: false,
+                    hub,
+                    compIdx: cIdx,
+                    r,
+                    foot: Math.max(26, Math.ceil(r * 2 + 12)),
+                    x: cx + Math.cos(a) * spread * 1.18,
+                    y: cy + Math.sin(a) * spread * 0.9,
+                    dx: 0,
+                    dy: 0,
+                };
+                simNodes.push(sn);
+                simById.set(id, sn);
+            });
+        });
+        // 2. Seed isolated nodes organically across a cohesive surrounding cloud (no hard oval border)
+        const hasClusters = clusterComponents.length > 0;
+        const baseOuter = hasClusters ? 105 + Math.sqrt(clusterComponents.length) * 38 : 26;
+        isolatedNodes.forEach((n, idx) => {
+            const layer = memoryVisualLayer(n);
+            const r = dotRadiusForNode(layer, false, true);
+            const h = hashString(n.id);
+            const jitterAngle = (((h % 23) - 11) / 100) * 1.4;
+            const jitterRad = ((h >>> 5) % 29) - 14;
+            const angle = idx * goldenAngle + jitterAngle;
+            const radius = baseOuter + 26 * Math.sqrt(idx + 1.5) + jitterRad;
+            const sn = {
+                id: n.id,
+                layer,
+                isolated: true,
+                hub: false,
+                compIdx: -1,
+                r,
+                foot: Math.max(22, Math.ceil(r * 2 + 10)),
+                x: Math.cos(angle) * radius * 1.44,
+                y: Math.sin(angle) * radius * 0.86,
+                dx: 0,
+                dy: 0,
+            };
+            simNodes.push(sn);
+            simById.set(n.id, sn);
+        });
+        // 3. Deterministic force-directed relaxation (spring + pairwise repulsion + soft elliptical gravity)
+        const iterations = 72;
+        const count = simNodes.length;
+        for (let iter = 0; iter < iterations; iter += 1) {
+            for (let i = 0; i < count; i += 1) {
+                simNodes[i].dx = 0;
+                simNodes[i].dy = 0;
+            }
+            // Repulsion (with extra breathing room between connected clusters so labels stay clean)
+            for (let i = 0; i < count; i += 1) {
+                const a = simNodes[i];
+                for (let j = i + 1; j < count; j += 1) {
+                    const b = simNodes[j];
+                    let vx = a.x - b.x;
+                    let vy = a.y - b.y;
+                    let dist = Math.hypot(vx, vy);
+                    if (dist < 0.01) {
+                        const seed = hashString(`${a.id}:${b.id}`);
+                        const ang = (seed % 360) * (Math.PI / 180);
+                        vx = Math.cos(ang);
+                        vy = Math.sin(ang);
+                        dist = 1;
+                    }
+                    const bothConnected = !a.isolated && !b.isolated;
+                    const diffCluster = bothConnected && a.compIdx !== b.compIdx;
+                    const desired = diffCluster ? 108 : bothConnected ? 74 : !a.isolated || !b.isolated ? 58 : 42;
+                    if (dist < desired * 1.7) {
+                        const push = ((desired * desired) / Math.max(dist, 12)) * 0.19;
+                        const fx = (vx / dist) * push;
+                        const fy = (vy / dist) * push;
+                        a.dx += fx;
+                        a.dy += fy;
+                        b.dx -= fx;
+                        b.dy -= fy;
+                    }
+                }
+            }
+            // Spring attraction along real edges
+            for (const e of validEdges) {
+                const a = simById.get(e.source);
+                const b = simById.get(e.target);
+                if (!a || !b)
+                    continue;
+                const vx = b.x - a.x;
+                const vy = b.y - a.y;
+                const dist = Math.hypot(vx, vy) || 1;
+                const ideal = e.kind === 'inferred' ? 92 : 78;
+                const force = (dist - ideal) * 0.095;
+                const fx = (vx / dist) * force;
+                const fy = (vy / dist) * force;
+                a.dx += fx;
+                a.dy += fy;
+                b.dx -= fx;
+                b.dy -= fy;
+            }
+            // Soft widescreen central gravity
+            for (let i = 0; i < count; i += 1) {
+                const n = simNodes[i];
+                const g = n.isolated ? 0.016 : 0.028;
+                n.dx -= (n.x / 1.48) * g;
+                n.dy -= (n.y / 0.84) * g;
+            }
+            // Apply clamped displacements with smooth cooling
+            const maxStep = Math.max(1.8, 22 * (1 - iter / iterations));
+            for (let i = 0; i < count; i += 1) {
+                const n = simNodes[i];
+                const mag = Math.hypot(n.dx, n.dy);
+                if (mag > 0) {
+                    const clamped = Math.min(mag, maxStep);
+                    n.x += (n.dx / mag) * clamped;
+                    n.y += (n.dy / mag) * clamped;
+                }
+            }
         }
-        const height = Math.round(gridBottom + MARGIN_BOTTOM);
-        const width = CONTENT_W + MARGIN_X * 2;
+        // 4. Final deterministic overlap-resolution pass on bounding footprints
+        for (let pass = 0; pass < 18; pass += 1) {
+            let moved = false;
+            for (let i = 0; i < count; i += 1) {
+                const a = simNodes[i];
+                for (let j = i + 1; j < count; j += 1) {
+                    const b = simNodes[j];
+                    const minGap = (a.foot + b.foot) / 2 + 4;
+                    const vx = a.x - b.x;
+                    const vy = a.y - b.y;
+                    const dist = Math.hypot(vx, vy);
+                    if (dist < minGap) {
+                        const safeDist = dist < 0.01 ? 1 : dist;
+                        const ux = dist < 0.01 ? 1 : vx / safeDist;
+                        const uy = dist < 0.01 ? 0 : vy / safeDist;
+                        const nudge = (minGap - dist) / 2 + 0.5;
+                        a.x += ux * nudge;
+                        a.y += uy * nudge;
+                        b.x -= ux * nudge;
+                        b.y -= uy * nudge;
+                        moved = true;
+                    }
+                }
+            }
+            if (!moved)
+                break;
+        }
+        // 5. Normalize into sleek widescreen viewBox and apply drag offsets
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const n of simNodes) {
+            const half = n.foot / 2;
+            minX = Math.min(minX, n.x - half);
+            maxX = Math.max(maxX, n.x + half);
+            minY = Math.min(minY, n.y - half);
+            maxY = Math.max(maxY, n.y + half);
+        }
+        const rawW = Math.max(1, maxX - minX);
+        const rawH = Math.max(1, maxY - minY);
+        const contentW = Math.max(760, Math.ceil(rawW));
+        const contentH = Math.max(360, Math.ceil(rawH));
+        const width = contentW + STAGE_MARGIN_X * 2;
+        const height = contentH + STAGE_MARGIN_Y * 2;
+        const shiftX = STAGE_MARGIN_X - minX + (contentW - rawW) / 2;
+        const shiftY = STAGE_MARGIN_Y - minY + (contentH - rawH) / 2;
+        const boxes = new Map();
+        for (const sn of simNodes) {
+            const raw = nodeById.get(sn.id);
+            const base = {
+                id: sn.id,
+                x: sn.x + shiftX,
+                y: sn.y + shiftY,
+                w: sn.foot,
+                h: sn.foot,
+                r: sn.r,
+                layer: sn.layer,
+                displayLabel: truncatePillLabel(raw.label),
+                zone: sn.isolated ? 'isolated' : 'cluster',
+                hub: sn.hub,
+            };
+            const off = input.offsets?.[sn.id];
+            boxes.set(sn.id, off === undefined ? base : { ...base, x: base.x + off.x, y: base.y + off.y });
+        }
+        // Paint isolated dots first, then mid/base connected nodes, then top/hub nodes on top
         const orderedIds = input.nodes
             .map((n) => n.id)
             .sort((a, b) => {
             const ba = boxes.get(a);
             const bb = boxes.get(b);
-            if (ba === undefined || bb === undefined)
-                return a.localeCompare(b);
+            const zDiff = Number(ba.zone !== 'isolated') - Number(bb.zone !== 'isolated');
+            if (zDiff !== 0)
+                return zDiff;
+            const lRank = { base: 0, mid: 1, top: 2 };
+            const lDiff = lRank[ba.layer] - lRank[bb.layer];
+            if (lDiff !== 0)
+                return lDiff;
             return ba.y - bb.y || ba.x - bb.x || a.localeCompare(b);
         });
         return {
@@ -1841,16 +2084,11 @@ window.__ModuleLoader__.load({
             viewBox: { x: 0, y: 0, width, height },
             orbitRadii: [],
             focusCenter: null,
-            dividerY,
-            isolatedHeadingY,
-            clusterCount: plans.length,
+            clusterCount: clusterComponents.length,
             isolatedCount: isolatedNodes.length,
         };
     }
-    function pilMaxWidth() {
-        return PILL_PAD_X * 2 + DOT_D + DOT_TEXT_GAP + MAX_LABEL_PX + 1;
-    }
-    function computeLocalLayout(input, nodeById, metrics) {
+    function computeLocalLayout(input, nodeById) {
         const focusId = input.focusId ?? null;
         const hops = input.localHops ?? new Map();
         const visibleAdj = new Map();
@@ -1880,67 +2118,70 @@ window.__ModuleLoader__.load({
             const ring = sortedByHop(hop);
             if (ring.length === 0)
                 continue;
-            const widths = ring.map((n) => metrics.get(n.id).w);
-            const maxW = Math.max(...widths);
             const n = ring.length;
             const chord = n > 1 ? 2 * Math.sin(Math.PI / n) : 1;
-            const needed = n > 1 ? (maxW + 24) / chord : 0;
-            const base = hop === 1 ? 185 : previousRadius + 138;
+            const needed = n > 1 ? 96 / chord : 0;
+            const base = hop === 1 ? 142 : previousRadius + 122;
             const radius = Math.max(base, needed);
             orbitRadii.push(radius);
             previousRadius = radius;
             ring.forEach((node, idx) => {
-                const m = metrics.get(node.id);
+                const layer = memoryVisualLayer(node);
+                const r = dotRadiusForNode(layer, false, false);
+                const foot = Math.max(28, Math.ceil(r * 2 + 12));
                 const angle = -Math.PI / 2 + (idx / n) * Math.PI * 2;
                 local.set(node.id, {
                     id: node.id,
                     cx: Math.cos(angle) * radius,
                     cy: Math.sin(angle) * radius,
-                    w: m.w,
-                    h: PILL_H,
-                    displayLabel: m.display,
+                    w: foot,
+                    h: foot,
+                    r,
+                    layer,
+                    displayLabel: truncatePillLabel(node.label),
                     hub: false,
                     hop,
                 });
             });
         }
         if (focusNode !== undefined) {
-            const fm = metrics.get(focusNode.id);
+            const layer = memoryVisualLayer(focusNode);
+            const r = dotRadiusForNode(layer, true, false) + 1;
+            const foot = Math.max(34, Math.ceil(r * 2 + 14));
             local.set(focusNode.id, {
                 id: focusNode.id,
                 cx: 0,
                 cy: 0,
-                w: fm.w,
-                h: PILL_H,
-                displayLabel: fm.display,
+                w: foot,
+                h: foot,
+                r,
+                layer,
+                displayLabel: truncatePillLabel(focusNode.label),
                 hub: true,
                 hop: 0,
             });
         }
-        // Keep the focus pill exactly at the canvas centre: grow symmetrically around (0,0).
         let maxAbsX = 0;
         let maxAbsY = 0;
         let hasBoxes = false;
         for (const b of local.values()) {
             hasBoxes = true;
-            maxAbsX = Math.max(maxAbsX, Math.abs(b.cx) + b.w / 2);
-            maxAbsY = Math.max(maxAbsY, Math.abs(b.cy) + b.h / 2);
+            maxAbsX = Math.max(maxAbsX, Math.abs(b.cx) + b.w / 2 + 56);
+            maxAbsY = Math.max(maxAbsY, Math.abs(b.cy) + b.h / 2 + 24);
         }
         if (!hasBoxes) {
             return {
                 boxes: new Map(),
                 orderedIds: [],
-                viewBox: { x: 0, y: 0, width: 900, height: 460 },
+                viewBox: { x: 0, y: 0, width: 900, height: 440 },
                 orbitRadii: [],
                 focusCenter: null,
-                dividerY: null,
-                isolatedHeadingY: null,
                 clusterCount: 0,
                 isolatedCount: 0,
             };
         }
         const width = Math.max(760, Math.ceil(maxAbsX * 2 + LOCAL_MARGIN * 2));
-        const height = Math.max(460, Math.ceil(maxAbsY * 2 + LOCAL_MARGIN * 2));
+        const height = Math.max(440, Math.ceil(maxAbsY * 2 + LOCAL_MARGIN * 2));
         const shiftX = width / 2;
         const shiftY = height / 2;
         const boxes = new Map();
@@ -1950,11 +2191,13 @@ window.__ModuleLoader__.load({
                 x: b.cx + shiftX,
                 y: b.cy + shiftY,
                 w: b.w,
-                h: PILL_H,
+                h: b.h,
+                r: b.r,
+                layer: b.layer,
                 displayLabel: b.displayLabel,
                 zone: 'local',
                 hub: b.hub,
-                ...(b.hop === undefined ? {} : { hop: b.hop }),
+                hop: b.hop,
             };
             const off = input.offsets?.[b.id];
             boxes.set(b.id, off === undefined ? base : { ...base, x: base.x + off.x, y: base.y + off.y });
@@ -1962,7 +2205,7 @@ window.__ModuleLoader__.load({
         const orderedIds = [...boxes.keys()].sort((a, b) => {
             const ba = boxes.get(a);
             const bb = boxes.get(b);
-            return ba.y - bb.y || ba.x - bb.x || a.localeCompare(b);
+            return (bb.hop ?? 0) - (ba.hop ?? 0) || ba.y - bb.y || a.localeCompare(b);
         });
         return {
             boxes,
@@ -1970,50 +2213,35 @@ window.__ModuleLoader__.load({
             viewBox: { x: 0, y: 0, width, height },
             orbitRadii,
             focusCenter: { x: width / 2, y: height / 2 },
-            dividerY: null,
-            isolatedHeadingY: null,
             clusterCount: 0,
             isolatedCount: 0,
         };
     }
-    /** Deterministic tidy constellation layout used by `GardenAtlasPane`. */
+    /** Deterministic classic force-cloud layout used by `GardenAtlasPane`. */
     function layoutAtlas(input) {
         const nodeById = new Map(input.nodes.map((n) => [n.id, n]));
-        const metrics = new Map();
-        for (const n of input.nodes) {
-            const display = truncatePillLabel(n.label);
-            metrics.set(n.id, { w: pillWidthForDisplay(display), display });
-        }
         if (input.mode === 'local' && input.focusId !== null && input.focusId !== undefined && nodeById.has(input.focusId)) {
-            return computeLocalLayout(input, nodeById, metrics);
+            return computeLocalLayout(input, nodeById);
         }
-        return computeGlobalLayout(input, nodeById, metrics);
+        return computeGlobalLayout(input, nodeById);
     }
-    function hashString(text) {
-        let h = 2166136261;
-        for (let i = 0; i < text.length; i += 1) {
-            h ^= text.charCodeAt(i);
-            h = Math.imul(h, 16777619);
-        }
-        return h >>> 0;
-    }
-    /** Quadratic curve between two card-pill boundaries, gently bowed for elegance. */
+    /** Gentle curve anchored cleanly on circular dot rims. */
     function atlasEdgeCurve(from, to, edgeId, kind) {
         const dx = to.x - from.x;
         const dy = to.y - from.y;
         const len = Math.hypot(dx, dy) || 1;
         const ux = dx / len;
         const uy = dy / len;
-        const fromT = Math.min(Math.abs(ux) < 1e-6 ? Infinity : from.w / 2 / Math.abs(ux), Math.abs(uy) < 1e-6 ? Infinity : from.h / 2 / Math.abs(uy));
-        const toT = Math.min(Math.abs(ux) < 1e-6 ? Infinity : to.w / 2 / Math.abs(ux), Math.abs(uy) < 1e-6 ? Infinity : to.h / 2 / Math.abs(uy));
-        const sx = from.x + ux * (fromT + 2);
-        const sy = from.y + uy * (fromT + 2);
-        const ex = to.x - ux * (toT + 3);
-        const ey = to.y - uy * (toT + 3);
+        const fromR = from.r ?? Math.min(from.w, from.h) / 2;
+        const toR = to.r ?? Math.min(to.w, to.h) / 2;
+        const sx = from.x + ux * (fromR + 2);
+        const sy = from.y + uy * (fromR + 2);
+        const ex = to.x - ux * (toR + 3);
+        const ey = to.y - uy * (toR + 3);
         const h = hashString(edgeId);
         const sign = (h & 1) === 0 ? 1 : -1;
-        const base = kind === 'supersedes' ? 18 : kind === 'digested' ? 14 : kind === 'inferred' ? 10 : 12;
-        const magnitude = base * (0.72 + ((h >>> 3) % 5) * 0.07);
+        const base = kind === 'supersedes' ? 16 : kind === 'digested' ? 12 : kind === 'inferred' ? 9 : 11;
+        const magnitude = Math.min(len * 0.18, base * (0.76 + ((h >>> 3) % 5) * 0.08));
         const mx = (sx + ex) / 2;
         const my = (sy + ey) / 2;
         const qx = mx - uy * sign * magnitude;
@@ -2028,43 +2256,40 @@ window.__ModuleLoader__.load({
             d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`,
         };
     }
-    /** Geometry constants re-exported by the renderer (card radius, dot position). */
+    /** Geometry constants re-exported by the renderer and tests. */
     const ATLAS_PILL = {
-        height: PILL_H,
-        radius: PILL_RADIUS,
-        padX: PILL_PAD_X,
-        dotRadius: DOT_D / 2,
-        dotCenterOffset: PILL_PAD_X + DOT_D / 2,
-        textOffset: PILL_PAD_X + DOT_D + DOT_TEXT_GAP,
         fontSize: FONT_SIZE,
+        maxLabelPx: MAX_LABEL_PX,
     };
     // ── garden-atlas.js ───────────────────────────────────────────
     /**
-     * «03 图谱» True Memory-to-Memory Constellation Workbench (`src/ui/garden-atlas.ts`):
-     *  - Obsidian-style relational graph over real memories ONLY (no directory/folder shell nodes).
-     *  - Deterministic card-pill constellation layout computed by `atlas-geometry.ts`
-     *    (component clustering + non-overlapping pill packing + side-edge curves — zero perpetual animation).
-     *  - Four truthful relation layers: `supersedes` (翻案), `digested` (织合),
-     *    `manual`/`wikilink` (手牵/双链), and offline explainable `inferred` (语义推断 + 理由).
-     *  - Interactive global / 1–2 hop local focus, two-node shortest-path exploration,
-     *    individual node dragging, zoom/pan, collision-aware labels, and dual-track metabolic
-     *    vitality lens (Work editorial archive/wake vs. Companion natural living fade).
+     * «03 图谱» Classic Relational Memory Graph Workbench (`src/ui/garden-atlas.ts`):
+     *  - Obsidian-style classic relational graph over real memories ONLY.
+     *  - Deterministic natural force-cloud layout (`atlas-geometry.ts`) with three-tier
+     *    memory hierarchy coloring & sizing:
+     *      • Top (`草金`):  habit / motif / pinned
+     *      • Mid (`苔绿`):  decision / note
+     *      • Base (`紫藤`): verbatim first-hand quotes
+     *  - Clean solid soft-glowing dots (with generous invisible hit targets + keyboard a11y),
+     *    optional «仅看相连» filter, local 1–2 hop ego rings, two-node shortest path,
+     *    random «🍃 随机一条», drag/zoom/pan, dual-track metabolism lens, and manual linking.
      */
 
 
 
-    function jewelColorForMemory(n) {
-        if (n.kind === 'decision')
-            return 'var(--nm-jewel-decision)';
-        if (n.kind === 'verbatim')
-            return 'var(--nm-jewel-verbatim)';
-        if (n.kind === 'note')
-            return 'var(--nm-jewel-note)';
-        if (n.kind === 'habit')
-            return 'var(--nm-jewel-habit)';
-        if (n.kind === 'motif')
-            return 'var(--nm-jewel-motif)';
-        return 'var(--nm-gold)';
+    function layerColor(layer) {
+        if (layer === 'top')
+            return 'var(--nm-layer-top)';
+        if (layer === 'base')
+            return 'var(--nm-layer-base)';
+        return 'var(--nm-layer-mid)';
+    }
+    function layerLabel(layer) {
+        if (layer === 'top')
+            return '规律层';
+        if (layer === 'base')
+            return '原话层';
+        return '手记层';
     }
     function vitalityLabel(phase, track) {
         if (phase === 'vivid')
@@ -2072,7 +2297,7 @@ window.__ModuleLoader__.load({
         if (phase === 'settling')
             return '沉淀中';
         if (phase === 'faded')
-            return track === 'companion' ? '褪色远星' : '待修剪';
+            return track === 'companion' ? '自然褪色' : '待修剪';
         return '休眠 / 冷库';
     }
     function edgeKindLabel(kind) {
@@ -2171,6 +2396,8 @@ window.__ModuleLoader__.load({
         const [busy, setBusy] = useState(false);
         const [notice, setNotice] = useState(null);
         const [suppressClickUntil, setSuppressClickUntil] = useState(0);
+        const [hoveredId, setHoveredId] = useState(null);
+        const [connectedOnly, setConnectedOnly] = useState(false);
         const loadGraph = async (withArchived = includeArchived) => {
             setLoading(true);
             const res = await apiRequest(`/graph${withArchived ? '?includeArchived=1' : ''}`);
@@ -2179,7 +2406,7 @@ window.__ModuleLoader__.load({
                 setData(res.value);
             }
             else {
-                setNotice(res.message ?? '未能读取记忆关系图谱');
+                setNotice(res.message ?? '未能读取记忆图谱');
             }
         };
         useEffect(() => {
@@ -2198,7 +2425,7 @@ window.__ModuleLoader__.load({
             setBusy(false);
             if (res.ok) {
                 setLinkTargetId('');
-                setNotice(action === 'link' ? '已写入永久人工关联线（Obsidian frontmatter related）。' : '已解开这条人工关联线。');
+                setNotice(action === 'link' ? '已写入永久关联线（Obsidian frontmatter related）。' : '已解开这条人工关联线。');
                 await loadGraph(includeArchived);
             }
             else {
@@ -2223,7 +2450,7 @@ window.__ModuleLoader__.load({
             }
         };
         if (loading && data === null) {
-            return h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-muted' }, '正在计算记忆之间的关联与星图坐标…'));
+            return h('section', { className: 'nm-frame' }, h('div', { className: 'nm-muted' }, '正在读取记忆关系图谱…'));
         }
         const allNodes = data?.graph.nodes ?? [];
         const allEdges = data?.graph.edges ?? [];
@@ -2249,12 +2476,21 @@ window.__ModuleLoader__.load({
                 return edgeFilter.manual;
             return edgeFilter[e.kind];
         });
+        // Optional filter: hide isolated nodes in global view
+        const connectedIds = new Set();
+        for (const e of trackEdges) {
+            connectedIds.add(e.source);
+            connectedIds.add(e.target);
+        }
+        const filteredGlobalNodes = scope === 'global' && connectedOnly ? trackNodes.filter((n) => connectedIds.has(n.id)) : trackNodes;
         const effectiveSelectedId = selectedId !== null && trackNodeIds.has(selectedId) ? selectedId : null;
-        const localFocusId = scope === 'local' ? (effectiveSelectedId ?? data?.graph.hubIds.find((id) => trackNodeIds.has(id)) ?? trackNodes[0]?.id ?? null) : null;
+        const localFocusId = scope === 'local'
+            ? (effectiveSelectedId ?? data?.graph.hubIds.find((id) => trackNodeIds.has(id)) ?? trackNodes[0]?.id ?? null)
+            : null;
         const localSub = scope === 'local' && localFocusId !== null
             ? selectLocalSubgraph(localFocusId, localDepth, trackNodes, trackEdges)
             : null;
-        const visibleNodes = localSub ? localSub.nodes : trackNodes;
+        const visibleNodes = localSub ? localSub.nodes : filteredGlobalNodes;
         const visibleEdges = localSub ? localSub.edges : trackEdges;
         const visibleNodeMap = new Map(visibleNodes.map((n) => [n.id, n]));
         // Path finder calculation
@@ -2263,7 +2499,14 @@ window.__ModuleLoader__.load({
             : null;
         const pathNodeSet = new Set(activePath?.nodeIds ?? []);
         const pathEdgeSet = new Set(activePath?.edgeIds ?? []);
-        // Neighbor spotlight for selected node (when not in path result mode)
+        // Neighbor spotlight for selected or hovered node
+        const spotlightAnchor = activePath !== null
+            ? null
+            : effectiveSelectedId && visibleNodeMap.has(effectiveSelectedId)
+                ? effectiveSelectedId
+                : hoveredId && visibleNodeMap.has(hoveredId)
+                    ? hoveredId
+                    : null;
         const spotlightNodes = new Set();
         const spotlightEdges = new Set();
         if (activePath) {
@@ -2272,10 +2515,10 @@ window.__ModuleLoader__.load({
             for (const eid of pathEdgeSet)
                 spotlightEdges.add(eid);
         }
-        else if (effectiveSelectedId && visibleNodeMap.has(effectiveSelectedId)) {
-            spotlightNodes.add(effectiveSelectedId);
+        else if (spotlightAnchor !== null) {
+            spotlightNodes.add(spotlightAnchor);
             for (const e of visibleEdges) {
-                if (e.source === effectiveSelectedId || e.target === effectiveSelectedId) {
+                if (e.source === spotlightAnchor || e.target === spotlightAnchor) {
                     spotlightEdges.add(e.id);
                     spotlightNodes.add(e.source);
                     spotlightNodes.add(e.target);
@@ -2293,7 +2536,23 @@ window.__ModuleLoader__.load({
         });
         const selectedNode = effectiveSelectedId ? (visibleNodeMap.get(effectiveSelectedId) ?? allNodes.find((n) => n.id === effectiveSelectedId) ?? null) : null;
         const selectedMemory = selectedNode ? (memoriesById[selectedNode.memoryId] ?? null) : null;
-        // All edges incident to selected node (both hard and inferred, with human-readable reasons!)
+        const hoveredNode = hoveredId !== null ? (visibleNodeMap.get(hoveredId) ?? null) : null;
+        const hoveredBox = hoveredId !== null ? (layout.boxes.get(hoveredId) ?? null) : null;
+        const pickRandomNode = () => {
+            if (visibleNodes.length === 0)
+                return;
+            const pool = visibleNodes.length > 1
+                ? visibleNodes.filter((n) => n.id !== effectiveSelectedId)
+                : visibleNodes;
+            const chosen = pool[Math.floor(Math.random() * pool.length)];
+            if (chosen) {
+                setPathMode(false);
+                setSelectedId(chosen.id);
+                setLinkTargetId('');
+                setNotice(`已选中：《${chosen.label}》`);
+            }
+        };
+        // All edges incident to selected node (both hard and inferred, with reasons)
         const incidentEdges = selectedNode
             ? trackEdges
                 .filter((e) => e.source === selectedNode.id || e.target === selectedNode.id)
@@ -2358,10 +2617,7 @@ window.__ModuleLoader__.load({
             const delta = e.deltaY > 0 ? -0.12 : 0.12;
             setZoom((z) => Math.max(0.5, Math.min(2.4, Number((z + delta).toFixed(2)))));
         };
-        const onStarClick = (nodeId, e) => {
-            e.stopPropagation();
-            if (Date.now() < suppressClickUntil)
-                return;
+        const selectNode = (nodeId) => {
             setNotice(null);
             if (pathMode) {
                 if (!pathEnds.start || (pathEnds.start && pathEnds.end)) {
@@ -2377,29 +2633,35 @@ window.__ModuleLoader__.load({
             setSelectedId(nodeId);
             setLinkTargetId('');
         };
-        // Build directional SVG arrowhead markers for directed lineage curves (`supersedes` / `digested`)
+        const onStarClick = (nodeId, e) => {
+            e.stopPropagation();
+            if (Date.now() < suppressClickUntil)
+                return;
+            selectNode(nodeId);
+        };
         const arrowMarker = (id, color) => h('marker', {
             key: id,
             id,
             viewBox: '0 0 10 10',
             refX: 9,
             refY: 5,
-            markerWidth: 7,
-            markerHeight: 7,
+            markerWidth: 6,
+            markerHeight: 6,
             orient: 'auto-start-reverse',
-        }, h('path', { d: 'M 1 1.6 L 9 5 L 1 8.4 z', fill: color }));
+        }, h('path', { d: 'M 1.5 2 L 8.8 5 L 1.5 8 z', fill: color }));
         const svgDefs = [
             arrowMarker('nm-arr-sup', 'var(--nm-edge-sup)'),
             arrowMarker('nm-arr-dig', 'var(--nm-edge-dig)'),
             arrowMarker('nm-arr-man', 'var(--nm-edge-man)'),
         ];
-        return h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记忆星图 · 条目关系与新陈代谢'), h('span', { className: 'nm-sec-sub' }, `记忆 ${String(stats.totalNodes)} · 星群 ${String(stats.communityCount)} 组 · 相连 ${String(stats.totalNodes - stats.isolatedCount)} 条 · 散星 ${String(stats.isolatedCount)} 条 · 硬关联 ${String(stats.hardEdges)} · 推断 ${String(stats.inferredEdges)} · 褪色 ${String(stats.fadedCount)}`)), 
-        // Controls Toolbar
+        const totalEdges = stats.hardEdges + stats.inferredEdges;
+        return h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '图谱'), h('span', { className: 'nm-sec-sub' }, `${String(stats.totalNodes)} 条记忆 · ${String(stats.communityCount)} 组相连 · ${String(totalEdges)} 条连线 · ${String(stats.isolatedCount)} 条独立`)), 
+        // Clean Classic Toolbar
         h('div', { className: 'nm-atlas-bar' }, h('div', { className: 'nm-row' }, h('button', {
             type: 'button',
             className: `nm-btn nm-btn-sm ${scope === 'global' ? '' : 'nm-btn-ghost'}`,
             onClick: () => { setScope('global'); setZoom(1); setPan({ x: 0, y: 0 }); },
-        }, '全馆星图'), h('button', {
+        }, '全图'), h('button', {
             type: 'button',
             className: `nm-btn nm-btn-sm ${scope === 'local' ? '' : 'nm-btn-ghost'}`,
             onClick: () => { setScope('local'); setZoom(1); setPan({ x: 0, y: 0 }); },
@@ -2409,12 +2671,16 @@ window.__ModuleLoader__.load({
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 onClick: () => setLocalDepth(localDepth === 1 ? 2 : 1),
             }, localDepth === 1 ? '扩至 2 跳' : '收至 1 跳')
-            : null, h('span', { className: 'nm-atlas-sep' }), ...['all', 'work', 'companion'].map((tr) => h('button', {
+            : h('button', {
+                type: 'button',
+                className: `nm-btn nm-btn-sm ${connectedOnly ? '' : 'nm-btn-ghost'}`,
+                onClick: () => setConnectedOnly(!connectedOnly),
+            }, connectedOnly ? '✦ 仅看相连' : '仅看相连'), h('span', { className: 'nm-atlas-sep' }), ...['all', 'work', 'companion'].map((tr) => h('button', {
             key: tr,
             type: 'button',
             className: `nm-btn nm-btn-sm ${trackFilter === tr ? '' : 'nm-btn-ghost'}`,
             onClick: () => setTrackFilter(tr),
-        }, tr === 'all' ? '全馆' : trackLabel(tr))), h('span', { className: 'nm-atlas-sep' }), h('button', {
+        }, tr === 'all' ? '全部' : trackLabel(tr))), h('span', { className: 'nm-atlas-sep' }), h('button', {
             type: 'button',
             className: `nm-btn nm-btn-sm ${pathMode ? '' : 'nm-btn-ghost'}`,
             onClick: () => {
@@ -2426,11 +2692,18 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: `nm-btn nm-btn-sm ${metabolismLens ? '' : 'nm-btn-ghost'}`,
             onClick: () => setMetabolismLens(!metabolismLens),
-        }, metabolismLens ? '✦ 代谢透视' : '代谢透视')), h('div', { className: 'nm-row' }, ...[
-            { k: 'supersedes', label: '翻案', cls: 'nm-dot-sup' },
+        }, metabolismLens ? '✦ 代谢透视' : '代谢透视'), h('button', {
+            type: 'button',
+            className: 'nm-btn nm-btn-ghost nm-btn-sm',
+            disabled: visibleNodes.length === 0,
+            onClick: pickRandomNode,
+        }, '🍃 随机一条')), h('div', { className: 'nm-row' }, 
+        // 3-tier node layer color key
+        h('span', { className: 'nm-graph-layers', 'aria-label': '记忆层级图例' }, h('span', { className: 'nm-graph-layer-item' }, h('span', { className: 'nm-atlas-dot nm-dot-layer-top' }), '规律/置顶'), h('span', { className: 'nm-graph-layer-item' }, h('span', { className: 'nm-atlas-dot nm-dot-layer-mid' }), '决定/手记'), h('span', { className: 'nm-graph-layer-item' }, h('span', { className: 'nm-atlas-dot nm-dot-layer-base' }), '第一现场')), h('span', { className: 'nm-atlas-sep' }), ...[
             { k: 'digested', label: '织合', cls: 'nm-dot-dig' },
-            { k: 'manual', label: '手牵/双链', cls: 'nm-dot-man' },
-            { k: 'inferred', label: '自动推断', cls: 'nm-dot-inf' },
+            { k: 'supersedes', label: '翻案', cls: 'nm-dot-sup' },
+            { k: 'manual', label: '手牵', cls: 'nm-dot-man' },
+            { k: 'inferred', label: '推断', cls: 'nm-dot-inf' },
         ].map((item) => h('button', {
             key: item.k,
             type: 'button',
@@ -2448,34 +2721,42 @@ window.__ModuleLoader__.load({
                 setPan({ x: 0, y: 0 });
                 setNodeOffsets({});
                 setSelectedId(null);
+                setHoveredId(null);
                 setPathEnds({ start: null, end: null });
             },
         }, '重置'))), 
         // Path Exploration Strip
         pathMode
             ? h('div', { className: 'nm-notice' }, !pathEnds.start
-                ? '两点寻路：请先在星图上点选【起点】记忆，再点选【终点】记忆。'
+                ? '两点寻路：请先在图谱上点选【起点】记忆，再点选【终点】记忆。'
                 : !pathEnds.end
                     ? `起点已选「${visibleNodeMap.get(pathEnds.start)?.label ?? pathEnds.start}」，请再点选【终点】记忆…`
                     : activePath
                         ? `找到最短路径（共 ${String(activePath.edgeIds.length)} 跳）：${activePath.nodeIds.map((id) => visibleNodeMap.get(id)?.label ?? id).join('  →  ')}`
-                        : `「${visibleNodeMap.get(pathEnds.start)?.label ?? ''}」与「${visibleNodeMap.get(pathEnds.end)?.label ?? ''}」之间目前没有连通路径，可以给它们亲手牵一条线！`)
+                        : `「${visibleNodeMap.get(pathEnds.start)?.label ?? ''}」与「${visibleNodeMap.get(pathEnds.end)?.label ?? ''}」之间目前没有连通路径，可以在下方亲手牵一条关联线。`)
             : null, notice ? h('div', { className: 'nm-notice' }, notice) : null, 
-        // Interactive SVG Constellation Stage
+        // Interactive SVG Classic Graph Stage
         visibleNodes.length === 0
-            ? h('div', { className: 'nm-muted', style: { padding: '28px 0', textAlign: 'center' } }, '当前筛选下尚无记忆星点。沉淀几条记忆后，它们会自动在这里聚成关系星图。')
+            ? h('div', { className: 'nm-muted', style: { padding: '28px 0', textAlign: 'center' } }, connectedOnly
+                ? '当前筛选下没有已相连的记忆，关闭「仅看相连」即可查看全部记忆。'
+                : '当前筛选下尚无记忆节点。沉淀几条记忆后，它们会自动出现在图谱中。')
             : h('div', {
                 className: `nm-atlas-stage ${dragState ? 'nm-dragging' : ''}`,
                 onMouseDown: onCanvasMouseDown,
                 onMouseMove: onCanvasMouseMove,
                 onMouseUp: onCanvasMouseUp,
-                onMouseLeave: onCanvasMouseUp,
+                onMouseLeave: () => {
+                    onCanvasMouseUp();
+                    setHoveredId(null);
+                },
                 onWheel: onCanvasWheel,
-            }, h('svg', {
+            }, hoveredNode && hoveredBox
+                ? h('div', { className: 'nm-graph-tooltip', role: 'status' }, `${layerLabel(hoveredBox.layer)} · ${kindLabel(hoveredNode.kind)} · ${trackLabel(hoveredNode.track)}｜${hoveredNode.label}${hoveredNode.degree > 0 ? `（${String(hoveredNode.degree)} 条关联）` : '（暂未连线，点击可查看或牵线）'}`)
+                : null, h('svg', {
                 className: 'nm-atlas-svg',
                 viewBox: `0 0 ${String(layout.viewBox.width)} ${String(layout.viewBox.height)}`,
                 role: 'img',
-                'aria-label': '记忆关系星图',
+                'aria-label': '记忆关系图谱',
                 onClick: (e) => {
                     if (!e.target?.closest('[data-star-id]')) {
                         if (!pathMode)
@@ -2485,7 +2766,7 @@ window.__ModuleLoader__.load({
             }, h('defs', null, ...svgDefs), h('g', {
                 transform: `translate(${pan.x.toFixed(1)} ${pan.y.toFixed(1)}) translate(${(layout.viewBox.width / 2).toFixed(1)} ${(layout.viewBox.height / 2).toFixed(1)}) scale(${zoom.toFixed(2)}) translate(${(-layout.viewBox.width / 2).toFixed(1)} ${(-layout.viewBox.height / 2).toFixed(1)})`,
             }, 
-            // Local ego mode keeps quiet brass orbit rings at the real ring radii.
+            // Local ego orbit guides
             ...(scope === 'local' && layout.focusCenter !== null
                 ? layout.orbitRadii.map((radius, index) => h('circle', {
                     key: `orbit-${String(index)}`,
@@ -2495,26 +2776,7 @@ window.__ModuleLoader__.load({
                     className: 'nm-atlas-orbit',
                 }))
                 : []), 
-            // Divider + caption introducing the tidy tray of not-yet-linked memories.
-            layout.dividerY !== null
-                ? h('line', {
-                    x1: 150,
-                    y1: layout.dividerY,
-                    x2: layout.viewBox.width - 150,
-                    y2: layout.dividerY,
-                    className: 'nm-atlas-divider',
-                })
-                : null, layout.isolatedHeadingY !== null && layout.isolatedCount > 0
-                ? h('text', {
-                    x: layout.viewBox.width / 2,
-                    y: layout.isolatedHeadingY,
-                    textAnchor: 'middle',
-                    className: 'nm-atlas-zone-label',
-                }, layout.clusterCount > 0
-                    ? `散星 · ${String(layout.isolatedCount)} 条尚未相连的记忆`
-                    : `星尘 · ${String(layout.isolatedCount)} 条尚未相连的记忆`)
-                : null, 
-            // Edges Layer: curves anchored on the card-pill rims (inferred first, hard ties above).
+            // Edges Layer (inferred below hard ties)
             ...[...visibleEdges]
                 .sort((a, b) => Number(a.kind === 'inferred') - Number(b.kind === 'inferred') || a.id.localeCompare(b.id))
                 .map((edge) => {
@@ -2539,84 +2801,93 @@ window.__ModuleLoader__.load({
                     className: `nm-atlas-edge nm-edge-${edge.kind} ${lit ? 'nm-edge-lit' : ''} ${dimmed ? 'nm-atlas-dim' : ''}`,
                 }, h('title', null, `${edge.label}${edge.reason ? `：${edge.reason}` : ''}`));
             }), 
-            // Memory Cards: each memory is a crisp gilt-edged pill tinted by kind.
+            // Nodes Layer: classic solid circular dots colored & sized by 3-tier memory layer
             ...layout.orderedIds.map((id) => {
                 const box = layout.boxes.get(id);
                 const n = visibleNodeMap.get(id);
                 if (!box || !n)
                     return null;
                 const isSelected = effectiveSelectedId === n.id || pathEnds.start === n.id || pathEnds.end === n.id;
+                const isHovered = hoveredId === n.id;
                 const isLit = spotlightNodes.has(n.id);
                 const isFaded = n.vitality.phase === 'faded' || n.vitality.phase === 'dormant';
                 const dimmed = (hasSpotlight && !isLit) ||
                     (metabolismLens && !isFaded && !isSelected);
-                const tone = jewelColorForMemory(n);
+                const tone = layerColor(box.layer);
                 const baseOpacity = dimmed
                     ? undefined
                     : metabolismLens && isFaded
                         ? 1
                         : n.vitality.phase === 'dormant'
-                            ? 0.46
+                            ? 0.42
                             : n.vitality.phase === 'faded'
-                                ? 0.66
-                                : n.vitality.phase === 'settling'
-                                    ? 0.9
+                                ? 0.62
+                                : box.zone === 'isolated' && !isSelected && !isHovered
+                                    ? 0.78
                                     : 1;
-                const showHalo = isSelected || n.pinned || box.hub || (metabolismLens && isFaded && !dimmed);
-                const haloStroke = metabolismLens && isFaded
-                    ? 'var(--nm-warn)'
-                    : isSelected
-                        ? 'var(--nm-gold)'
-                        : n.pinned
-                            ? 'var(--nm-gold)'
-                            : tone;
+                const dotR = isSelected ? box.r + 2 : isHovered ? box.r + 1.4 : box.r;
+                const showGlow = isSelected || isHovered || box.layer === 'top' || box.hub || (metabolismLens && isFaded && !dimmed);
+                const showLabel = isSelected ||
+                    isHovered ||
+                    box.zone !== 'isolated' ||
+                    box.layer === 'top' ||
+                    zoom >= 1.25;
+                const labelText = isSelected || isHovered ? n.label : box.displayLabel;
                 return h('g', {
                     key: n.id,
                     'data-star-id': n.id,
-                    className: `nm-atlas-node ${isSelected ? 'nm-node-sel' : ''} ${box.hub ? 'nm-node-hub' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-label': `${n.label}（${layerLabel(box.layer)} · ${kindLabel(n.kind)} · ${trackLabel(n.track)}）`,
+                    className: `nm-atlas-node nm-graph-node nm-layer-${box.layer} ${isSelected ? 'nm-node-sel' : ''} ${box.zone === 'isolated' ? 'nm-node-iso' : ''} ${dimmed ? 'nm-atlas-dim' : ''} ${isFaded ? 'nm-node-faded' : ''}`,
                     style: baseOpacity !== undefined ? { opacity: baseOpacity } : undefined,
                     onClick: (e) => onStarClick(n.id, e),
-                }, h('title', null, `${n.label}（${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`), showHalo
-                    ? h('rect', {
-                        x: box.x - box.w / 2 - (isSelected ? 4 : 3),
-                        y: box.y - box.h / 2 - (isSelected ? 4 : 3),
-                        width: box.w + (isSelected ? 8 : 6),
-                        height: box.h + (isSelected ? 8 : 6),
-                        rx: ATLAS_PILL.radius + (isSelected ? 3 : 2),
-                        className: `nm-node-halo ${isSelected ? 'nm-node-halo-sel' : ''} ${n.pinned && !isSelected ? 'nm-node-halo-pin' : ''}`,
-                        style: { stroke: haloStroke },
-                    })
-                    : null, h('rect', {
-                    x: box.x - box.w / 2,
-                    y: box.y - box.h / 2,
-                    width: box.w,
-                    height: box.h,
-                    rx: ATLAS_PILL.radius,
-                    className: `nm-node-pill ${isSelected ? 'nm-node-sel-pill' : ''}`,
-                    style: { '--nm-node-tone': tone },
-                }), h('circle', {
-                    cx: box.x - box.w / 2 + ATLAS_PILL.dotCenterOffset,
+                    onKeyDown: (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            selectNode(n.id);
+                        }
+                    },
+                    onMouseEnter: () => setHoveredId(n.id),
+                    onMouseLeave: () => setHoveredId((prev) => (prev === n.id ? null : prev)),
+                    onFocus: () => setHoveredId(n.id),
+                    onBlur: () => setHoveredId((prev) => (prev === n.id ? null : prev)),
+                }, h('title', null, `${n.label}（${layerLabel(box.layer)} · ${kindLabel(n.kind)} · ${trackLabel(n.track)} · ${vitalityLabel(n.vitality.phase, n.track)} · ${String(n.degree)} 条关联）`), 
+                // Generous invisible hit target so small dots remain easy to click
+                h('circle', {
+                    cx: box.x,
                     cy: box.y,
-                    r: ATLAS_PILL.dotRadius,
-                    className: 'nm-node-dot',
-                    fill: tone,
-                }), h('text', {
-                    x: box.x - box.w / 2 + ATLAS_PILL.textOffset,
-                    y: box.y,
-                    dy: '0.36em',
-                    className: 'nm-node-label',
-                }, box.displayLabel), n.pinned
+                    r: Math.max(14, dotR + 6),
+                    fill: 'transparent',
+                }), 
+                // Soft radial halo for top-layer, hub, hover, selected, or faded-in-metabolism-lens
+                showGlow
                     ? h('circle', {
-                        cx: box.x + box.w / 2 - 10,
+                        cx: box.x,
                         cy: box.y,
-                        r: 2.1,
-                        className: 'nm-pin-dot',
-                        fill: 'var(--nm-gold)',
+                        r: dotR + (isSelected ? 7 : isHovered ? 5.5 : 4.5),
+                        className: `nm-graph-glow ${isSelected ? 'nm-graph-glow-sel' : ''}`,
+                        fill: metabolismLens && isFaded ? 'var(--nm-warn)' : tone,
                     })
+                    : null, 
+                // Clean classic solid circular dot
+                h('circle', {
+                    cx: box.x,
+                    cy: box.y,
+                    r: dotR,
+                    className: `nm-graph-dot ${isSelected || n.pinned ? 'nm-graph-dot-ring' : ''}`,
+                    fill: tone,
+                }), showLabel
+                    ? h('text', {
+                        x: box.x,
+                        y: box.y + dotR + 14,
+                        textAnchor: 'middle',
+                        className: `nm-graph-label ${isSelected || isHovered ? 'nm-graph-label-lit' : ''}`,
+                    }, labelText)
                     : null);
             }))), h('div', { className: 'nm-atlas-hint' }, metabolismLens
-                ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远星或织合'
-                : '虚线为纯离线内容推断的柔性关联（悬停或点选看理由）· 卡片可拖拽微调 · 滚轮缩放 · 点选查看详情')), 
+                ? '代谢透视中：高亮显示自然褪色/长期未唤起的记忆 · 工作轨可修剪沉冷库，陪伴轨保留为远叶或织合'
+                : '按层级分色分级（草金=规律/置顶 · 苔绿=决定/手记 · 紫藤=原话）· 悬停看完整标题 · 拖拽微调 · 滚轮缩放')), 
         // Selected Memory Inspector + Relations + Metabolism + Manual Link
         selectedNode && selectedMemory
             ? h('div', { className: 'nm-atlas-inspector' }, h(CollectorTicket, {
@@ -2631,7 +2902,7 @@ window.__ModuleLoader__.load({
                 : null), h('div', { className: 'nm-muted' }, selectedNode.vitality.reason)), 
             // Explainable Incident Edges (Hard + Inferred with Reasons + Promote button)
             h('div', { className: 'nm-link-drawer' }, h('div', { className: 'nm-sec-sub', style: { marginBottom: '6px' } }, `✦ 本条关联（${String(incidentEdges.length)} 条，点击跳转）`), incidentEdges.length === 0
-                ? h('div', { className: 'nm-muted', style: { marginBottom: '8px' } }, '这条记忆目前是孤岛星点，可以在下方亲手为它牵一条关联线。')
+                ? h('div', { className: 'nm-muted', style: { marginBottom: '8px' } }, '这条记忆目前尚未连线，可以在下方亲手为它牵一条关联线。')
                 : h('div', { className: 'nm-rel-list' }, ...incidentEdges.map(({ edge, peerId, peer }) => h('div', { key: edge.id, className: 'nm-rel-row' }, h('span', { className: `nm-atlas-dot nm-dot-${edge.kind === 'supersedes' ? 'sup' : edge.kind === 'digested' ? 'dig' : edge.kind === 'inferred' ? 'inf' : 'man'}` }), h('span', { className: 'nm-rel-kind' }, edgeKindLabel(edge.kind)), h('button', { type: 'button', className: 'nm-link-jump', onClick: () => setSelectedId(peerId) }, peer.label), edge.reason ? h('span', { className: 'nm-rel-reason' }, edge.reason) : null, h('span', { className: 'nm-spacer' }), edge.kind === 'inferred'
                     ? h('button', {
                         type: 'button',
@@ -2647,7 +2918,7 @@ window.__ModuleLoader__.load({
                             onClick: () => void handleLink(selectedMemory.id, peerId, 'unlink'),
                         }, '解开')
                         : null))), 
-            // Manual Thread Selector
+            // Manual Link Selector
             linkCandidates.length > 0
                 ? h('div', { className: 'nm-row', style: { marginTop: '8px' } }, h('select', {
                     className: 'nm-input',
@@ -2672,6 +2943,8 @@ window.__ModuleLoader__.load({
      */
 
 
+    /** Guard against stale `/recall-preview` responses when switching tracks or editing queries mid-flight. */
+    let recallPreviewSeq = 0;
     function VaultRecallSandbox(props) {
         const [recallTrack, setRecallTrack] = useState('work');
         const [recallBusy, setRecallBusy] = useState(false);
@@ -2680,7 +2953,9 @@ window.__ModuleLoader__.load({
         const runPreview = async (trackOverride) => {
             const q = props.query.trim();
             const track = trackOverride ?? recallTrack;
+            const seq = (recallPreviewSeq += 1);
             if (q.length === 0) {
+                setRecallBusy(false);
                 setRecallPreview(null);
                 setRecallErr('先在上方输入框填一个问题或关键词，再点「模拟召回」。');
                 return;
@@ -2688,6 +2963,8 @@ window.__ModuleLoader__.load({
             setRecallBusy(true);
             setRecallErr(null);
             const res = await apiRequest(`/recall-preview?query=${encodeURIComponent(q)}&track=${track}&includeCold=${props.includeCold ? '1' : '0'}`);
+            if (seq !== recallPreviewSeq)
+                return;
             setRecallBusy(false);
             if (res.ok && res.value) {
                 setRecallPreview(res.value);
@@ -2847,7 +3124,7 @@ window.__ModuleLoader__.load({
                 setQuery(edge.label);
             }
         };
-        return h('section', { className: 'nm-frame' }, h(FrameCorners, null), notice !== null ? h('div', { className: 'nm-notice', style: { marginTop: '0', marginBottom: '10px' } }, notice) : null, h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
+        return h('section', { className: 'nm-frame' }, notice !== null ? h('div', { className: 'nm-notice', style: { marginTop: '0', marginBottom: '10px' } }, notice) : null, h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
             className: 'nm-brass-key-accent',
             src: assetUrl(PROP_ASSETS.brassKey),
             alt: '',
@@ -2925,7 +3202,6 @@ window.__ModuleLoader__.load({
      *  - Dismissed tombstone list with one-click suppression removal.
      *  - Collapsible unified audit ledger (digest + dream runs & decisions).
      */
-
 
     function dreamKindLabel(kind) {
         if (kind === 'thread')
@@ -3361,7 +3637,7 @@ window.__ModuleLoader__.load({
                         : null, h('span', { className: 'nm-dream-sub' }, dreamActorLabel(entry.actor))), h('div', { className: 'nm-dream-ledger-reason' }, entry.reason), h('div', { className: 'nm-dream-ledger-diff' }, entry.diffSummary))))
                 : null));
         };
-        return h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '梦 · 跨会话的提案层'), h('span', { className: 'nm-sec-sub' }, '手动做梦 · 仅人工确认')), renderBody());
+        return h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '梦 · 跨会话的提案层'), h('span', { className: 'nm-sec-sub' }, '手动做梦 · 仅人工确认')), renderBody());
     }
     // ── garden-settings.js ───────────────────────────────────────────
     /**
@@ -3369,7 +3645,6 @@ window.__ModuleLoader__.load({
      *  - Displays vault-level runtime settings with effective source badges
      *    (`file` > `plugin` > `default`), corrupted-file fallback notice, and host read-only summary.
      */
-
 
     function GardenSettingsPane() {
         const [settingsState, setSettingsState] = useState(null);
@@ -3473,7 +3748,7 @@ window.__ModuleLoader__.load({
                     const modelOptions = def.key === 'backgroundModel' ? (settingsState.hostModels?.availableModels ?? []) : [];
                     const defaultHostModel = settingsState.hostModels?.defaultModel ?? null;
                     const hasExactOption = strVal.length === 0 || modelOptions.some((opt) => opt.id === strVal);
-                    control = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' } }, modelOptions.length > 0
+                    control = h('div', { className: modelOptions.length > 0 ? 'nm-setting-model-pair' : 'nm-setting-model-single' }, modelOptions.length > 0
                         ? h('select', {
                             className: 'nm-input',
                             value: hasExactOption ? strVal : '__custom__',
@@ -3509,7 +3784,7 @@ window.__ModuleLoader__.load({
                         },
                     });
                 }
-                return h('div', { key: def.key, className: 'nm-setting-row' }, h('div', { className: 'nm-setting-head' }, h('span', { className: 'nm-setting-label' }, def.label), h('span', { className: 'nm-setting-source' }, sourceLabel(source))), h('div', { className: 'nm-setting-key' }, def.key), h('div', { className: 'nm-setting-control' }, control), h('div', { className: 'nm-setting-desc' }, def.description), h('div', { className: 'nm-setting-hint' }, hint));
+                return h('div', { key: def.key, className: def.kind === 'string' ? 'nm-setting-row nm-setting-row-wide' : 'nm-setting-row' }, h('div', { className: 'nm-setting-head' }, h('span', { className: 'nm-setting-label' }, def.label), h('span', { className: 'nm-setting-source' }, sourceLabel(source))), h('div', { className: 'nm-setting-key' }, def.key), h('div', { className: 'nm-setting-control' }, control), h('div', { className: 'nm-setting-desc' }, def.description), h('div', { className: 'nm-setting-hint' }, hint));
             });
             const host = settingsState.host;
             const hostRows = host === null
@@ -3529,7 +3804,7 @@ window.__ModuleLoader__.load({
                 ? h('span', { className: 'nm-inline-msg' }, settingsNotice)
                 : h('span', { className: 'nm-muted' }, '写入 .narrative/settings.json')));
         };
-        return h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记忆节奏 · 运行设置'), h('span', { className: 'nm-sec-sub' }, settingsState === null
+        return h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记忆节奏 · 运行设置'), h('span', { className: 'nm-sec-sub' }, settingsState === null
             ? '读取中…'
             : settingsState.file.status === 'corrupted'
                 ? 'settings.json 损坏，已安全回退'
@@ -3598,6 +3873,7 @@ window.__ModuleLoader__.load({
         const [titleEditing, setTitleEditing] = useState(false);
         const [titleDraft, setTitleDraft] = useState('');
         const [digesting, setDigesting] = useState(false);
+        const [activeSec, setActiveSec] = useState('nm-sec-now');
         const refresh = async () => {
             if (!hostId)
                 return;
@@ -3674,6 +3950,7 @@ window.__ModuleLoader__.load({
             setSealInput('');
             setTitleEditing(false);
             setDigesting(false);
+            setActiveSec('nm-sec-now');
             setNotice(null);
             void refresh();
         }, [hostId]);
@@ -3823,10 +4100,67 @@ window.__ModuleLoader__.load({
         const openCount = d.notes.filter((n) => n.replies.length === 0).length;
         const dreamEcho = d.dreamEcho ?? [];
         const scrollToSec = (id) => {
+            setActiveSec(id);
             if (typeof document !== 'undefined') {
                 document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }
         };
+        const secClass = (id) => (activeSec === id ? 'nm-frame nm-sec-lit' : 'nm-frame');
+        const bookmarks = [
+            {
+                id: 'nm-sec-notes',
+                cls: 'nm-bm-notes',
+                label: openCount > 0 ? `交织·${String(openCount)}` : '交织',
+                empty: d.notes.length === 0,
+                hint: openCount > 0 ? `页边交织（${String(openCount)} 条未回）` : `页边交织（${String(d.notes.length)} 条）`,
+            },
+            {
+                id: 'nm-sec-now',
+                cls: 'nm-bm-now',
+                label: '在场',
+                empty: !d.page.now,
+                hint: '此刻在场',
+            },
+            {
+                id: 'nm-sec-decisions',
+                cls: 'nm-bm-decisions',
+                label: '决定',
+                empty: d.decisions.length === 0,
+                hint: `本场决定账本（${String(d.decisions.length)} 条）`,
+            },
+            {
+                id: 'nm-sec-scenes',
+                cls: 'nm-bm-scenes',
+                label: '现场',
+                empty: d.scenes.length === 0,
+                hint: `第一现场（${String(d.scenes.length)} 处）`,
+            },
+            {
+                id: 'nm-sec-memories',
+                cls: 'nm-bm-memories',
+                label: '手记',
+                empty: d.memories.length === 0,
+                hint: `本场手记（${String(d.memories.length)} 条）`,
+            },
+            ...(dreamEcho.length > 0
+                ? [
+                    {
+                        id: 'nm-sec-dream-echo',
+                        cls: 'nm-bm-echo',
+                        label: '余响',
+                        empty: false,
+                        hint: `梦的余响（${String(dreamEcho.length)} 条只读）`,
+                    },
+                ]
+                : []),
+            {
+                id: 'nm-sec-seal',
+                cls: 'nm-bm-seal',
+                label: '封存',
+                empty: d.status !== 'sealed',
+                hint: d.status === 'sealed' ? '本场已物理封存' : '物理火漆封存抽屉',
+            },
+        ];
         const renderMemoryTicket = (m) => h('div', { key: m.id }, h(CollectorTicket, {
             memory: m,
             neighborhood: hoodById[m.id] ?? null,
@@ -3894,7 +4228,26 @@ window.__ModuleLoader__.load({
                 },
             }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', onClick: () => void submitVerdict(m.id, 'supersede') }, '确认标作废'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setVoidTarget(null) }, '取消')))
             : null);
-        return h('div', { className: 'nm-tab' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), titleEditing
+        const onFolioScroll = (e) => {
+            if (typeof document === 'undefined')
+                return;
+            const container = e.currentTarget;
+            if (!container)
+                return;
+            const anchorY = container.getBoundingClientRect().top + 96;
+            let current = bookmarks[0]?.id ?? 'nm-sec-now';
+            for (const bm of bookmarks) {
+                const el = document.getElementById(bm.id);
+                if (!el)
+                    continue;
+                if (el.getBoundingClientRect().top <= anchorY) {
+                    current = bm.id;
+                }
+            }
+            if (current !== activeSec)
+                setActiveSec(current);
+        };
+        return h('div', { className: 'nm-tab', onScroll: onFolioScroll }, h('div', { className: 'nm-folio-shell' }, h('div', { className: 'nm-folio-paper' }, h('header', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-meta' }, h('span', null, 'SESSION FOLIO'), h('span', null, `${d.workspace} · ${formatCnDate()}`)), titleEditing
             ? h('div', { className: 'nm-row', style: { justifyContent: 'center', margin: '10px 0 4px' } }, h('input', {
                 className: 'nm-input',
                 style: { maxWidth: '220px', textAlign: 'center', padding: '4px 8px' },
@@ -3931,11 +4284,9 @@ window.__ModuleLoader__.load({
                 disabled: busy || digesting,
                 onClick: () => void refresh(),
             }, '↻ 刷新'))
-            : null), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), dreamEcho.length > 0
-            ? h('button', { type: 'button', className: 'nm-tocbtn', onClick: () => scrollToSec('nm-sec-dream-echo') }, `余响(${String(dreamEcho.length)})`)
-            : null, h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice && (notice.area === 'notes' || notice.area === 'digest') ? h('div', { className: 'nm-notice' }, notice.text) : null, 
+            : null), notice && (notice.area === 'notes' || notice.area === 'digest') ? h('div', { className: 'nm-notice' }, notice.text) : null, 
         // 1. Interweaving Marginalia (工作记录)
-        h('section', { id: 'nm-sec-notes', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
+        h('section', { id: 'nm-sec-notes', className: secClass('nm-sec-notes') }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '页边交织 · 工作记录'), h('span', { className: 'nm-sec-sub' }, openCount > 0 ? `未回 ${String(openCount)}` : `${String(d.notes.length)} 条`)), ...d.notes.map((n) => h('div', { key: `note-${String(n.index)}`, className: 'nm-note-card' }, n.target ? h('div', { className: 'nm-note-target' }, `指向 ${n.target}`) : null, h('p', { className: 'nm-note-text' }, n.text), n.replies.length > 0
             ? h('div', { className: 'nm-reply-box' }, ...n.replies.map((r, ri) => h('div', { key: `r-${String(ri)}`, className: 'nm-reply-line' }, h('span', { className: 'nm-reply-arrow' }, '→'), r)))
             : null, h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('span', { className: 'nm-spacer' }), confirmDel === n.index
             ? h('span', { className: 'nm-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', onClick: () => void deleteNote(n.index) }, '确认删？'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => setConfirmDel(-1) }, '算了'))
@@ -3968,26 +4319,26 @@ window.__ModuleLoader__.load({
                 },
             }, '— 留一行眉批给它 —')), 
         // 2. Session Page (此刻在场 / 更正 / 未完)
-        h('section', { id: 'nm-sec-now', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻在场'), h('span', { className: 'nm-sec-sub' }, 'LIVE PRESENT')), h('p', { className: 'nm-ticket-body' }, d.page.now || '（本场此刻页尚未起笔）'), d.page.open
+        h('section', { id: 'nm-sec-now', className: secClass('nm-sec-now') }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻在场'), h('span', { className: 'nm-sec-sub' }, 'LIVE PRESENT')), h('p', { className: 'nm-ticket-body' }, d.page.now || '（本场此刻页尚未起笔）'), d.page.open
             ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginTop: '8px' } }, '本场未完'), h('p', { className: 'nm-ticket-body' }, d.page.open))
             : null, d.page.facts
             ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginTop: '8px' } }, '本场更正'), h('p', { className: 'nm-ticket-body' }, d.page.facts))
             : null), 
         // 3. Decisions born in this session
-        h('section', { id: 'nm-sec-decisions', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场决定账本'), h('span', { className: 'nm-sec-sub' }, `${String(d.decisions.length)} 条`)), d.decisions.length === 0
+        h('section', { id: 'nm-sec-decisions', className: secClass('nm-sec-decisions') }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场决定账本'), h('span', { className: 'nm-sec-sub' }, `${String(d.decisions.length)} 条`)), d.decisions.length === 0
             ? h('div', { className: 'nm-muted' }, '本场尚未沉淀拍板决定。')
             : h('div', null, ...d.decisions.map(renderMemoryTicket))), 
         // 4. First-hand Scenes
-        h('section', { id: 'nm-sec-scenes', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '第一现场'), h('span', { className: 'nm-sec-sub' }, `${String(d.scenes.length)} 处`)), d.scenes.length === 0
+        h('section', { id: 'nm-sec-scenes', className: secClass('nm-sec-scenes') }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '第一现场'), h('span', { className: 'nm-sec-sub' }, `${String(d.scenes.length)} 处`)), d.scenes.length === 0
             ? h('div', { className: 'nm-muted' }, '本场尚未抓取第一现场。')
             : h('div', null, ...d.scenes.map((s) => h('div', { key: s.id, className: 'nm-note-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, `第 ${String(s.turn)} 轮`), h('strong', null, s.title)), h('p', { className: 'nm-ticket-body', style: { marginTop: '4px' } }, s.body), s.quote ? h('blockquote', { className: 'nm-quote' }, h('span', { className: 'nm-qmark' }, '“'), s.quote) : null)))), 
         // 5. Session Memories
-        h('section', { id: 'nm-sec-memories', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)), d.memories.length === 0
+        h('section', { id: 'nm-sec-memories', className: secClass('nm-sec-memories') }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '本场手记'), h('span', { className: 'nm-sec-sub' }, `${String(d.memories.length)} 条`)), d.memories.length === 0
             ? h('div', { className: 'nm-muted' }, '本场尚未提炼跨会话手记。')
             : h('div', null, ...d.memories.map(renderMemoryTicket))), 
         // 5b. Read-only Dream Echo (never copied into the session or counted as memories)
         dreamEcho.length > 0
-            ? h('section', { id: 'nm-sec-dream-echo', className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '梦的余响'), h('span', { className: 'nm-sec-sub' }, `只读 · ${String(dreamEcho.length)} 条`)), h('div', { className: 'nm-dream-echo-note' }, '来自梦层的只读提案，尚未写入本场或正式记忆；确认请到「记忆花园 · 07 梦」。'), ...dreamEcho.map((echo) => h('div', { key: echo.confidenceHash, className: 'nm-dream-echo-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, dreamEchoKindLabel(echo.kind)), h('strong', { className: 'nm-dream-title' }, echo.title), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-dream-sub' }, echo.createdAt.slice(0, 10))), h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, echo.body), h('div', { className: 'nm-dream-sub' }, `来源手记 ${String(echo.sourceMemoryIds.length)} 条 · 来源会话 ${String(echo.sourceSessionIds.length)} 场`))))
+            ? h('section', { id: 'nm-sec-dream-echo', className: secClass('nm-sec-dream-echo') }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '梦的余响'), h('span', { className: 'nm-sec-sub' }, `只读 · ${String(dreamEcho.length)} 条`)), h('div', { className: 'nm-dream-echo-note' }, '来自梦层的只读提案，尚未写入本场或正式记忆；确认请到「记忆花园 · 07 梦」。'), ...dreamEcho.map((echo) => h('div', { key: echo.confidenceHash, className: 'nm-dream-echo-card' }, h('div', { className: 'nm-row' }, h('span', { className: 'nm-stamp' }, dreamEchoKindLabel(echo.kind)), h('strong', { className: 'nm-dream-title' }, echo.title), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-dream-sub' }, echo.createdAt.slice(0, 10))), h('p', { className: 'nm-ticket-body', style: { marginTop: '6px' } }, echo.body), h('div', { className: 'nm-dream-sub' }, `来源手记 ${String(echo.sourceMemoryIds.length)} 条 · 来源会话 ${String(echo.sourceSessionIds.length)} 场`))))
             : null, 
         // 6. Irreversible Seal Safety Drawer
         h('section', { id: 'nm-sec-seal', style: { marginTop: '14px', textAlign: 'center' } }, notice?.area === 'seal' ? h('div', { className: 'nm-notice', style: { textAlign: 'left' } }, notice.text) : null, d.status === 'sealed'
@@ -4014,7 +4365,14 @@ window.__ModuleLoader__.load({
                     className: 'nm-btn nm-btn-danger nm-btn-sm',
                     disabled: busy || sealInput.trim() !== d.shortId,
                     onClick: () => void submitSeal(),
-                }, '确认不可逆封存'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => { setSealOpen(false); setSealInput(''); } }, '取消')))), h('div', { className: 'nm-footer-mark' }, '— ❖ —'));
+                }, '确认不可逆封存'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', onClick: () => { setSealOpen(false); setSealInput(''); } }, '取消')))), h('div', { className: 'nm-footer-mark' }, '— ❖ —')), h('nav', { className: 'nm-bookmark-rail', 'aria-label': '本场手账书签' }, ...bookmarks.map((bm) => h('button', {
+            key: bm.id,
+            type: 'button',
+            title: bm.hint,
+            'aria-label': bm.hint,
+            className: `nm-bm-tab ${bm.cls} ${activeSec === bm.id ? 'nm-on' : ''} ${bm.empty ? 'nm-bm-empty' : ''}`,
+            onClick: () => scrollToSec(bm.id),
+        }, h('span', { className: 'nm-bm-dot', 'aria-hidden': 'true' }), bm.label)))));
     }
     // ── garden-archive.js ───────────────────────────────────────────
     /**
@@ -4309,7 +4667,7 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 01 Workspaces + Historical Sessions ────────────────────────────────
         pane === 'workspaces'
-            ? h('div', null, h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
+            ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '工作区名录'), h('span', { className: 'nm-sec-sub' }, 'WORKSPACES')), workspaces.length === 0
                 ? h('div', { className: 'nm-muted' }, '尚无已记录的工作区。开启一场对话后将自动浮现。')
                 : h('div', null, ...workspaces.map((ws, i) => h('button', {
                     key: ws.slug,
@@ -4318,7 +4676,7 @@ window.__ModuleLoader__.load({
                     'aria-expanded': selectedWs === ws.slug,
                     onClick: () => void openWorkspace(ws),
                 }, h('span', { className: 'nm-row-num' }, String(i + 1).padStart(2, '0')), h('strong', null, ws.slug), h('span', { className: 'nm-leader' }), h('span', { className: 'nm-row-meta' }, `${String(ws.sessionCount)} 场会话${(ws.draftCount ?? 0) > 0 ? ` · 草稿 ${String(ws.draftCount ?? 0)}` : ''} · ${ws.pitfalls || ws.rhythm || ws.tone ? '已写气候' : '气候未起笔'}${selectedWs === ws.slug ? ' · 点击收起' : ''}`))))), selectedWs
-                ? h('div', null, h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, `人写唯一入口 · 建议 ≤250 字 · 当前 ${String(visibleCharCount(climateDraft.pitfalls + climateDraft.rhythm + climateDraft.tone))} 字`)), h('div', { className: 'nm-muted' }, '这里的坑'), h('textarea', {
+                ? h('div', null, h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 工作区气候`), h('span', { className: 'nm-sec-sub' }, `人写唯一入口 · 建议 ≤250 字 · 当前 ${String(visibleCharCount(climateDraft.pitfalls + climateDraft.rhythm + climateDraft.tone))} 字`)), h('div', { className: 'nm-muted' }, '这里的坑'), h('textarea', {
                     className: 'nm-textarea',
                     rows: 2,
                     value: climateDraft.pitfalls,
@@ -4335,7 +4693,7 @@ window.__ModuleLoader__.load({
                     onInput: (e) => setClimateDraft({ ...climateDraft, tone: e.target.value }),
                     onKeyDown: (e) => { if (isSubmitKey(e))
                         void saveClimate(); },
-                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'), notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)), h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 藏书书架`), h('div', { className: 'nm-row' }, h('span', { className: 'nm-sec-sub' }, `${String(shelfSessions.length)} 册会话${draftSessions.length > 0 ? ` · 草稿 ${String(draftSessions.length)}` : ''}${archivedSessions.length > 0 ? ` · 已移出 ${String(archivedSessions.length)}` : ''}`), shelfSessions.length > 0
+                }), h('div', { className: 'nm-row', style: { marginTop: '10px' } }, h('button', { type: 'button', className: 'nm-btn', disabled: busy, onClick: () => void saveClimate() }, '写进气候文件'), notice?.area === 'climate' ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)), h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, `${selectedWs} · 藏书书架`), h('div', { className: 'nm-row' }, h('span', { className: 'nm-sec-sub' }, `${String(shelfSessions.length)} 册会话${draftSessions.length > 0 ? ` · 草稿 ${String(draftSessions.length)}` : ''}${archivedSessions.length > 0 ? ` · 已移出 ${String(archivedSessions.length)}` : ''}`), shelfSessions.length > 0
                     ? h('button', {
                         type: 'button',
                         className: 'nm-btn nm-btn-ghost nm-btn-sm',
@@ -4374,7 +4732,7 @@ window.__ModuleLoader__.load({
                             : {}),
                     })
                     : null), draftSessions.length > 0
-                    ? h('section', { className: 'nm-frame nm-drawer' }, h(FrameCorners, null), h('button', {
+                    ? h('section', { className: 'nm-frame nm-drawer' }, h('button', {
                         type: 'button',
                         className: 'nm-drawer-head',
                         'aria-expanded': draftsOpen,
@@ -4383,7 +4741,7 @@ window.__ModuleLoader__.load({
                         ? h('div', { className: 'nm-drawer-body' }, h('div', { className: 'nm-row', style: { marginBottom: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void clearDrafts(draftSessions.map((s) => s.id)) }, '清空未成册草稿'), h('span', { className: 'nm-sec-sub' }, '点会话名可翻看；后续聊深或留痕后会自动浮上主书架')), ...draftSessions.map((s) => h('div', { key: s.id, className: 'nm-catalog-row nm-draft-row' }, h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', style: { flex: '1', textAlign: 'left' }, onClick: () => void openHistoricalSession(s.id) }, `${s.title} · ${s.shortId} · ${String(s.turnCount)} 轮`), h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void deleteDraftSession(s.id) }, '删除'))))
                         : null)
                     : null, archivedSessions.length > 0
-                    ? h('section', { className: 'nm-frame nm-drawer' }, h(FrameCorners, null), h('button', {
+                    ? h('section', { className: 'nm-frame nm-drawer' }, h('button', {
                         type: 'button',
                         className: 'nm-drawer-head',
                         'aria-expanded': archivedOpen,
@@ -4400,7 +4758,7 @@ window.__ModuleLoader__.load({
         pane === 'atlas' ? h(GardenAtlasPane, {}) : null, 
         // ── 04 Horizon ─────────────────────────────────────────────────────────
         pane === 'horizon'
-            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻视界 · Horizon'), h('span', { className: 'nm-sec-sub' }, `第 ${String(horizon?.version ?? 0)} 版 · 模型上限 ${String(horizon?.seasonMaxChars ?? 300)} 字`)), h('div', { className: 'nm-muted' }, '常驻底盘（只有你能写，模型永不覆写）'), h('textarea', {
+            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '此刻视界 · Horizon'), h('span', { className: 'nm-sec-sub' }, `第 ${String(horizon?.version ?? 0)} 版 · 模型上限 ${String(horizon?.seasonMaxChars ?? 300)} 字`)), h('div', { className: 'nm-muted' }, '常驻底盘（只有你能写，模型永不覆写）'), h('textarea', {
                 className: 'nm-textarea',
                 rows: 4,
                 placeholder: '写下长期不变的约定与底色，空着也完全可以…',
@@ -4425,7 +4783,7 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 05 Us ──────────────────────────────────────────────────────────────
         pane === 'us'
-            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
+            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head', style: { alignItems: 'center' } }, h('div', { className: 'nm-row' }, h('img', {
                 className: 'nm-brass-key-accent',
                 src: assetUrl(PROP_ASSETS.brassKey),
                 alt: '',
@@ -4441,7 +4799,7 @@ window.__ModuleLoader__.load({
             : null, 
         // ── 06 Pen & Memory Style Settings ─────────────────────────────────────
         pane === 'garden'
-            ? h('section', { className: 'nm-frame' }, h(FrameCorners, null), h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'), h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法')), styleState?.source === 'corrupted'
+            ? h('section', { className: 'nm-frame' }, h('div', { className: 'nm-sec-head' }, h('span', { className: 'nm-sec-title' }, '记事笔法与预设补充'), h('span', { className: 'nm-sec-sub' }, styleState?.source === 'file' ? '已读取 .narrative/style.json' : styleState?.source === 'corrupted' ? '文件损坏保护中' : '内置默认笔法')), styleState?.source === 'corrupted'
                 ? h('div', { className: 'nm-alert-warn' }, h('strong', null, '检测到 .narrative/style.json 语法损坏，已锁定常规保存以保护你的原稿'), h('p', { style: { margin: '4px 0 8px' } }, `错误详情：${styleState.error ?? 'JSON 格式有误'}。请先在编辑器中修复，或点击下方按钮将损坏文件留存备份后再以当前表单重置。`), h('button', { type: 'button', className: 'nm-btn nm-btn-danger nm-btn-sm', disabled: busy, onClick: () => void saveGardenStyle(true) }, '备份损坏原稿并重置写入'))
                 : null, h('div', { className: 'nm-muted' }, '一、对主对话预设的轻量补充（可选，默认留空；聊天口吻始终以当前 DSH 预设为主，仅在需要跨预设补充统一默契时填写）：'), h('textarea', {
                 className: 'nm-textarea',

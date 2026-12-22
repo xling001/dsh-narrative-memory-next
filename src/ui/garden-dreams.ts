@@ -19,7 +19,6 @@ import {
   type JournalPayload,
 } from './api.js'
 import type { VNode } from './react-env.js'
-import { FrameCorners } from './components.js'
 
 function dreamKindLabel(kind: string): string {
   if (kind === 'thread') return '跨场线索'
@@ -771,7 +770,6 @@ export function GardenDreamsPane(): VNode {
   return h(
     'section',
     { className: 'nm-frame' },
-    h(FrameCorners, null),
     h(
       'div',
       { className: 'nm-sec-head' },

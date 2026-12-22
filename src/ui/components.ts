@@ -22,14 +22,13 @@ import {
   type WorkspaceSessionItem,
 } from './api.js'
 import {
-  FrameCorners,
   PROP_ASSETS,
   pickBookEdition,
   pickStampPlate,
 } from './artwork.js'
 import type { Child, VNode } from './react-env.js'
 
-export { FrameCorners, PROP_ASSETS }
+export { PROP_ASSETS }
 
 /** Sidebar icon: minimalist book-and-sprig line crest. */
 export function GardenIcon(props: { size?: number }): VNode {
@@ -214,7 +213,7 @@ export function CollectorTicket(props: {
   onJumpEdge?: (edge: NeighborhoodEdge) => void
 }): VNode {
   const m = props.memory
-  const stamp = props.showStamp ? pickStampPlate(m.kind) : null
+  const stamp = props.showStamp ? pickStampPlate(m.kind, m.track) : null
   const parts = m.body.split(/\n(?=##\s+后来再看)/)
   const mainBody = parts[0] ?? m.body
   const revisits = parts.slice(1)
@@ -435,7 +434,6 @@ export function OpenBookFolio(props: {
   return h(
     'article',
     { className: `nm-open-book nm-ed-${ed.key}` },
-    h(FrameCorners, null),
     h(
       'header',
       { className: 'nm-open-book-head' },
