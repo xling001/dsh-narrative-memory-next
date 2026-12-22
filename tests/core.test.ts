@@ -30,6 +30,7 @@ import {
   SealedLeakError,
   sessionQualifiesForShelf,
   SettingsValidationError,
+  smartRecallExcerpt,
   TOOL_TRIGGER_REMINDER,
   type LlmClient,
   type RankedMemoryHit,
@@ -1499,5 +1500,40 @@ describe('Portable Core Engine (src/core/)', () => {
       values: { backgroundModel: '' },
     })
     expect(cleared.effective.backgroundModel).toBe('')
+  })
+
+  it('smartRecallExcerpt preserves tail redlines, id:<memoryId> fetches lossless body, and previewRecall is read-only', async () => {
+    const longBody = `${'这是一段用于测试长文召回摘要截断行为的背景铺垫说明。'.repeat(16)}最后务必记住：绝对不要直接覆盖生产目录，切勿跳过备份步骤。`
+    const excerpt = smartRecallExcerpt(longBody, 220)
+    expect(excerpt).toContain('绝对不要直接覆盖生产目录')
+
+    const s = await engine.folioStore.createSession({ title: '直取与预览测试', workspace: 'ws', preset: 'engineering' })
+    const m = await engine.memoryStore.createMemory({
+      kind: 'note',
+      track: 'work',
+      title: '长文红线核对清单',
+      body: longBody,
+      provenance: 'derived',
+      originSessionId: s.meta.id,
+      workspace: 'ws',
+    })
+
+    // Read-only preview does not increment recallCount
+    const preview = await engine.previewRecall({ query: '红线 核对', track: 'work' })
+    expect(preview.hits.length).toBe(1)
+    expect(preview.hits[0]!.id).toBe(m.id)
+    expect(preview.hits[0]!.excerpt).toContain('绝对不要直接覆盖生产目录')
+    expect((await engine.memoryStore.getMemory(m.id))?.recallCount ?? 0).toBe(0)
+
+    // Direct id:<memoryId> returns full untruncated body and records recall
+    const direct = await engine.recall({
+      sessionId: s.meta.id,
+      query: `id:${m.id}`,
+      callerPreset: 'engineering',
+    })
+    expect(direct.includedCount).toBe(1)
+    expect(direct.text).toContain('【单卡原文直取')
+    expect(direct.text).toContain('绝对不要直接覆盖生产目录')
+    expect((await engine.memoryStore.getMemory(m.id))?.recallCount).toBe(1)
   })
 })

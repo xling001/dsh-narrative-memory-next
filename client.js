@@ -3553,7 +3553,7 @@ window.__ModuleLoader__.load({
                     if (isSubmitKey(e))
                         void submitNote('notes');
                 },
-            }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'), notice ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)));
+            }), h('div', { className: 'nm-row', style: { marginTop: '6px' } }, h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void refresh() }, '↻ 重新读取'), notice ? h('span', { className: 'nm-inline-msg' }, notice.text) : null)));
         }
         if (state.phase === 'err' || state.data === null) {
             return h('div', { className: 'nm-tab' }, h('div', { className: 'nm-masthead' }, h('div', { className: 'nm-mast-title' }, '本场叙事')), h('div', { className: 'nm-notice' }, state.msg || '这场对话尚无会话本记录。'), h('button', { type: 'button', className: 'nm-btn nm-btn-ghost', onClick: () => void refresh() }, '重新读取'));
@@ -3657,13 +3657,19 @@ window.__ModuleLoader__.load({
                     },
                 }, '✎')
                 : null), h(BotanicalFlourish, { label: `${d.id} · 第 ${String(d.turnCount)} 轮` }), d.status !== 'sealed'
-            ? h('div', { className: 'nm-row', style: { justifyContent: 'center', marginTop: '6px' } }, h('button', {
+            ? h('div', { className: 'nm-row', style: { justifyContent: 'center', marginTop: '6px', gap: '6px' } }, h('button', {
                 type: 'button',
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 title: '静默后台整理本场记忆（不占主会话对话）',
                 disabled: busy || digesting,
                 onClick: () => void runManualDigest(),
-            }, digesting ? '整理本场中…' : '✦ 整理本场'))
+            }, digesting ? '整理本场中…' : '✦ 整理本场'), h('button', {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                title: '重新读取本场最新记录',
+                disabled: busy || digesting,
+                onClick: () => void refresh(),
+            }, '↻ 刷新'))
             : null), h('nav', { className: 'nm-toc', 'aria-label': '本场目录' }, h('button', { type: 'button', className: `nm-tocbtn ${d.notes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-notes') }, `交织${openCount > 0 ? `(${String(openCount)})` : ''}`), h('button', { type: 'button', className: `nm-tocbtn ${!d.page.now ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-now') }, '在场'), h('button', { type: 'button', className: `nm-tocbtn ${d.decisions.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-decisions') }, '决定'), h('button', { type: 'button', className: `nm-tocbtn ${d.scenes.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-scenes') }, '现场'), h('button', { type: 'button', className: `nm-tocbtn ${d.memories.length === 0 ? 'nm-tocempty' : ''}`, onClick: () => scrollToSec('nm-sec-memories') }, '手记'), dreamEcho.length > 0
             ? h('button', { type: 'button', className: 'nm-tocbtn', onClick: () => scrollToSec('nm-sec-dream-echo') }, `余响(${String(dreamEcho.length)})`)
             : null, h('button', { type: 'button', className: 'nm-tocbtn nm-tocempty', onClick: () => scrollToSec('nm-sec-seal') }, '封存')), notice && (notice.area === 'notes' || notice.area === 'digest') ? h('div', { className: 'nm-notice' }, notice.text) : null, 
@@ -3772,6 +3778,65 @@ window.__ModuleLoader__.load({
     function visibleCharCount(text) {
         return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length;
     }
+    function VaultRecallSandbox(props) {
+        const [recallTrack, setRecallTrack] = useState('work');
+        const [recallBusy, setRecallBusy] = useState(false);
+        const [recallPreview, setRecallPreview] = useState(null);
+        const [recallErr, setRecallErr] = useState(null);
+        const runPreview = async (trackOverride) => {
+            const q = props.query.trim();
+            const track = trackOverride ?? recallTrack;
+            if (q.length === 0) {
+                setRecallPreview(null);
+                setRecallErr('先在上方输入框填一个问题或关键词，再点「模拟召回」。');
+                return;
+            }
+            setRecallBusy(true);
+            setRecallErr(null);
+            const res = await apiRequest(`/recall-preview?query=${encodeURIComponent(q)}&track=${track}&includeCold=${props.includeCold ? '1' : '0'}`);
+            setRecallBusy(false);
+            if (res.ok && res.value) {
+                setRecallPreview(res.value);
+            }
+            else {
+                setRecallErr(res.message ?? '模拟召回失败');
+            }
+        };
+        return h('div', { className: 'nm-note-card', style: { marginBottom: '12px' } }, h('div', { className: 'nm-row', style: { marginBottom: '8px' } }, h('span', { className: 'nm-sec-title', style: { fontSize: '13px' } }, '模拟召回（零模型 BM25 + 1 跳边预览，不改动热度）'), h('span', { className: 'nm-spacer' }), h('button', {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${recallTrack === 'work' ? '' : 'nm-btn-ghost'}`,
+            onClick: () => {
+                setRecallTrack('work');
+                if (props.query.trim().length > 0)
+                    void runPreview('work');
+            },
+        }, '工作轨'), h('button', {
+            type: 'button',
+            className: `nm-btn nm-btn-sm ${recallTrack === 'companion' ? '' : 'nm-btn-ghost'}`,
+            onClick: () => {
+                setRecallTrack('companion');
+                if (props.query.trim().length > 0)
+                    void runPreview('companion');
+            },
+        }, '陪伴轨'), h('button', {
+            type: 'button',
+            className: 'nm-btn nm-btn-sm',
+            disabled: recallBusy,
+            onClick: () => void runPreview(),
+        }, recallBusy ? '计算中…' : '测试召回')), recallErr !== null ? h('div', { className: 'nm-muted' }, recallErr) : null, recallPreview !== null
+            ? h('div', null, h('div', { className: 'nm-sec-sub', style: { marginBottom: '8px' } }, `查询「${recallPreview.query}」· ${trackLabel(recallPreview.track)} · 命中 ${String(recallPreview.hits.length)} 条（装入预算 ${String(recallPreview.includedCount)} 条${recallPreview.omittedCount > 0 ? `，超预算略去 ${String(recallPreview.omittedCount)} 条` : ''} · 约 ${String(recallPreview.totalTokens)} / ${String(recallPreview.budgetTokens)} tok）`), recallPreview.hits.length === 0
+                ? h('div', { className: 'nm-muted' }, '本次查询未命中任何活跃记忆（实际调用时会降级返回最近 10 条目录）。')
+                : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, ...recallPreview.hits.map((hit, idx) => h('div', {
+                    key: hit.id,
+                    className: 'nm-cat-item',
+                    style: { padding: '8px 10px', opacity: hit.included ? 1 : 0.55 },
+                }, h('div', { className: 'nm-row', style: { marginBottom: '4px' } }, h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')), h('strong', null, hit.title), h('span', { className: 'nm-stamp' }, kindLabel(hit.kind)), h('span', { className: 'nm-spacer' }), h('span', { className: 'nm-sec-sub' }, `分值 ${String(hit.score)} · ${trackLabel(hit.track)}${hit.included ? '' : ' · 超预算未装入'}`)), h('div', { className: 'nm-muted', style: { fontSize: '12px' } }, hit.excerpt), ...hit.edges.map((e, ei) => h('div', { key: `${hit.id}-e-${String(ei)}`, className: 'nm-sec-sub', style: { marginTop: '3px' } }, e.relation === 'superseded_by'
+                    ? `⚠️ 已被取代 → ${e.label}`
+                    : e.relation === 'supersedes'
+                        ? `↳ 翻案来路：${e.label}`
+                        : `↳ 页边批注：${e.excerpt}`))))))
+            : null);
+    }
     function GardenArchivePage() {
         const [pane, setPane] = useState('workspaces');
         const [notice, setNotice] = useState(null);
@@ -3808,6 +3873,8 @@ window.__ModuleLoader__.load({
         const [bookChapter, setBookChapter] = useState('now');
         const [draftsOpen, setDraftsOpen] = useState(false);
         const [archivedOpen, setArchivedOpen] = useState(false);
+        // 02 Vault recall sandbox toggle (appended at tail to keep hook indices stable)
+        const [recallMode, setRecallMode] = useState(false);
         const loadWorkspaces = async () => {
             const res = await apiRequest('/workspaces');
             if (res.ok && res.value)
@@ -4246,14 +4313,20 @@ window.__ModuleLoader__.load({
                 type: 'search',
                 className: 'nm-input',
                 style: { flex: '1 1 220px' },
-                placeholder: '按标题、正文、原话或工作区筛选…',
+                placeholder: recallMode
+                    ? '输入任意问题或关键词，点下方「测试召回」看模型实际会召回哪些记忆…'
+                    : '按标题、正文、原话或工作区筛选…',
                 value: query,
                 onInput: (e) => setQuery(e.target.value),
             }), h('button', {
                 type: 'button',
+                className: `nm-btn nm-btn-sm ${recallMode ? '' : 'nm-btn-ghost'}`,
+                onClick: () => setRecallMode(!recallMode),
+            }, recallMode ? '收起模拟召回' : '模拟召回'), h('button', {
+                type: 'button',
                 className: 'nm-btn nm-btn-ghost nm-btn-sm',
                 onClick: () => setViewMode(viewMode === 'tickets' ? 'list' : 'tickets'),
-            }, viewMode === 'tickets' ? '切名录视图' : '切卡片墙')), h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
+            }, viewMode === 'tickets' ? '切名录视图' : '切卡片墙')), recallMode ? h(VaultRecallSandbox, { query, includeCold: showSuperseded }) : null, h('div', { className: 'nm-row', style: { marginBottom: '12px' } }, ...['all', 'decision', 'verbatim', 'note', 'habit', 'motif'].map((k) => h('button', {
                 key: k,
                 type: 'button',
                 className: `nm-btn nm-btn-sm ${kindFilter === k ? '' : 'nm-btn-ghost'}`,

@@ -606,6 +606,67 @@ export function rankMemoriesBm25(input: {
   }))
 }
 
+const REDLINE_TAIL_RE = /(?:⚠️|❌|禁[止用碰]|切勿|红线|绝对不|不要|不得|必须|[A-Za-z]:\\|\.narrative\/)/
+
+/**
+ * Lossless up to `maxChars` (340); when truncating longer notes, preserves any
+ * redline / guardrail / concrete-path sentence from the tail so critical constraints
+ * are never silently chopped off during recall.
+ */
+export function smartRecallExcerpt(body: string, maxChars = 340): string {
+  const clean = body.replace(/\s+/g, ' ').trim()
+  if (clean.length <= maxChars) return clean
+  const headLimit = Math.max(120, maxChars - 100)
+  const head = clean.slice(0, headLimit).trimEnd()
+  const tail = clean.slice(headLimit)
+  const clauses = tail
+    .split(/[。！？；\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4)
+  // Prefer the last matching critical clause in the truncated tail (skipping any mid-sentence cut at index 0 when others match)
+  const completeClauses = clauses.length > 1 ? clauses.slice(1) : clauses
+  const critical =
+    [...completeClauses].reverse().find((c) => REDLINE_TAIL_RE.test(c)) ??
+    clauses.find((c) => REDLINE_TAIL_RE.test(c))
+  if (critical === undefined) return `${clean.slice(0, maxChars).trimEnd()}…`
+  const clipped = critical.length > 90 ? `${critical.slice(0, 90)}…` : critical
+  return `${head}…｜要点：${clipped}`
+}
+
+/** Lossless single-memory full rendering for `memory_recall("id:<memoryId>")`. */
+export function renderSingleMemoryFull(
+  memory: MemoryRecord,
+  neighborhood: MemoryNeighborhood,
+  sealedSnippets?: readonly string[],
+): string {
+  const turnTag = memory.originTurnIds.length > 0 ? `#${memory.originTurnIds[0]}` : ''
+  const lines: string[] = [
+    `【单卡原文直取 · ${memory.id}】`,
+    `- [${memory.kind}|${memory.provenance}|${memory.status}] ${memory.title}（来源:${memory.originSessionId}${turnTag}）`,
+    memory.body.trim(),
+  ]
+  if (memory.quote !== undefined && memory.quote.trim().length > 0) {
+    lines.push(`原话：「${memory.quote.trim()}」`)
+  }
+  if (memory.tones.length > 0) {
+    lines.push(`意象：${memory.tones.join('、')}`)
+  }
+  for (const edge of neighborhood.edges) {
+    if (edge.relation === 'superseded_by') {
+      lines.push(`⚠️ 已被推翻取代 → 现行：${edge.label}（${edge.excerpt}）`)
+    } else if (edge.relation === 'supersedes') {
+      lines.push(`↳ 翻案来路（曾以为）：${edge.label}`)
+    } else if (edge.relation === 'manual_link') {
+      lines.push(`↳ 手动关联：${edge.label}`)
+    } else if (edge.relation === 'user_note') {
+      lines.push(`↳ 她的页边批注：${edge.excerpt}`)
+    }
+  }
+  const text = lines.join('\n')
+  assertClean('recallSingleMemory', text, sealedSnippets)
+  return text
+}
+
 export function renderRecallPayload(input: {
   hits: readonly RankedMemoryHit[]
   budgetTokens?: number
@@ -623,7 +684,7 @@ export function renderRecallPayload(input: {
     const turnTag = m.originTurnIds.length > 0 ? `#${m.originTurnIds[0]}` : ''
     const parts: string[] = [
       `- [${m.kind}|${m.provenance}|${m.status}] ${m.title}（来源:${m.originSessionId}${turnTag}）`,
-      `  ${m.body.replace(/\s+/g, ' ').slice(0, 220)}`,
+      `  ${smartRecallExcerpt(m.body)}`,
     ]
     if (m.quote !== undefined) parts.push(`  原话：「${m.quote.slice(0, 120)}」`)
 

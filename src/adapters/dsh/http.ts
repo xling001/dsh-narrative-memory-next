@@ -57,7 +57,7 @@ export interface HttpAdapterDeps {
   /** Host LLM adapter used by human-triggered `POST /dreams/run` and `POST /session-digest` routes. */
   readonly llm?: LlmClient
   readonly getHostModels?: () => Promise<HostModelCatalog>
-  readonly resolveSessionId: (hostOrNsId: string) => string | null
+  readonly resolveSessionId: (hostOrNsId: string) => string | null | Promise<string | null>
   /** Lazily create/mapping a session book when the user annotates a fresh session before any turn. */
   readonly ensureSessionId?: (hostOrNsId: string) => Promise<string | null>
   readonly getLiveHostTitle?: (hostOrNsId: string) => Promise<string | null>
@@ -194,12 +194,12 @@ function toPanelRun(run: DreamRunRecord) {
 export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
   const { engine } = deps
 
-  const resolveNsId = (rawId: string | null): string | null => {
+  const resolveNsId = async (rawId: string | null): Promise<string | null> => {
     if (rawId === null) return null
     const clean = rawId.trim()
     if (clean.length === 0) return null
     if (parseSessionId(clean) !== null) return clean
-    return deps.resolveSessionId(clean)
+    return Promise.resolve(deps.resolveSessionId(clean))
   }
 
   const memoryCountsBySession = async (): Promise<Map<string, number>> => {
@@ -267,7 +267,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       // ── 1. Session Folio & Interweaving Routes ─────────────────────────────
       if (route === '/session-page' && method === 'GET') {
         const hostId = url.searchParams.get('hostId')
-        const nsId = resolveNsId(hostId)
+        const nsId = await resolveNsId(hostId)
         if (nsId === null) return fail(res, 404, 'not_found', `未找到会话映射：${hostId ?? ''}`)
         const folio = await engine.folioStore.readFolio(nsId)
         if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
@@ -318,7 +318,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       if (route === '/notes' && method === 'POST') {
         const body = await readJsonBody(req)
         const hostIdRaw = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
-        let nsId = resolveNsId(hostIdRaw.length > 0 ? hostIdRaw : null)
+        let nsId = await resolveNsId(hostIdRaw.length > 0 ? hostIdRaw : null)
         if (nsId === null && hostIdRaw.length > 0 && deps.ensureSessionId !== undefined) {
           nsId = await deps.ensureSessionId(hostIdRaw)
         }
@@ -335,7 +335,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
 
       if (route === '/notes/remove' && method === 'POST') {
         const body = await readJsonBody(req)
-        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        const nsId = await resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
         if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
         const index = typeof body['index'] === 'number' ? body['index'] : -1
         const removed = await engine.folioStore.removeNote(nsId, index)
@@ -345,7 +345,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
 
       if (route === '/seal' && method === 'POST') {
         const body = await readJsonBody(req)
-        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        const nsId = await resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
         if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
         const folio = await engine.folioStore.readFolio(nsId)
         if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
@@ -363,7 +363,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
 
       if (route === '/session-title' && method === 'POST') {
         const body = await readJsonBody(req)
-        const nsId = resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
+        const nsId = await resolveNsId(typeof body['hostId'] === 'string' ? body['hostId'] : null)
         if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
         const title = typeof body['title'] === 'string' ? body['title'].trim() : ''
         if (title.length === 0) return fail(res, 400, 'invalid_input', '会话标题不能为空')
@@ -376,7 +376,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       if (route === '/session-delete-empty' && method === 'POST') {
         const body = await readJsonBody(req)
         const hostId = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
-        const nsId = resolveNsId(hostId.length > 0 ? hostId : null)
+        const nsId = await resolveNsId(hostId.length > 0 ? hostId : null)
         if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
         try {
           const result = await engine.deleteEmptySession(nsId)
@@ -391,7 +391,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       if (route === '/session-archive' && method === 'POST') {
         const body = await readJsonBody(req)
         const hostId = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
-        const nsId = resolveNsId(hostId.length > 0 ? hostId : null)
+        const nsId = await resolveNsId(hostId.length > 0 ? hostId : null)
         if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
         const folio = await engine.folioStore.readFolio(nsId)
         if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
@@ -407,7 +407,7 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
       if (route === '/session-digest' && method === 'POST') {
         const body = await readJsonBody(req)
         const hostId = typeof body['hostId'] === 'string' ? body['hostId'].trim() : ''
-        const nsId = resolveNsId(hostId.length > 0 ? hostId : null)
+        const nsId = await resolveNsId(hostId.length > 0 ? hostId : null)
         if (nsId === null) return fail(res, 404, 'not_found', '未找到会话')
         const folio = await engine.folioStore.readFolio(nsId)
         if (folio === null) return fail(res, 404, 'not_found', `未找到会话本：${nsId}`)
@@ -943,10 +943,21 @@ export function createNarrativeHttpHandler(deps: HttpAdapterDeps) {
 
       if (route === '/dreams/echo' && method === 'GET') {
         const rawId = url.searchParams.get('sessionId') ?? url.searchParams.get('hostId')
-        const nsId = resolveNsId(rawId)
+        const nsId = await resolveNsId(rawId)
         if (nsId === null) return fail(res, 404, 'not_found', `未找到会话映射：${rawId ?? ''}`)
         const echoes = await engine.getDreamEcho(nsId)
         return ok(res, { sessionId: nsId, echoes })
+      }
+
+      if (route === '/recall-preview' && method === 'GET') {
+        const q = (url.searchParams.get('query') ?? '').trim()
+        const trackRaw = (url.searchParams.get('track') ?? 'work').trim()
+        if (trackRaw !== 'work' && trackRaw !== 'companion') {
+          return fail(res, 400, 'invalid_input', 'track 必须是 work 或 companion')
+        }
+        const includeCold = url.searchParams.get('includeCold') === '1' || url.searchParams.get('includeCold') === 'true'
+        const preview = await engine.previewRecall({ query: q, track: trackRaw, includeCold })
+        return ok(res, preview)
       }
 
       if (route === '/journal' && method === 'GET') {

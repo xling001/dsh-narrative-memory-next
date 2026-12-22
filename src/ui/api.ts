@@ -342,6 +342,28 @@ export interface RuntimeSettingsPayload {
   } | null
 }
 
+export interface RecallPreviewHit {
+  readonly id: string
+  readonly kind: string
+  readonly title: string
+  readonly track: 'work' | 'companion'
+  readonly status: string
+  readonly score: number
+  readonly excerpt: string
+  readonly included: boolean
+  readonly edges: readonly { readonly relation: string; readonly label: string; readonly excerpt: string }[]
+}
+
+export interface RecallPreviewPayload {
+  readonly query: string
+  readonly track: 'work' | 'companion'
+  readonly totalTokens: number
+  readonly budgetTokens: number
+  readonly includedCount: number
+  readonly omittedCount: number
+  readonly hits: readonly RecallPreviewHit[]
+}
+
 export interface ApiResult<T> {
   readonly ok: boolean
   readonly value?: T

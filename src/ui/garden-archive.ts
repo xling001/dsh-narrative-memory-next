@@ -25,6 +25,7 @@ import {
   type ContrastExampleItem,
   type NeighborhoodEdge,
   type PanelMemory,
+  type RecallPreviewPayload,
   type SessionPagePayload,
   type StylePayload,
   type WorkspaceSessionItem,
@@ -53,6 +54,132 @@ let wsRequestSeq = 0
 
 function visibleCharCount(text: string): number {
   return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, '').length
+}
+
+function VaultRecallSandbox(props: { query: string; includeCold: boolean }): VNode {
+  const [recallTrack, setRecallTrack] = useState<'work' | 'companion'>('work')
+  const [recallBusy, setRecallBusy] = useState(false)
+  const [recallPreview, setRecallPreview] = useState<RecallPreviewPayload | null>(null)
+  const [recallErr, setRecallErr] = useState<string | null>(null)
+
+  const runPreview = async (trackOverride?: 'work' | 'companion'): Promise<void> => {
+    const q = props.query.trim()
+    const track = trackOverride ?? recallTrack
+    if (q.length === 0) {
+      setRecallPreview(null)
+      setRecallErr('先在上方输入框填一个问题或关键词，再点「模拟召回」。')
+      return
+    }
+    setRecallBusy(true)
+    setRecallErr(null)
+    const res = await apiRequest<RecallPreviewPayload>(
+      `/recall-preview?query=${encodeURIComponent(q)}&track=${track}&includeCold=${props.includeCold ? '1' : '0'}`,
+    )
+    setRecallBusy(false)
+    if (res.ok && res.value) {
+      setRecallPreview(res.value)
+    } else {
+      setRecallErr(res.message ?? '模拟召回失败')
+    }
+  }
+
+  return h(
+    'div',
+    { className: 'nm-note-card', style: { marginBottom: '12px' } },
+    h(
+      'div',
+      { className: 'nm-row', style: { marginBottom: '8px' } },
+      h('span', { className: 'nm-sec-title', style: { fontSize: '13px' } }, '模拟召回（零模型 BM25 + 1 跳边预览，不改动热度）'),
+      h('span', { className: 'nm-spacer' }),
+      h(
+        'button',
+        {
+          type: 'button',
+          className: `nm-btn nm-btn-sm ${recallTrack === 'work' ? '' : 'nm-btn-ghost'}`,
+          onClick: () => {
+            setRecallTrack('work')
+            if (props.query.trim().length > 0) void runPreview('work')
+          },
+        },
+        '工作轨',
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          className: `nm-btn nm-btn-sm ${recallTrack === 'companion' ? '' : 'nm-btn-ghost'}`,
+          onClick: () => {
+            setRecallTrack('companion')
+            if (props.query.trim().length > 0) void runPreview('companion')
+          },
+        },
+        '陪伴轨',
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          className: 'nm-btn nm-btn-sm',
+          disabled: recallBusy,
+          onClick: () => void runPreview(),
+        },
+        recallBusy ? '计算中…' : '测试召回',
+      ),
+    ),
+    recallErr !== null ? h('div', { className: 'nm-muted' }, recallErr) : null,
+    recallPreview !== null
+      ? h(
+          'div',
+          null,
+          h(
+            'div',
+            { className: 'nm-sec-sub', style: { marginBottom: '8px' } },
+            `查询「${recallPreview.query}」· ${trackLabel(recallPreview.track)} · 命中 ${String(recallPreview.hits.length)} 条（装入预算 ${String(recallPreview.includedCount)} 条${recallPreview.omittedCount > 0 ? `，超预算略去 ${String(recallPreview.omittedCount)} 条` : ''} · 约 ${String(recallPreview.totalTokens)} / ${String(recallPreview.budgetTokens)} tok）`,
+          ),
+          recallPreview.hits.length === 0
+            ? h('div', { className: 'nm-muted' }, '本次查询未命中任何活跃记忆（实际调用时会降级返回最近 10 条目录）。')
+            : h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+                ...recallPreview.hits.map((hit, idx) =>
+                  h(
+                    'div',
+                    {
+                      key: hit.id,
+                      className: 'nm-cat-item',
+                      style: { padding: '8px 10px', opacity: hit.included ? 1 : 0.55 },
+                    },
+                    h(
+                      'div',
+                      { className: 'nm-row', style: { marginBottom: '4px' } },
+                      h('span', { className: 'nm-row-num' }, String(idx + 1).padStart(2, '0')),
+                      h('strong', null, hit.title),
+                      h('span', { className: 'nm-stamp' }, kindLabel(hit.kind)),
+                      h('span', { className: 'nm-spacer' }),
+                      h(
+                        'span',
+                        { className: 'nm-sec-sub' },
+                        `分值 ${String(hit.score)} · ${trackLabel(hit.track)}${hit.included ? '' : ' · 超预算未装入'}`,
+                      ),
+                    ),
+                    h('div', { className: 'nm-muted', style: { fontSize: '12px' } }, hit.excerpt),
+                    ...hit.edges.map((e, ei) =>
+                      h(
+                        'div',
+                        { key: `${hit.id}-e-${String(ei)}`, className: 'nm-sec-sub', style: { marginTop: '3px' } },
+                        e.relation === 'superseded_by'
+                          ? `⚠️ 已被取代 → ${e.label}`
+                          : e.relation === 'supersedes'
+                            ? `↳ 翻案来路：${e.label}`
+                            : `↳ 页边批注：${e.excerpt}`,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        )
+      : null,
+  )
 }
 
 export function GardenArchivePage(): VNode {
@@ -108,6 +235,8 @@ export function GardenArchivePage(): VNode {
   const [bookChapter, setBookChapter] = useState<BookChapterKey>('now')
   const [draftsOpen, setDraftsOpen] = useState(false)
   const [archivedOpen, setArchivedOpen] = useState(false)
+  // 02 Vault recall sandbox toggle (appended at tail to keep hook indices stable)
+  const [recallMode, setRecallMode] = useState(false)
 
   const loadWorkspaces = async (): Promise<void> => {
     const res = await apiRequest<{ workspaces: WorkspaceSummary[] }>('/workspaces')
@@ -807,10 +936,21 @@ export function GardenArchivePage(): VNode {
                 type: 'search',
                 className: 'nm-input',
                 style: { flex: '1 1 220px' },
-                placeholder: '按标题、正文、原话或工作区筛选…',
+                placeholder: recallMode
+                  ? '输入任意问题或关键词，点下方「测试召回」看模型实际会召回哪些记忆…'
+                  : '按标题、正文、原话或工作区筛选…',
                 value: query,
                 onInput: (e: Event) => setQuery((e.target as HTMLInputElement).value),
               }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: `nm-btn nm-btn-sm ${recallMode ? '' : 'nm-btn-ghost'}`,
+                  onClick: () => setRecallMode(!recallMode),
+                },
+                recallMode ? '收起模拟召回' : '模拟召回',
+              ),
               h(
                 'button',
                 {
@@ -821,6 +961,7 @@ export function GardenArchivePage(): VNode {
                 viewMode === 'tickets' ? '切名录视图' : '切卡片墙',
               ),
             ),
+            recallMode ? h(VaultRecallSandbox, { query, includeCold: showSuperseded }) : null,
             h(
               'div',
               { className: 'nm-row', style: { marginBottom: '12px' } },

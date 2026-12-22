@@ -224,6 +224,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(text).toContain('来自梦层的只读提案')
     expect(text).toContain('确认请到「记忆花园 · 07 梦」')
     expect(text).toContain('✦ 整理本场')
+    expect(text).toContain('↻ 刷新')
     expect(text).toContain('封存本场敏感对话')
     // Verify inline note editor expands directly below the clicked decision ticket
     const { registrations: regsInline, resetHooks: resetInline } = await loadBuiltClient([
@@ -420,7 +421,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false,
+      false, null, 'books', 'now', false, false, false,
       settingsPayload,
       {
         standingBudgetTokens: 1600,
@@ -607,7 +608,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false,
+      false, null, 'books', 'now', false, false, false,
       'work',
       sampleBoard,
       sampleJournal,
@@ -684,7 +685,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false,
+      false, null, 'books', 'now', false, false, false,
       'work', doubtBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-doubt01', false,
     ]
     const { registrations: regsDoubt, resetHooks: resetDoubt } = await loadBuiltClient(doubtSeed)
@@ -721,7 +722,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false,
+      false, null, 'books', 'now', false, false, false,
       'companion', companionBoard, { entries: [], limit: 60 }, false, false, 'dr-20261216-threadc', false,
     ]
     const { registrations: regsComp, resetHooks: resetComp } = await loadBuiltClient(compSeed)
@@ -763,7 +764,7 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
       [], { max: 3, active: 0 }, '', 'all', 'tickets', {}, {},
       null, '', null, null, '', null,
       { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
-      false, null, 'books', 'now', false, false,
+      false, null, 'books', 'now', false, false, false,
       'work', revisionBoard, { entries: [], limit: 60 }, false, false, revisionId, false, null, false,
     ]
     const { registrations, resetHooks } = await loadBuiltClient(revisionSeed)
@@ -1111,5 +1112,57 @@ describe('Narrative & Garden Client UI (built from src/ui/*.ts)', () => {
     expect(expandedText).toContain('已移出的书')
     expect(expandedText).toContain('放回书架')
     expect(styleText).toContain('.nm-drawer-head')
+  })
+
+  it('renders 02 Vault recall sandbox preview and right sidebar empty-state refresh recovery', async () => {
+    const recallSeed: unknown[] = [
+      'vault', null, false, [], '', { pitfalls: '', rhythm: '', tone: '' }, [], null,
+      [], { max: 3, active: 0 }, '红线', 'all', 'tickets', {}, {},
+      null, '', null, null, '', null,
+      { userReferenceLabel: '她', personaSupplement: '', writingFloorText: '', contrastExamples: [] },
+      false, null, 'books', 'now', false, false, true,
+      'work', false,
+      {
+        query: '红线',
+        track: 'work',
+        totalTokens: 86,
+        budgetTokens: 900,
+        includedCount: 1,
+        omittedCount: 0,
+        hits: [
+          {
+            id: 'note-20261222-aa11',
+            kind: 'note',
+            title: '维护红线清单',
+            track: 'work',
+            status: 'active',
+            score: 4.52,
+            excerpt: '绝对不要直接覆盖生产目录。',
+            included: true,
+            edges: [{ relation: 'supersedes', label: '旧版说明', excerpt: '' }],
+          },
+        ],
+      },
+      null,
+    ]
+    const { registrations, resetHooks } = await loadBuiltClient(recallSeed)
+    const main = registrations.find((r) => r.slot === 'main')!
+    resetHooks()
+    const text = textOf({ type: main.component, props: {}, children: [] })
+    expect(text).toContain('模拟召回（零模型 BM25 + 1 跳边预览，不改动热度）')
+    expect(text).toContain('测试召回')
+    expect(text).toContain('维护红线清单')
+    expect(text).toContain('分值 4.52')
+    expect(text).toContain('约 86 / 900 tok')
+
+    // Empty phase in right sidebar exposes ↻ 重新读取 recovery button
+    const { registrations: emptyRegs, resetHooks: emptyReset } = await loadBuiltClient([
+      { phase: 'empty', data: null, msg: '' },
+    ])
+    const tab = emptyRegs.find((r) => r.slot === 'sidebar.right.pane.tab')!
+    emptyReset()
+    const emptyText = textOf({ type: tab.component, props: { scope: { sessionId: 'session-new' } }, children: [] })
+    expect(emptyText).toContain('本场尚未成册')
+    expect(emptyText).toContain('↻ 重新读取')
   })
 })

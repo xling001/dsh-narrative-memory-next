@@ -540,6 +540,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       idleTimers.delete(hostId)
     }
     accMap.delete(hostId)
+    await loadHostMap()
     const nsId = lookupNsId(hostId)
     if (nsId === null) return
     engine.snapshotManager.clear(nsId)
@@ -735,7 +736,10 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         companionPresets: config.companionPresets ?? [],
         companionWorkspaces: config.companionWorkspaces ?? [],
       },
-      resolveSessionId: (id) => lookupNsId(id),
+      resolveSessionId: async (id) => {
+        await loadHostMap()
+        return lookupNsId(id)
+      },
       ensureSessionId: async (hostOrNsId) => {
         if (parseSessionId(hostOrNsId) !== null) return null
         try {
@@ -827,6 +831,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         // Lazy creation: a brand-new session book is only written on first real prompt/turn,
         // first plugin tool call, or first user annotation—not on merely opening a session.
         enqueue(hostId, async () => {
+          await loadHostMap()
           const nsId = lookupNsId(hostId)
           if (nsId !== null && !snapshotTextByNs.has(nsId)) await warmSnapshot(nsId)
         })
@@ -834,6 +839,7 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       }
       if (type === 'session/title' || type === 'session/updated' || type === 'session/renamed') {
         enqueue(hostId, async () => {
+          await loadHostMap()
           const nsId = lookupNsId(hostId)
           if (nsId === null) return
           const eventTitle = readStr(readField(event, 'data'), 'title') ?? readStr(event, 'title')

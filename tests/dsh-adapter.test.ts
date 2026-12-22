@@ -1602,4 +1602,45 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     const sealedRes = await invokeRoute(handler, 'POST', '/session-digest', { hostId: 'host-digest-1' })
     expect(sealedRes.status).toBe(400)
   })
+
+  it('awaits async resolveSessionId on /session-page (restart race guard) and serves GET /recall-preview', async () => {
+    const folio = await engine.folioStore.createSession({
+      title: '重启竞态修复测试',
+      workspace: 'dshproject',
+      preset: 'engineering',
+    })
+    const mem = await engine.memoryStore.createMemory({
+      kind: 'decision',
+      track: 'work',
+      title: '重启后等待 host-map 加载完成',
+      body: '所有依赖 hostToNs 的路由必须先等待 loadHostMap 完成，防止重启瞬间误返 404。',
+      provenance: 'derived',
+      originSessionId: folio.meta.id,
+      workspace: 'dshproject',
+    })
+
+    const handler = createNarrativeHttpHandler({
+      engine,
+      resolveSessionId: async (id) => {
+        await new Promise((r) => setTimeout(r, 15))
+        return id === 'host-restart-1' ? folio.meta.id : null
+      },
+    })
+
+    const pageRes = await invokeRoute(handler, 'GET', '/session-page?hostId=host-restart-1')
+    expect(pageRes.status).toBe(200)
+    expect((pageRes.json()['value'] as { id: string }).id).toBe(folio.meta.id)
+
+    const previewRes = await invokeRoute(handler, 'GET', '/recall-preview?query=host-map&track=work')
+    expect(previewRes.status).toBe(200)
+    const previewVal = previewRes.json()['value'] as {
+      includedCount: number
+      hits: { id: string; score: number }[]
+    }
+    expect(previewVal.includedCount).toBe(1)
+    expect(previewVal.hits[0]?.id).toBe(mem.id)
+    expect(previewVal.hits[0]!.score).toBeGreaterThan(0)
+    // Read-only preview must not increment recallCount
+    expect((await engine.memoryStore.getMemory(mem.id))?.recallCount ?? 0).toBe(0)
+  })
 })

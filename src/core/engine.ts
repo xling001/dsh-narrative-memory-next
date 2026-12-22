@@ -24,10 +24,13 @@ import { createVaultPaths, resolveVaultRoot, trackForPreset, type VaultPaths } f
 import {
   buildMemoryNeighborhood,
   createStandingSnapshotManager,
+  estimateTokens,
   rankMemoriesBm25,
   renderBorrowedFolio,
   renderRecallCatalog,
   renderRecallPayload,
+  renderSingleMemoryFull,
+  smartRecallExcerpt,
   visibleTracksForRecall,
   type StandingSnapshotEntry,
   type StandingSnapshotManager,
@@ -406,6 +409,31 @@ export class NarrativeEngine {
       }
     }
 
+    // Mode 2c: Lossless single-memory full lookup (`id:<memoryId>`)
+    if (q.startsWith('id:')) {
+      const targetId = q.slice('id:'.length).trim()
+      const [allMemories, sessions, sealedSnippets, effective] = await Promise.all([
+        this.memoryStore.listMemories(),
+        this.folioStore.listSessions(),
+        this.getSealedSnippets(input.sealedSnippets),
+        this.getEffectiveSettings(),
+      ])
+      const visibleTracks = visibleTracksForRecall(resolvedTrack, effective.workRecallIncludeCompanion)
+      const target = allMemories.find((m) => m.id === targetId && visibleTracks.has(m.track))
+      if (target === undefined) {
+        return { text: `未找到可直取的记忆条目 "${targetId}"。`, includedCount: 0, omittedCount: 0 }
+      }
+      const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
+      for (const meta of sessions.slice(0, 30)) {
+        const notes = await this.folioStore.readNotes(meta.id)
+        if (notes.length > 0) notesBySession.set(meta.id, notes)
+      }
+      const hood = buildMemoryNeighborhood(target, allMemories, notesBySession)
+      const text = renderSingleMemoryFull(target, hood, sealedSnippets)
+      await this.memoryStore.touchRecalled([target.id]).catch(() => undefined)
+      return { text, includedCount: 1, omittedCount: 0 }
+    }
+
     // Mode 3: Zero-model BM25 + 1-hop hard-edge recall
     const [allMemories, sessions, sealedSnippets, effective] = await Promise.all([
       this.memoryStore.listMemories(),
@@ -443,6 +471,94 @@ export class NarrativeEngine {
     })
     await this.memoryStore.touchRecalled(payload.includedIds).catch(() => undefined)
     return payload
+  }
+
+  /**
+   * Read-only recall sandbox preview for the UI (`02 全库` 模拟召回):
+   * runs the exact zero-LLM BM25 + 1-hop scorer without mutating `recallCount` or any file.
+   */
+  async previewRecall(input: {
+    query: string
+    track: MemoryTrack
+    includeCold?: boolean
+  }): Promise<{
+    query: string
+    track: MemoryTrack
+    totalTokens: number
+    budgetTokens: number
+    includedCount: number
+    omittedCount: number
+    hits: readonly {
+      id: string
+      kind: MemoryKind
+      title: string
+      track: MemoryTrack
+      status: string
+      score: number
+      excerpt: string
+      included: boolean
+      edges: readonly { relation: string; label: string; excerpt: string }[]
+    }[]
+  }> {
+    const q = input.query.trim()
+    const [allMemories, sessions, sealedSnippets, effective] = await Promise.all([
+      this.memoryStore.listMemories(),
+      this.folioStore.listSessions(),
+      this.getSealedSnippets(),
+      this.getEffectiveSettings(),
+    ])
+    if (q.length === 0) {
+      return {
+        query: '',
+        track: input.track,
+        totalTokens: 0,
+        budgetTokens: effective.recallBudgetTokens,
+        includedCount: 0,
+        omittedCount: 0,
+        hits: [],
+      }
+    }
+    const notesBySession = new Map<string, readonly SessionNoteEntry[]>()
+    for (const meta of sessions.slice(0, 30)) {
+      const notes = await this.folioStore.readNotes(meta.id)
+      if (notes.length > 0) notesBySession.set(meta.id, notes)
+    }
+    const hits = rankMemoriesBm25({
+      query: q,
+      allMemories,
+      callerPreset: input.track === 'companion' ? 'companion' : 'general',
+      callerTrack: input.track,
+      ...(input.includeCold === undefined ? {} : { includeCold: input.includeCold }),
+      workRecallIncludeCompanion: effective.workRecallIncludeCompanion,
+      sessionNotesBySession: notesBySession,
+    })
+    const payload = renderRecallPayload({
+      hits,
+      budgetTokens: effective.recallBudgetTokens,
+      ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
+    })
+    const includedSet = new Set(payload.includedIds)
+    return {
+      query: q,
+      track: input.track,
+      totalTokens: hits.length > 0 ? estimateTokens(payload.text) : 0,
+      budgetTokens: effective.recallBudgetTokens,
+      includedCount: payload.includedCount,
+      omittedCount: payload.omittedCount,
+      hits: hits.map((h) => ({
+        id: h.memory.id,
+        kind: h.memory.kind,
+        title: h.memory.title,
+        track: h.memory.track,
+        status: h.memory.status,
+        score: Number(h.score.toFixed(2)),
+        excerpt: smartRecallExcerpt(h.memory.body),
+        included: includedSet.has(h.memory.id),
+        edges: h.neighborhood.edges
+          .filter((e) => e.relation === 'superseded_by' || e.relation === 'supersedes' || e.relation === 'user_note')
+          .map((e) => ({ relation: e.relation, label: e.label, excerpt: e.excerpt })),
+      })),
+    }
   }
 
   async getMemoryNeighborhood(memoryId: string): Promise<MemoryNeighborhood | null> {

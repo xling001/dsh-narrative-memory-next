@@ -299,6 +299,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
           'div',
           { className: 'nm-row', style: { marginTop: '6px' } },
           h('button', { type: 'button', className: 'nm-btn nm-btn-sm', disabled: busy, onClick: () => void submitNote('notes') }, '放下眉批'),
+          h('button', { type: 'button', className: 'nm-btn nm-btn-ghost nm-btn-sm', disabled: busy, onClick: () => void refresh() }, '↻ 重新读取'),
           notice ? h('span', { className: 'nm-inline-msg' }, notice.text) : null,
         ),
       ),
@@ -522,7 +523,7 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
       d.status !== 'sealed'
         ? h(
             'div',
-            { className: 'nm-row', style: { justifyContent: 'center', marginTop: '6px' } },
+            { className: 'nm-row', style: { justifyContent: 'center', marginTop: '6px', gap: '6px' } },
             h(
               'button',
               {
@@ -533,6 +534,17 @@ export function SessionFolioTab(props: Record<string, unknown>): VNode {
                 onClick: () => void runManualDigest(),
               },
               digesting ? '整理本场中…' : '✦ 整理本场',
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'nm-btn nm-btn-ghost nm-btn-sm',
+                title: '重新读取本场最新记录',
+                disabled: busy || digesting,
+                onClick: () => void refresh(),
+              },
+              '↻ 刷新',
             ),
           )
         : null,
