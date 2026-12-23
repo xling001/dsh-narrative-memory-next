@@ -78,10 +78,33 @@ interface RawDigestPayload {
 
 function clipForPrompt(text: string, maxChars = 600): string {
   const trimmed = text.trim()
-  if (trimmed.length <= maxChars) return trimmed
+  const chars = Array.from(trimmed)
+  if (chars.length <= maxChars) return trimmed
   const head = Math.ceil((maxChars - 12) * 0.6)
   const tail = maxChars - 12 - head
-  return `${trimmed.slice(0, head)}\n…（中略）…\n${trimmed.slice(trimmed.length - tail)}`
+  return `${chars.slice(0, head).join('')}\n…（中略）…\n${chars.slice(chars.length - tail).join('')}`
+}
+
+/**
+ * Aggressively slims an assistant reply down to a compact context anchor for digest prompts:
+ *  - Strips fenced code blocks, markdown images, and verbose formatting noise.
+ *  - Keeps just enough opening + closing outcome so terse user turns ("选 B", "同意")
+ *    stay intelligible without letting assistant verbosity drown out user intent.
+ */
+export function formatAssistantAnchorForDigest(text: string, maxChars = 160): string {
+  const stripped = text
+    .replace(/```[\s\S]*?```/g, '〔代码略〕')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (stripped.length === 0) return '（无正文）'
+  const chars = Array.from(stripped)
+  if (chars.length <= maxChars) return stripped
+  const head = Math.ceil((maxChars - 5) * 0.65)
+  const tail = maxChars - 5 - head
+  return `${chars.slice(0, head).join('')} … ${chars.slice(chars.length - tail).join('')}`
 }
 
 export function extractJsonObject<T>(rawText: string): T {
@@ -140,6 +163,8 @@ function buildDigestPrompt(input: {
           `3. 「我们」近况（us）≤ ${String(LENGTH_LIMITS.usSeasonMax)} 字（超限作废），用「${label}……，」起句写${label}最近的样子与需要怎样的陪伴；无新观察设 changed=false。`,
         ].join('\n'),
     '真伪与交织铁律：',
+    `- 以【用户原话】为唯一意图主线：下方「助手锚点」已被刻意压缩，只用来核对${label}说的「选 B / 同意 / 这个不好看」指向什么方案，严禁把助手自己展开的提议、未确认参数或客套话记成${label}的偏好或决定；`,
+    `- 盯住真正「拿主意 / 改方向 / 发生替代」的核心轮：同一场内如果先试探、犹豫或拿不定主意，后面几轮已经拍板定案，一律把中途的试探合并吸收进最终落点（最多用半句交代来路），绝不把中途拿不定主意的话单独拆成长期卡片；若本场结束时确实仍未定案，只留在「此刻页 · 本场未完」，不要硬写成跨场记忆；`,
     '- 标为 provenance="original" 时，quote 必须逐字摘自下方【用户原话】或【她的页边批注】（严禁引用助手自己的话！），或给出真实工具名 toolRef；',
     `- verbatim（原话）门槛极高：只收真正有长期回味、能代表${label}真实心境、审美、核心诉求或关键立场的金句；严禁把流程推进指令（如「好，下一步」「就按这个做」「先别做」「看看这篇」）、一次性提问或零散修补口令写成 verbatim，本场没有就留空（0 条完全正常）；`,
     '- 【她的页边批注】是用户亲手写下的最高优先级原话——若批注指出了旧条目的错误，请直接输出新条目并在 supersedes 中标出被推翻的旧条 ID；',
@@ -215,10 +240,9 @@ function buildDigestPrompt(input: {
 
   if (input.newTurns.length > 0) {
     const turnLines = input.newTurns.map((t) => {
-      const acts = t.actions && t.actions.length > 0 ? ` | 工具：[${t.actions.join(', ')}]` : ''
-      return `- ${t.turnId}（第 ${String(t.turn)} 轮${acts}）\n  用户：${clipForPrompt(t.userText, 800)}\n  助手：${clipForPrompt(t.assistantText, 450)}`
+      return `- ${t.turnId}（第 ${String(t.turn)} 轮）\n  用户原话：${clipForPrompt(t.userText, 900)}\n  助手锚点（仅作对照）：${formatAssistantAnchorForDigest(t.assistantText, 160)}`
     })
-    userParts.push(`【本场新增原始对话】\n${turnLines.join('\n')}`)
+    userParts.push(`【本场新增原始对话（以用户原话为核心，助手锚点已去噪压缩）】\n${turnLines.join('\n')}`)
   }
 
   return { system, user: userParts.join('\n\n') }

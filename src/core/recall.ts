@@ -46,12 +46,14 @@ export const TRIMMING_PRIORITY = [
   'pinned',
   'horizon',
   'portrait',
+  'recentUserEcho',
 ] as const
 
 export const PHYSICAL_ORDER = [
   'writingFloor',
   'us',
   'pinned',
+  'recentUserEcho',
   'horizon',
   'climate',
   'portrait',
@@ -64,10 +66,61 @@ const SNAPSHOT_SECTION_LABELS: Readonly<Record<StandingSectionId, string>> = {
   writingFloor: '阅读框',
   us: '我们',
   pinned: '置顶底色',
+  recentUserEcho: '近期原话水流',
   horizon: '此刻视界',
   climate: '工作区气候',
   portrait: '协作画像',
   sessionPage: '本场此刻页',
+}
+
+export const MAX_RECENT_USER_ECHO_ITEMS = 6
+export const MAX_RECENT_USER_ECHO_TOKENS = 240
+export const MAX_RECENT_USER_ECHO_LINE_CHARS = 85
+
+export interface RecentUserEchoItem {
+  readonly dateLabel: string
+  readonly text: string
+}
+
+const ECHO_TRIVIAL_RE =
+  /^(?:\/[a-z0-9_-]+|(?:嗯+|好+的?|行|可以|同意|继续|执行|推送吧?|晚安|早安|摸摸你?|谢谢|收到|明白|了解|知道了|爱你|ok|yes|no|go)(?:宝宝|呀|啦|呢|哦|~|！|!|。|，|,|💗|😘)*|[1-9a-dA-D][、.\s]+[1-9a-dA-D\s、.，,]+)$/i
+
+/**
+ * Selects high-signal recent user utterances for the lightweight companion echo stream:
+ *  - Drops slash commands, short flow acknowledgements, and near-duplicates.
+ *  - Purely user-authored text (zero assistant replies or tool logs), bounded by item & token caps.
+ */
+export function selectRecentUserEchoLines(
+  candidates: readonly RecentUserEchoItem[],
+  options?: { readonly maxItems?: number; readonly maxTokens?: number; readonly maxCharsPerLine?: number },
+): RecentUserEchoItem[] {
+  const maxItems = options?.maxItems ?? MAX_RECENT_USER_ECHO_ITEMS
+  const maxTokens = options?.maxTokens ?? MAX_RECENT_USER_ECHO_TOKENS
+  const maxChars = options?.maxCharsPerLine ?? MAX_RECENT_USER_ECHO_LINE_CHARS
+  const out: RecentUserEchoItem[] = []
+  const seenNorm = new Set<string>()
+  let usedTokens = 0
+
+  for (const item of candidates) {
+    if (out.length >= maxItems) break
+    const cleaned = stripHiddenComments(item.text)
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    const chars = Array.from(cleaned)
+    if (chars.length < 10) continue
+    if (ECHO_TRIVIAL_RE.test(cleaned)) continue
+    const clipped = chars.length <= maxChars ? cleaned : `${chars.slice(0, maxChars - 1).join('').trimEnd()}…`
+    const norm = clipped.toLowerCase().replace(/[\s\p{P}]+/gu, '')
+    if (norm.length < 6 || seenNorm.has(norm)) continue
+    const line = `- ${item.dateLabel}：${clipped}`
+    const cost = estimateTokens(line)
+    if (out.length > 0 && usedTokens + cost > maxTokens) break
+    seenNorm.add(norm)
+    out.push({ dateLabel: item.dateLabel, text: clipped })
+    usedTokens += cost
+  }
+  return out
 }
 
 export class SealedLeakError extends Error {
@@ -98,6 +151,7 @@ export interface StandingAssemblyInput {
   readonly horizon?: string
   readonly climate?: WorkspaceClimateDoc | null
   readonly portrait?: string
+  readonly recentUserEcho?: readonly RecentUserEchoItem[]
   readonly sessionPage?: Partial<SessionPageSections>
   readonly budgetTokens?: number
   readonly sealedSnippets?: readonly string[]
@@ -216,6 +270,18 @@ export function assembleStandingSnapshot(input: StandingAssemblyInput): Standing
   }
   if (pinnedLines.length > 0) {
     blocks.set('pinned', `【置顶底色（最多 3 条）】\n${pinnedLines.join('\n')}`)
+  }
+
+  // 3b. Recent User Echo (companion track only: pure user-authored recent warmth, naturally rolls off)
+  if (input.track === 'companion' && input.recentUserEcho !== undefined && input.recentUserEcho.length > 0) {
+    const selectedEcho = selectRecentUserEchoLines(input.recentUserEcho)
+    if (selectedEcho.length > 0) {
+      const label = style.userReferenceLabel.trim() || '她'
+      const echoLines = selectedEcho.map((item) => `- ${item.dateLabel}：${item.text}`)
+      const txt = `【近期原话水流（最近几场陪伴里${label}亲口说的话 · 仅作当下温度参考，非最终定案，滚出窗口自然淡去）】\n${echoLines.join('\n')}`
+      assertClean('recentUserEcho', txt, input.sealedSnippets)
+      blocks.set('recentUserEcho', txt)
+    }
   }
 
   // 4. Horizon (work track)

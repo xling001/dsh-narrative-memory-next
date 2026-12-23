@@ -18,6 +18,7 @@ import {
   DEFAULT_NARRATIVE_STYLE,
   EMPTY_SESSION_PAGE_SCAFFOLD,
   estimateTokens,
+  formatAssistantAnchorForDigest,
   inferAllMemoryLinks,
   LENGTH_LIMITS,
   lintCandidate,
@@ -26,6 +27,7 @@ import {
   renderMemoryReadingFrame,
   renderRecallPayload,
   renderStyleGuidance,
+  selectRecentUserEchoLines,
   SESSION_PAGE_FRAMING_LINE,
   SealedLeakError,
   sessionQualifiesForShelf,
@@ -1635,5 +1637,116 @@ describe('Portable Core Engine (src/core/)', () => {
     // Preview did not touch recallCount, while live recall incremented both included memories once
     expect((await engine.memoryStore.getMemory(m1.id))?.recallCount).toBe(1)
     expect((await engine.memoryStore.getMemory(m2.id))?.recallCount).toBe(1)
+  })
+
+  it('slims assistant verbosity to a compact anchor in digest prompts while prioritizing user turns and core-turn consolidation', async () => {
+    const noisyReply = [
+      '## 方案说明',
+      '我给你准备了三个选项：A 是暖草纸、B 是夏夜紫藤、C 是深林绿。',
+      '```ts\nconst giantCodeWall = "' + 'x'.repeat(500) + '"\n```',
+      '![预览图](preview.png)',
+      '- 如果选 B，我就把背景改成温暖暮紫色并保留苔绿点缀。',
+    ].join('\n')
+    const anchor = formatAssistantAnchorForDigest(noisyReply, 160)
+    expect(Array.from(anchor).length).toBeLessThanOrEqual(160)
+    expect(anchor).toContain('〔代码略〕')
+    expect(anchor).not.toContain('giantCodeWall')
+    expect(anchor).not.toContain('preview.png')
+
+    const s = await engine.folioStore.createSession({ title: '非对称整理测试', workspace: 'ws', preset: 'companion' })
+    await engine.folioStore.appendTurn(s.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      userText: '我觉得夜间可以带一点夏夜温暖的暮紫色，不要太冷硬。',
+      assistantText: noisyReply,
+      actions: ['read_file', 'write_file'],
+    })
+    let seenSystem = ''
+    let seenUser = ''
+    await engine.digestSession({
+      sessionId: s.meta.id,
+      llm: {
+        async completeText(req) {
+          seenSystem = req.system
+          seenUser = req.user
+          return { text: JSON.stringify({ memories: [], us: { changed: false } }) }
+        },
+      },
+    })
+    expect(seenSystem).toContain('拿主意 / 改方向 / 发生替代')
+    expect(seenSystem).toContain('助手锚点')
+    expect(seenUser).toContain('用户原话：我觉得夜间可以带一点夏夜温暖的暮紫色')
+    expect(seenUser).toContain('助手锚点（仅作对照）')
+    expect(seenUser).not.toContain('giantCodeWall')
+    expect(seenUser).not.toContain('工具：[read_file')
+  })
+
+  it('injects pure user-authored recent echo stream into companion standing snapshots only, skipping commands, sealed, and work turns', async () => {
+    const filtered = selectRecentUserEchoLines([
+      { dateLabel: '12-23', text: '同意，执行' },
+      { dateLabel: '12-23', text: '/compact' },
+      { dateLabel: '12-23', text: '1、B  2、可以' },
+      { dateLabel: '12-23', text: '今晚散步回来吹了会儿洞箫，突然觉得节奏慢下来真舒服。' },
+      { dateLabel: '12-23', text: '今晚散步回来吹了会儿洞箫，突然觉得节奏慢下来真舒服。' },
+      { dateLabel: '12-22', text: '最近一直在给草园博客调宣纸底色，想留出安静的呼吸感。' },
+    ])
+    expect(filtered).toHaveLength(2)
+    expect(filtered[0]?.text).toContain('洞箫')
+    expect(filtered[1]?.text).toContain('宣纸底色')
+
+    const now = new Date('2026-12-24T00:00:00.000Z')
+    const oldCompanion = await engine.folioStore.createSession({
+      title: '前几天散步闲聊',
+      workspace: 'companionroom',
+      preset: 'companion',
+      date: new Date('2026-12-22T12:00:00.000Z'),
+    })
+    await engine.folioStore.appendTurn(oldCompanion.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      now: new Date('2026-12-22T12:05:00.000Z'),
+      userText: '晚饭后带小狗在楼下转了两圈，风吹过来特别舒服。',
+      assistantText: '这是绝对不能出现在近期原话水流里的助手回复段落。',
+    })
+    const sealedCompanion = await engine.folioStore.createSession({
+      title: '已封存陪伴场',
+      workspace: 'companionroom',
+      preset: 'companion',
+      date: new Date('2026-12-23T10:00:00.000Z'),
+    })
+    await engine.folioStore.appendTurn(sealedCompanion.meta.id, {
+      turn: 1,
+      turnId: 'turn-1',
+      now: new Date('2026-12-23T10:05:00.000Z'),
+      userText: '这是物理封存后的绝密倾诉原话，绝不可泄漏进水流。',
+      assistantText: '收到。',
+    })
+    await engine.sealSession(sealedCompanion.meta.id, sealedCompanion.meta.shortId, now)
+
+    const curCompanion = await engine.folioStore.createSession({
+      title: '今夜新陪伴场',
+      workspace: 'companionroom',
+      preset: 'companion',
+      date: now,
+    })
+    const curWork = await engine.folioStore.createSession({
+      title: '今夜新工作场',
+      workspace: 'ws',
+      preset: 'engineering',
+      date: now,
+    })
+
+    const compSnap = await engine.getStandingSnapshot(curCompanion.meta.id, { now })
+    const compSnapAgain = await engine.getStandingSnapshot(curCompanion.meta.id, { now })
+    expect(compSnap.text).toBe(compSnapAgain.text)
+    expect(compSnap.text).toContain('【近期原话水流')
+    expect(compSnap.text).toContain('晚饭后带小狗在楼下转了两圈')
+    expect(compSnap.text).not.toContain('助手回复段落')
+    expect(compSnap.text).not.toContain('绝密倾诉原话')
+
+    // Work track never injects companion recent user echo
+    const workSnap = await engine.getStandingSnapshot(curWork.meta.id, { now })
+    expect(workSnap.text).not.toContain('【近期原话水流')
+    expect(workSnap.text).not.toContain('带小狗')
   })
 })

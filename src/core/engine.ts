@@ -36,8 +36,10 @@ import {
   renderRecallCatalog,
   renderRecallPayload,
   renderSingleMemoryFull,
+  selectRecentUserEchoLines,
   smartRecallExcerpt,
   visibleTracksForRecall,
+  type RecentUserEchoItem,
   type StandingSnapshotEntry,
   type StandingSnapshotManager,
 } from './recall.js'
@@ -281,7 +283,7 @@ export class NarrativeEngine {
     const [{ style }, effective] = await Promise.all([this.readStyle(), this.getEffectiveSettings()])
     const isWork = folio.meta.track === 'work'
 
-    const [us, horizon, portrait, climate, pinned, sealedSnippets] = await Promise.all([
+    const [us, horizon, portrait, climate, pinned, sealedSnippets, recentUserEcho] = await Promise.all([
       this.livingDocs.readUs(),
       isWork ? this.livingDocs.readHorizon() : Promise.resolve(null),
       isWork ? this.livingDocs.readPortrait() : Promise.resolve(null),
@@ -290,6 +292,7 @@ export class NarrativeEngine {
         : Promise.resolve(null),
       this.memoryStore.listPinned(isWork ? ['work'] : ['work', 'companion']),
       this.getSealedSnippets(options?.sealedSnippets),
+      !isWork ? this.collectCompanionRecentUserEcho(sessionId, options?.now) : Promise.resolve([]),
     ])
 
     const horizonCombined =
@@ -303,6 +306,7 @@ export class NarrativeEngine {
       preset: folio.meta.preset,
       ...(us === null ? {} : { us: { standing: us.standing, season: us.season } }),
       pinned,
+      ...(recentUserEcho.length > 0 ? { recentUserEcho } : {}),
       ...(horizonCombined === undefined || horizonCombined.length === 0 ? {} : { horizon: horizonCombined }),
       climate,
       ...(portrait === null || portrait.body.length === 0 ? {} : { portrait: portrait.body }),
@@ -311,6 +315,45 @@ export class NarrativeEngine {
       ...(sealedSnippets.length === 0 ? {} : { sealedSnippets }),
       ...(options?.now === undefined ? {} : { now: options.now }),
     })
+  }
+
+  /**
+   * Collects pure user-authored utterances from the most recent non-sealed companion sessions
+   * within a 21-day natural forgetting window (zero assistant replies, zero sealed turns).
+   */
+  private async collectCompanionRecentUserEcho(
+    excludeSessionId: string,
+    now: Date = new Date(),
+  ): Promise<RecentUserEchoItem[]> {
+    const cutoffMs = now.getTime() - 21 * 86_400_000
+    const sessions = await this.folioStore.listSessions()
+    const recentCompanion = sessions
+      .filter((m) => {
+        if (m.id === excludeSessionId || m.track !== 'companion' || m.status === 'sealed') return false
+        const tMs = Date.parse(m.updatedAt)
+        return !Number.isFinite(tMs) || tMs >= cutoffMs
+      })
+      .slice(0, 6)
+
+    const rawCandidates: RecentUserEchoItem[] = []
+    for (const meta of recentCompanion) {
+      const turns = await this.folioStore.listTurns(meta.id)
+      const usable = turns
+        .filter((t) => !t.sealed && !t.synthetic && t.userText.trim().length > 0)
+        .slice(-6)
+        .reverse()
+      for (const turn of usable) {
+        const isoDate = turn.timestamp?.slice(5, 10)
+        const dateLabel =
+          isoDate && /^\d{2}-\d{2}$/.test(isoDate)
+            ? isoDate
+            : meta.dateStamp.length === 8
+              ? `${meta.dateStamp.slice(4, 6)}-${meta.dateStamp.slice(6, 8)}`
+              : meta.updatedAt.slice(5, 10)
+        rawCandidates.push({ dateLabel, text: turn.userText })
+      }
+    }
+    return selectRecentUserEchoLines(rawCandidates)
   }
 
   async recall(input: {
