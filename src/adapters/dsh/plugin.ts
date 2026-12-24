@@ -450,11 +450,15 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
         const raw = extractPlainText(readField(event, 'data'))
         const acc = bridge.ensureAcc(hostId)
         if (isSyntheticHarnessMessage(raw)) {
-          acc.synthetic = true
+          // Mid-turn harness reminders must never poison a turn that already has real human text.
+          if (acc.userParts.length === 0) acc.synthetic = true
           return
         }
         const clean = redactSecrets(stripHarnessRuntimeBlocks(raw))
-        if (clean.length > 0) acc.userParts.push(clean)
+        if (clean.length > 0) {
+          acc.userParts.push(clean)
+          acc.synthetic = false
+        }
         return
       }
       if (type === 'assistant/message') {
@@ -479,7 +483,13 @@ export function apply(ctx: CordisLike, rawConfig?: DshPluginConfig): DshPluginRu
       }
       if (type === 'turn/end') {
         const acc = bridge.getAcc(hostId)
-        if (acc === undefined || acc.userParts.length === 0) return
+        if (acc === undefined) return
+        if (acc.userParts.length === 0) {
+          acc.assistantParts = []
+          acc.actions = []
+          acc.synthetic = false
+          return
+        }
         const userText = acc.userParts.join('\n')
         const assistantText = acc.assistantParts.join('\n\n')
         const actions = [...acc.actions]

@@ -1795,4 +1795,53 @@ describe('DSH Thin Adapter (src/adapters/dsh/)', () => {
     expect(seqOrder).toEqual(['a-start', 'a-end', 'b-start', 'b-end', 'c-start', 'c-end'])
     expect(bridge.activeQueueCount()).toBe(0)
   })
+
+  it('does not poison real human turns as synthetic when mid-turn harness reminders or prior pure-synthetic turns occur', async () => {
+    const handlers = new Map<string, (...args: unknown[]) => unknown>()
+    const ctx = {
+      on: (event: string, fn: (...args: unknown[]) => unknown) => {
+        handlers.set(event, fn)
+        return () => handlers.delete(event)
+      },
+      effect: (fn: () => unknown) => {
+        fn()
+        return () => undefined
+      },
+      inject: () => undefined,
+      get: () => undefined,
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    }
+    const rt = apply(ctx as never, {
+      vaultPath: tmpDir,
+      enableTools: false,
+      enablePromptSection: false,
+      enableTurnCapture: true,
+    })
+    await rt.ready
+
+    const onEvent = handlers.get('session/event')!
+    expect(onEvent).toBeDefined()
+    const sess = { id: 'host-synth-guard', cwd: 'E:/ws/demo', title: '合成防误标测试' }
+
+    // Turn A: pure-synthetic wakeup followed by turn/end — must NOT record or bleed into next turn
+    onEvent(sess, { type: 'user/message', data: { text: '<system-reminder>idle ping</system-reminder>' } })
+    onEvent(sess, { type: 'assistant/message', data: { text: '绝不该泄漏到下一轮的合成回复' } })
+    onEvent(sess, { type: 'turn/end', data: { turn: 1 } })
+
+    // Turn B: real user turn + mid-turn harness reminder — MUST record as non-synthetic real turn
+    onEvent(sess, { type: 'user/message', data: { text: '帮我核对一下本机技能列表，留下需要的。' } })
+    onEvent(sess, { type: 'user/message', data: { text: '<system-reminder>tool output notice</system-reminder>' } })
+    onEvent(sess, { type: 'assistant/message', data: { text: '好的，已经核对完并给出精简清单。' } })
+    onEvent(sess, { type: 'turn/end', data: { turn: 2 } })
+
+    await new Promise((r) => setTimeout(r, 80))
+    const sessions = await rt.engine.folioStore.listSessions()
+    expect(sessions).toHaveLength(1)
+    const turns = await rt.engine.folioStore.listTurns(sessions[0]!.id)
+    expect(turns).toHaveLength(1)
+    expect(turns[0]!.synthetic).toBeFalsy()
+    expect(turns[0]!.userText).toContain('帮我核对一下本机技能列表')
+    expect(turns[0]!.assistantText).toContain('核对完')
+    expect(turns[0]!.assistantText).not.toContain('绝不该泄漏')
+  })
 })
